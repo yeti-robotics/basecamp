@@ -2,6 +2,14 @@ import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
 import '@testing-library/jest-dom';
 
+// jsdom's selector engine re-enters Element.matches(':fullscreen') when Radix
+// looks for a portal container. jsdom has no native fullscreen implementation.
+const matches = Element.prototype.matches;
+Element.prototype.matches = function (selector: string) {
+  if (selector === ':fullscreen') return this.ownerDocument.fullscreenElement === this;
+  return matches.call(this, selector);
+};
+
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   configurable: true,
   value: () => {},
