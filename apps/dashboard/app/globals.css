@@ -20,7 +20,7 @@ html {
 }
 
 :where(a):focus-visible {
-  outline: 2px solid var(--yeti-blue);
+  outline: 2px solid var(--ring);
   outline-offset: 5px;
   border-radius: 3px;
 }
@@ -85,14 +85,18 @@ html {
 }
 
 :root {
-  --yeti-blue: #54b6e5;
+  --yeti-400: oklch(0.7366 0.1138 232.04);
+  --yeti-500: oklch(0.6475 0.129 236.22);
+  --yeti-600: oklch(0.5538 0.1209 240.68);
+  --yeti-700: oklch(0.4747 0.1025 241.12);
+  --yeti-blue: var(--yeti-700);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: var(--yeti-blue);
+  --primary: var(--yeti-400);
   --primary-foreground: #08151c;
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -103,7 +107,7 @@ html {
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: var(--yeti-blue);
+  --ring: var(--yeti-400);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -112,22 +116,23 @@ html {
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: var(--yeti-blue);
+  --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: var(--yeti-blue);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
+  --yeti-blue: var(--yeti-400);
   --background: oklch(0.115 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.155 0 0);
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: var(--yeti-blue);
+  --primary: var(--yeti-500);
   --primary-foreground: #08151c;
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -138,7 +143,7 @@ html {
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: var(--yeti-blue);
+  --ring: var(--yeti-400);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -146,12 +151,12 @@ html {
   --chart-5: oklch(0.269 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: var(--yeti-blue);
+  --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: var(--yeti-blue);
+  --sidebar-ring: var(--ring);
 }
 
 nav a[aria-current="page"] {
