@@ -5,19 +5,30 @@ import { usePathname } from 'next/navigation';
 import { Brand } from '@/components/Brand';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import type { SessionUser } from '@/lib/auth';
+import type { SeasonView } from '@/lib/seasons';
 import { cn } from '@/lib/utils';
 import { SignOutButton } from './SignOutButton';
 
 const links = [
   { href: '/', label: 'Overview' },
   { href: '/events', label: 'Events' },
-  { href: '/attendance', label: 'Attendance' },
-  { href: '/seasons', label: 'Seasons' },
-  { href: '/roster', label: 'Roster' },
-  { href: '/settings/bot', label: 'Settings' },
-];
+  { href: '/attendance', label: 'Attendance', permission: 'canManageAttendance' },
+  { href: '/seasons', label: 'Seasons', permission: 'canView' },
+  { href: '/roster', label: 'Roster', permission: 'canViewRoster' },
+  { href: '/settings/bot', label: 'Settings', permission: 'canManage' },
+] as const;
 
-export function DashboardNav({ user }: { user?: SessionUser }) {
+type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'>;
+
+export function DashboardNav({
+  user,
+  seasonAccess,
+  hasOwnRosterMembership,
+}: {
+  user?: SessionUser;
+  seasonAccess: SeasonAccess | null;
+  hasOwnRosterMembership: boolean;
+}) {
   const pathname = usePathname();
   if (
     !pathname ||
@@ -37,6 +48,14 @@ export function DashboardNav({ user }: { user?: SessionUser }) {
       .slice(0, 2)
       .map((name) => name[0])
       .join('') || 'TM';
+
+  const permissions = {
+    ...seasonAccess,
+    canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
+  };
+  const visibleLinks = links.filter(
+    (link) => !('permission' in link) || permissions[link.permission],
+  );
 
   return (
     <header data-slot="dashboard-nav" className="sticky top-0 z-40 border-b bg-card">
@@ -70,7 +89,7 @@ export function DashboardNav({ user }: { user?: SessionUser }) {
         aria-label="Dashboard"
         className="mx-auto flex max-w-7xl flex-wrap gap-x-4 px-5 text-sm sm:gap-x-6 sm:px-8"
       >
-        {links.map(({ href, label }) => {
+        {visibleLinks.map(({ href, label }) => {
           const current = pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
           return (
             <Link
