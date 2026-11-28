@@ -1,0 +1,10 @@
+{
+  "name": "@repo/browser-tests",
+  "private": true,
+  "scripts": {
+    "lint": "biome check ."
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
