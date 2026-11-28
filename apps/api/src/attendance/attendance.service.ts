@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { err, errAsync, fromThrowable, ok, okAsync, type Result, ResultAsync } from 'neverthrow';
 
 import { AccessService } from '../access/access.service.js';
@@ -17,7 +17,7 @@ import {
 } from './attendance.repository.js';
 import type { Attendance } from './attendance.schema.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
-import { calculateMeetingProgress } from './attendance-progress.js';
+import { calculateMeetingProgress, calculateRecordedHours } from './attendance-progress.js';
 
 type AttendanceRecord = {
   id: number;
@@ -307,12 +307,16 @@ export class AttendanceService {
         name: user.name,
         preferredName: user.preferredName,
         category: attendance.category,
+        eventId: attendance.event_id,
+        status: attendance.status,
         checkedInAt: attendance.checked_in_at,
         checkedOutAt: attendance.checked_out_at,
+        eventStatus: events.status,
       })
       .from(attendance)
       .innerJoin(user, eq(attendance.user_id, user.id))
       .innerJoin(season_memberships, eq(season_memberships.user_id, user.id))
+      .leftJoin(events, eq(attendance.event_id, events.id))
       .where(
         and(
           eq(season_memberships.season_id, season.id),
@@ -329,15 +333,21 @@ export class AttendanceService {
         ),
       );
 
-    // Use the same duration calculation as the dashboard, including excused credit.
+    // Keep rankings consistent with member progress: no excused, cancelled or double-counted hours.
     const totals = new Map<string, { name: string; hours: number }>();
+    const recordsByUser = new Map<string, typeof records>();
     for (const record of records) {
-      const hours = completedHours(record, season.started_at, now);
+      const previous = recordsByUser.get(record.userId) ?? [];
+      previous.push(record);
+      recordsByUser.set(record.userId, previous);
+    }
+    for (const [userId, memberRecords] of recordsByUser) {
+      const hours = calculateRecordedHours(memberRecords, season.started_at, now).meeting;
       if (hours <= 0) continue;
 
-      const previous = totals.get(record.userId);
-      totals.set(record.userId, {
-        name: record.preferredName?.trim() || record.name,
+      const previous = totals.get(userId);
+      totals.set(userId, {
+        name: memberRecords[0].preferredName?.trim() || memberRecords[0].name,
         hours: (previous?.hours ?? 0) + hours,
       });
     }
@@ -387,6 +397,7 @@ export class AttendanceService {
           eventId: attendance.event_id,
           status: attendance.status,
           name: events.name,
+          eventStatus: events.status,
         })
         .from(attendance)
         .leftJoin(events, eq(attendance.event_id, events.id))
@@ -423,7 +434,12 @@ export class AttendanceService {
         .limit(1),
       // Meetings that count toward hours; cancelled meetings never do.
       db
-        .select({ id: events.id, startsAt: events.starts_at, endsAt: events.ends_at })
+        .select({
+          id: events.id,
+          startsAt: events.starts_at,
+          endsAt: events.ends_at,
+          required: sql<boolean>`${events.event_type} <> 'extra_meeting'`,
+        })
         .from(events)
         .where(
           and(
@@ -435,7 +451,8 @@ export class AttendanceService {
     ]);
 
     const membership = memberships[0];
-    const requirementStatus = membership ? getRequirementStatus(membership) : null;
+    const isStudent = membership?.role === 'student' || membership?.role === 'student_leader';
+    const requirementStatus = isStudent && membership ? getRequirementStatus(membership) : null;
 
     const requirements = requirementStatus
       ? await db
@@ -458,28 +475,22 @@ export class AttendanceService {
     // Student Leaders are measured against the leadership meeting target.
     const track = membership?.role === 'student_leader' ? 'leadership' : 'member';
 
-    const hours = { meeting: 0, outreach: 0, total: 0 };
-
-    for (const record of records) {
-      hours[record.category] += completedHours(record, season.started_at, now);
-    }
-
-    hours.total = hours.meeting + hours.outreach;
+    const hours = calculateRecordedHours(records, season.started_at, now);
 
     return {
       season: { id: season.id, name: season.name },
       hours,
       requirements: membership
         ? {
-            meeting: meetingRequirements[track],
-            outreach: requiredHours('outreach', false),
+            meeting: isStudent ? meetingRequirements[track] : null,
+            outreach: isStudent ? requiredHours('outreach', false) : null,
             track,
           }
         : null,
       progress: calculateMeetingProgress(
         meetings,
         records,
-        membership ? meetingRequirements : { member: null, leadership: null },
+        isStudent ? meetingRequirements : { member: null, leadership: null },
         now,
       ),
       recentActivity: records.slice(0, 5).map((record) => ({
@@ -489,7 +500,10 @@ export class AttendanceService {
         name: record.name ?? (record.category === 'meeting' ? 'Team meeting' : 'Outreach event'),
         checkedInAt: record.checkedInAt.toISOString(),
         checkedOutAt: record.checkedOutAt?.toISOString() ?? null,
-        hours: completedHours(record, season.started_at, now),
+        hours:
+          record.status === 'excused' || record.eventStatus === 'cancelled'
+            ? 0
+            : completedHours(record, season.started_at, now),
       })),
     };
   }
