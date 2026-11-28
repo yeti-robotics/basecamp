@@ -8,6 +8,7 @@ import { attendance, hour_requirements } from '../database/schema/attendance.js'
 import { user } from '../database/schema/auth.js';
 import { events } from '../database/schema/events.js';
 import { season_memberships, seasons } from '../database/schema/seasons.js';
+import { RosterService } from '../roster/roster.service.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { FORGOT_SIGNOUT_CREDIT_MS, STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
 import {
@@ -57,27 +58,51 @@ export class AttendanceService {
     private readonly codeService: AttendanceCodeService,
     private readonly access: AccessService,
     private readonly seasonAuthorization: SeasonAuthorizationService,
+    private readonly roster: RosterService,
   ) {}
 
   public signInWithCode(discordId: string, code: string): ResultAsync<void, Error> {
-    return ResultAsync.fromPromise(
-      this.codeService.verify(code),
-      (error) => new Error(String(error)),
-    ).andThen((valid) =>
-      valid
-        ? this.recordAttendance(discordId, 'meeting', null)
-        : errAsync(new Error('Invalid attendance code')),
-    );
+    return this.verifyCode(code).andThen(() => this.recordAttendance(discordId, 'meeting', null));
   }
 
   public signOutWithCode(discordId: string, code: string): ResultAsync<void, Error> {
+    return this.verifyCode(code).andThen(() =>
+      this.updateAttendance(discordId, { checkedOutAt: new Date() }),
+    );
+  }
+
+  public signInForWebUser(userId: string, code: string): ResultAsync<void, Error> {
+    const now = new Date();
+    return this.verifyCode(code).andThen(() =>
+      this.resolveEligibleUserId(userId, now, true).andThen(() =>
+        this.recordAttendanceForUserId(userId, 'meeting', null, now),
+      ),
+    );
+  }
+
+  public signOutForWebUser(userId: string, code: string): ResultAsync<void, Error> {
+    const now = new Date();
+    return this.verifyCode(code).andThen(() =>
+      this.resolveEligibleUserId(userId, now, false).andThen(() =>
+        this.updateAttendanceForUserId(userId, { checkedOutAt: now }),
+      ),
+    );
+  }
+
+  private verifyCode(code: string): ResultAsync<void, Error> {
     return ResultAsync.fromPromise(
       this.codeService.verify(code),
       (error) => new Error(String(error)),
     ).andThen((valid) =>
-      valid
-        ? this.updateAttendance(discordId, { checkedOutAt: new Date() })
-        : errAsync(new Error('Invalid attendance code')),
+      valid ? okAsync(undefined) : errAsync(new Error('Invalid attendance code')),
+    );
+  }
+
+  public currentSessionForWebUser(userId: string): ResultAsync<Attendance | null, Error> {
+    return this.resolveEligibleUserId(userId, new Date(), false).andThen(() =>
+      this.attendanceRepository
+        .getLast(userId)
+        .map((last) => (last?.checkedOutAt === null ? last : null)),
     );
   }
 
@@ -86,7 +111,7 @@ export class AttendanceService {
     targetDiscordId: string,
   ): ResultAsync<void, Error> {
     return this.authorizeAttendanceManager(actorDiscordId).andThen(() =>
-      this.recordAttendance(targetDiscordId, 'meeting', null),
+      this.recordAttendance(targetDiscordId, 'meeting', null, new Date(), false),
     );
   }
 
@@ -120,54 +145,107 @@ export class AttendanceService {
     category: 'meeting' | 'outreach',
     eventId: number | null,
     checkedInAt: Date = new Date(),
+    allowSeasonJoin = true,
   ): ResultAsync<void, Error> {
-    return this.attendanceRepository
-      .ensureCurrentSeasonMembership(discordId, checkedInAt)
-      .andThen((userId) =>
-        this.attendanceRepository.getLast(userId).andThen((attendance) => {
-          if (attendance && attendance.checkedOutAt === null) {
-            const staleResult = this.isStaleSession(new Date(attendance.checkedInAt));
+    return this.resolveEligibleMember(discordId, checkedInAt, allowSeasonJoin).andThen((userId) =>
+      this.recordAttendanceForUserId(userId, category, eventId, checkedInAt),
+    );
+  }
 
-            if (staleResult.isErr()) {
-              return errAsync(staleResult.error);
-            }
+  private recordAttendanceForUserId(
+    userId: string,
+    category: 'meeting' | 'outreach',
+    eventId: number | null,
+    checkedInAt: Date,
+  ): ResultAsync<void, Error> {
+    return this.attendanceRepository.getLast(userId).andThen((attendance) => {
+      if (attendance && attendance.checkedOutAt === null) {
+        const staleResult = this.isStaleSession(new Date(attendance.checkedInAt));
 
-            if (!staleResult.value) {
-              return errAsync(new Error('User is already signed in'));
-            }
+        if (staleResult.isErr()) {
+          return errAsync(staleResult.error);
+        }
 
-            return this.handleForgotToSignOut(discordId).andThen(() =>
-              this.attendanceRepository
-                .createRecord({ userId, checkedInAt, category, eventId })
-                .map(() => undefined),
-            );
-          }
+        if (!staleResult.value) {
+          return errAsync(new Error('User is already signed in'));
+        }
 
-          return this.attendanceRepository
+        return this.handleForgotToSignOut(userId).andThen(() =>
+          this.attendanceRepository
             .createRecord({ userId, checkedInAt, category, eventId })
-            .map(() => undefined);
-        }),
-      );
+            .map(() => undefined),
+        );
+      }
+
+      return this.attendanceRepository
+        .createRecord({ userId, checkedInAt, category, eventId })
+        .map(() => undefined);
+    });
   }
 
   public updateAttendance(discordId: string, updates: AttendanceUpdate): ResultAsync<void, Error> {
-    return this.attendanceRepository.getUserIdByDiscordId(discordId).andThen((userId) => {
-      if (updates.checkedOutAt === undefined || updates.checkedOutAt === null) {
-        return this.attendanceRepository.updateLast(userId, updates).map(() => undefined);
+    return this.resolveEligibleMember(discordId, new Date(), false).andThen((userId) =>
+      this.updateAttendanceForUserId(userId, updates),
+    );
+  }
+
+  private updateAttendanceForUserId(
+    userId: string,
+    updates: AttendanceUpdate,
+  ): ResultAsync<void, Error> {
+    if (updates.checkedOutAt === undefined || updates.checkedOutAt === null) {
+      return this.attendanceRepository.updateLast(userId, updates).map(() => undefined);
+    }
+
+    return this.attendanceRepository.getLast(userId).andThen((attendance) => {
+      if (!attendance) {
+        return errAsync(new Error('User was not signed out because they have not signed in yet'));
       }
 
-      return this.attendanceRepository.getLast(userId).andThen((attendance) => {
-        if (!attendance) {
-          return errAsync(new Error('User was not signed out because they have not signed in yet'));
-        }
+      if (attendance.checkedOutAt !== null) {
+        return errAsync(new Error('User is already signed out'));
+      }
 
-        if (attendance.checkedOutAt !== null) {
-          return errAsync(new Error('User is already signed out'));
-        }
-
-        return this.attendanceRepository.updateLast(userId, updates).map(() => undefined);
-      });
+      return this.attendanceRepository.updateLast(userId, updates).map(() => undefined);
     });
+  }
+
+  private resolveEligibleMember(
+    discordId: string,
+    now: Date,
+    allowSeasonJoin: boolean,
+  ): ResultAsync<string, Error> {
+    return this.attendanceRepository
+      .getUserIdByDiscordId(discordId)
+      .andThen((userId) => this.resolveEligibleUserId(userId, now, allowSeasonJoin));
+  }
+
+  private resolveEligibleUserId(
+    userId: string,
+    now: Date,
+    allowSeasonJoin: boolean,
+  ): ResultAsync<string, Error> {
+    return ResultAsync.fromPromise(
+      (async () => {
+        if (await this.access.isSuspended(userId)) throw new Error('Account is suspended');
+        const membership = allowSeasonJoin
+          ? await this.roster.ensureCurrentMembership(userId, now)
+          : await this.roster.getOwnCurrent(userId, now);
+        if (!membership) throw new Error('No active season membership');
+        if (membership.state !== 'active' || membership.removed_at !== null) {
+          throw new Error('Season membership is removed');
+        }
+        if (
+          membership.started_at > now ||
+          membership.joined_at > now ||
+          (membership.ended_at !== null && membership.ended_at <= now)
+        ) {
+          throw new Error('No active season membership');
+        }
+        return userId;
+      })(),
+      (error) => (error instanceof Error ? error : new Error(String(error))),
+    );
   }
 
   private isStaleSession(signInTime: Date): Result<boolean, Error> {
@@ -222,42 +300,40 @@ export class AttendanceService {
   }
 
   // Resolve a stale session.
-  public handleForgotToSignOut(discordId: string): ResultAsync<Attendance, Error> {
-    return this.attendanceRepository.getUserIdByDiscordId(discordId).andThen((userId) =>
-      this.attendanceRepository.getLast(userId).andThen((attendance) => {
-        if (!attendance) {
-          return errAsync(new Error('No attendance record found for user'));
-        }
+  private handleForgotToSignOut(userId: string): ResultAsync<Attendance, Error> {
+    return this.attendanceRepository.getLast(userId).andThen((attendance) => {
+      if (!attendance) {
+        return errAsync(new Error('No attendance record found for user'));
+      }
 
-        if (attendance.checkedOutAt !== null) {
-          return okAsync(attendance);
-        }
+      if (attendance.checkedOutAt !== null) {
+        return okAsync(attendance);
+      }
 
-        const staleResult = this.isStaleSession(new Date(attendance.checkedInAt));
+      const staleResult = this.isStaleSession(new Date(attendance.checkedInAt));
 
-        if (staleResult.isErr()) {
-          return errAsync(staleResult.error);
-        }
+      if (staleResult.isErr()) {
+        return errAsync(staleResult.error);
+      }
 
-        if (!staleResult.value) {
-          return okAsync(attendance);
-        }
+      if (!staleResult.value) {
+        return okAsync(attendance);
+      }
 
-        const creditTime = new Date(
-          new Date(attendance.checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS,
-        );
+      const creditTime = new Date(
+        new Date(attendance.checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS,
+      );
 
-        return this.attendanceRepository
-          .updateLast(userId, { checkedOutAt: creditTime })
-          .andThen((updated) => {
-            if (!updated) {
-              return errAsync(new Error('Failed to credit forgotten sign-out'));
-            }
+      return this.attendanceRepository
+        .updateLast(userId, { checkedOutAt: creditTime })
+        .andThen((updated) => {
+          if (!updated) {
+            return errAsync(new Error('Failed to credit forgotten sign-out'));
+          }
 
-            return okAsync(updated);
-          });
-      }),
-    );
+          return okAsync(updated);
+        });
+    });
   }
 
   /** The same season overview the dashboard shows, looked up by Discord account. */

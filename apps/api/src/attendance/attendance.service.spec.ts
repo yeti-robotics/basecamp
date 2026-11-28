@@ -144,6 +144,76 @@ describe('AttendanceService', () => {
     });
   });
 
+  describe('web attendance', () => {
+    beforeEach(() => {
+      codeService.verify.mockResolvedValue(true);
+    });
+
+    it('checks in the authenticated Basecamp user without looking up a Discord ID', async () => {
+      repository.getLast.mockReturnValue(okAsync(null));
+      repository.createRecord.mockReturnValue(okAsync(makeAttendance(new Date())));
+
+      const result = await service.signInForWebUser(userId, '0042');
+
+      expect(result.isOk()).toBe(true);
+      expect(codeService.verify).toHaveBeenCalledWith('0042');
+      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, expect.any(Date));
+      expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
+      expect(repository.createRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ userId, category: 'meeting', eventId: null }),
+      );
+    });
+
+    it('rejects an invalid code before eligibility checks or writes', async () => {
+      codeService.verify.mockResolvedValue(false);
+
+      const result = await service.signInForWebUser(userId, '9999');
+
+      expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
+      expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
+      expect(repository.createRecord).not.toHaveBeenCalled();
+    });
+
+    it('rejects a suspended or removed member before a web write', async () => {
+      access.isSuspended.mockResolvedValueOnce(true);
+      const suspended = await service.signInForWebUser(userId, '0042');
+      roster.getOwnCurrent.mockResolvedValueOnce({ ...membership, state: 'removed' });
+      const removed = await service.signOutForWebUser(userId, '0042');
+
+      expect(suspended._unsafeUnwrapErr().message).toBe('Account is suspended');
+      expect(removed._unsafeUnwrapErr().message).toBe('Season membership is removed');
+      expect(repository.createRecord).not.toHaveBeenCalled();
+      expect(repository.updateLast).not.toHaveBeenCalled();
+    });
+
+    it('uses the same duplicate check for web sign-in', async () => {
+      repository.getLast.mockReturnValue(okAsync(makeAttendance(new Date())));
+
+      const result = await service.signInForWebUser(userId, '0042');
+
+      expect(result._unsafeUnwrapErr().message).toBe('User is already signed in');
+      expect(repository.createRecord).not.toHaveBeenCalled();
+    });
+
+    it('signs out the authenticated user and reports the open session state', async () => {
+      const open = makeAttendance(new Date());
+      repository.getLast.mockReturnValue(okAsync(open));
+      repository.updateLast.mockReturnValue(okAsync(makeAttendance(new Date(), new Date())));
+
+      const current = await service.currentSessionForWebUser(userId);
+      const result = await service.signOutForWebUser(userId, '0042');
+
+      expect(current._unsafeUnwrap()).toEqual(open);
+      expect(result.isOk()).toBe(true);
+      expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
+      expect(roster.getOwnCurrent).toHaveBeenCalledWith(userId, expect.any(Date));
+      expect(repository.updateLast).toHaveBeenCalledWith(
+        userId,
+        expect.objectContaining({ checkedOutAt: expect.any(Date) }),
+      );
+    });
+  });
+
   describe('mentor attendance operations', () => {
     it('allows an active mentor to sign in another member', async () => {
       repository.getUserIdByDiscordId.mockReturnValue(okAsync(actorUserId));

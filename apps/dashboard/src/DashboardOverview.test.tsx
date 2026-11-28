@@ -8,6 +8,9 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn(), dismiss: jest.fn() } }))
 jest.mock('../app/SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out</button>,
 }));
+jest.mock('../app/WebAttendance', () => ({
+  WebAttendance: () => <div>Web attendance</div>,
+}));
 const user = { id: 'member-a', name: 'Alex Member', email: 'alex@example.com' };
 const attendance: AttendanceOverview = {
   season: { id: 1, name: '2026–27' },
