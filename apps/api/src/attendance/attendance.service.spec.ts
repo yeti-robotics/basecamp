@@ -1,9 +1,13 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { errAsync, okAsync } from 'neverthrow';
+import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../access/access.service.js';
 import type { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
-import type { AttendanceRepository } from './attendance.repository.js';
+import type {
+  AttendanceCreate,
+  AttendanceRepository,
+  AttendanceUpdate,
+} from './attendance.repository.js';
 import { AttendanceService, completedHours } from './attendance.service.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
 
@@ -30,6 +34,25 @@ describe('AttendanceService', () => {
     createRecord: vi.fn(),
     getUserIdByDiscordId: vi.fn(),
     updateLast: vi.fn(),
+    withUserTransition: vi.fn(),
+    getLastInTransaction: vi.fn(async (_tx: unknown, userId: string) => {
+      const result = await repository.getLast(userId);
+      if (result.isErr()) throw result.error;
+      return result.value;
+    }),
+    createRecordInTransaction: vi.fn(async (_tx: unknown, record: AttendanceCreate) => {
+      const result = await repository.createRecord(record);
+      if (result.isErr()) throw result.error;
+      return result.value;
+    }),
+    updateRecordInTransaction: vi.fn(
+      async (_tx: unknown, _id: number, userId: string, updates: AttendanceUpdate) => {
+        const result = await repository.updateLast(userId, updates);
+        if (result.isErr()) throw result.error;
+        if (!result.value) throw new Error('Attendance record was not updated');
+        return result.value;
+      },
+    ),
   };
 
   const codeService = {
@@ -50,6 +73,32 @@ describe('AttendanceService', () => {
     vi.clearAllMocks();
     access.isSuspended.mockResolvedValue(false);
     seasonAuthorization.canManageAttendance.mockResolvedValue(true);
+    repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
+    repository.withUserTransition.mockImplementation((_userId, operation) => {
+      let selectNumber = 0;
+      const transaction = {
+        execute: vi.fn().mockResolvedValue(undefined),
+        select: vi.fn(() => {
+          selectNumber += 1;
+          const rows =
+            selectNumber === 1
+              ? [{ banned: false }]
+              : selectNumber === 2
+                ? [{ id: 1 }]
+                : [{ ...membership, season_id: 1, user_id: userId }];
+          const query = Object.assign(Promise.resolve(rows), {
+            from: vi.fn(() => query),
+            where: vi.fn(() => query),
+            orderBy: vi.fn(() => query),
+            limit: vi.fn(() => query),
+          });
+          return query;
+        }),
+      };
+      return ResultAsync.fromPromise(operation(transaction as never), (error) => error as Error);
+    });
+    roster.ensureCurrentMembership.mockResolvedValue(membership);
+    roster.getOwnCurrent.mockResolvedValue(membership);
 
     service = new AttendanceService(
       repository as unknown as AttendanceRepository,
@@ -57,6 +106,8 @@ describe('AttendanceService', () => {
       codeService as unknown as AttendanceCodeService,
       access as unknown as AccessService,
       seasonAuthorization as unknown as SeasonAuthorizationService,
+      roster as never,
+      { get: vi.fn(() => 'UTC') } as never,
     );
   });
 
@@ -465,6 +516,8 @@ describe('AttendanceService.overview', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
+      { get: vi.fn(() => 'UTC') } as never,
     );
   }
 
@@ -605,6 +658,8 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
       {} as never,
       access as never,
       authorization as never,
+      {} as never,
+      { get: vi.fn(() => 'UTC') } as never,
     );
   }
 

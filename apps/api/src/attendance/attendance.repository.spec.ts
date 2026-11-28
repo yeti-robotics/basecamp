@@ -1,4 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -56,6 +57,47 @@ describe('AttendanceRepository', () => {
 
   it('should be defined', () => {
     expect(repository).toBeDefined();
+  });
+
+  it('takes authorization and per-user locks in a single transaction', async () => {
+    await expect(
+      repository.withUserTransition('member-a', async () => 'complete'),
+    ).resolves.toMatchObject({
+      value: 'complete',
+    });
+
+    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+    expect(mockTx.execute).toHaveBeenCalledTimes(2);
+    expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[0][0]).sql).toContain(
+      'basecamp-roster-admins',
+    );
+    expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[1][0]).params).toContain(
+      'member-a',
+    );
+  });
+
+  it('updates the exact open attendance row inspected by the caller', async () => {
+    const targetUserId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const checkedInAt = new Date('2026-10-31T14:00:00Z');
+    const checkedOutAt = new Date('2026-10-31T17:00:00Z');
+    mockTx.returning.mockResolvedValueOnce([
+      {
+        id: 42,
+        user_id: targetUserId,
+        checked_in_at: checkedInAt,
+        checked_out_at: checkedOutAt,
+        category: 'meeting',
+        event_id: null,
+      },
+    ]);
+
+    await repository.updateRecordInTransaction(mockTx, 42, targetUserId, { checkedOutAt }, true);
+
+    const query = new PgDialect().sqlToQuery(mockTx.where.mock.calls[0][0]);
+    expect(query.sql).toContain('"attendance"."id" = $1');
+    expect(query.sql).toContain('"attendance"."user_id" = $2');
+    expect(query.sql).toContain('"attendance"."checked_out_at" is null');
+    expect(query.params).toEqual([42, targetUserId]);
   });
 
   describe('getLast', () => {

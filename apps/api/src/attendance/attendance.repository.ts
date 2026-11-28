@@ -1,14 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { err, ok, Result, ResultAsync } from 'neverthrow';
-
-import { DatabaseService } from '../database/database.service.js';
+import { attendanceUserLock, authorizationLock } from '../access/authorization-lock.js';
+import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import {
   account,
   attendance,
   hour_requirements,
   season_memberships,
-  seasons,
 } from '../database/schema/index.js';
 import { type Attendance, AttendanceSchema } from './attendance.schema.js';
 
@@ -25,6 +24,8 @@ export type AttendanceUpdate = {
   category?: 'meeting' | 'outreach';
   eventId?: number | null;
 };
+
+export type AttendanceTransaction = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
 
 type MembershipRequirementFields = Pick<
   typeof season_memberships.$inferSelect,
@@ -53,87 +54,108 @@ export class AttendanceRepository {
         .select()
         .from(attendance)
         .where(eq(attendance.user_id, userId))
-        .orderBy(desc(attendance.checked_in_at))
+        .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
         .limit(1),
       (error) => (error instanceof Error ? error : new Error(String(error))),
     ).andThen((result) => this.parseRow(result[0]));
   }
 
-  ensureCurrentSeasonMembership(
-    discordId: string,
-    asOfDate: Date = new Date(),
-  ): ResultAsync<string, Error> {
-    return this.getUserIdByDiscordId(discordId).andThen((userId) =>
-      ResultAsync.fromPromise(
-        this.database.db.transaction(async (tx) => {
-          const [activeSeason] = await tx
-            .select({ id: seasons.id })
-            .from(seasons)
-            .where(and(lte(seasons.started_at, asOfDate), gte(seasons.ended_at, asOfDate)))
-            .orderBy(desc(seasons.started_at))
-            .limit(1);
-
-          if (!activeSeason) {
-            throw new Error('No active season found');
-          }
-
-          const [currentMembership] = await tx
-            .select({
-              id: season_memberships.id,
-              state: season_memberships.state,
-            })
-            .from(season_memberships)
-            .where(
-              and(
-                eq(season_memberships.user_id, userId),
-                eq(season_memberships.season_id, activeSeason.id),
-              ),
-            )
-            .limit(1);
-
-          if (currentMembership) {
-            if (currentMembership.state !== 'active') {
-              throw new Error('Season membership is removed');
-            }
-
-            return userId;
-          }
-
-          const [previousMembership] = await tx
-            .select({ id: season_memberships.id })
-            .from(season_memberships)
-            .where(eq(season_memberships.user_id, userId))
-            .limit(1);
-
-          await tx
-            .insert(season_memberships)
-            .values({
-              season_id: activeSeason.id,
-              user_id: userId,
-              role: 'student',
-              student_experience: previousMembership ? 'veteran' : 'rookie',
-            })
-            .onConflictDoNothing({
-              target: [season_memberships.user_id, season_memberships.season_id],
-            });
-
-          return userId;
-        }),
-        (error) => (error instanceof Error ? error : new Error(String(error))),
-      ),
+  /**
+   * Run a state transition under the locks shared with authorization changes and other
+   * attendance writes. Keep the lock order consistent: roster authorization, then user attendance.
+   */
+  withUserTransition<T>(
+    userId: string,
+    operation: (tx: AttendanceTransaction) => Promise<T>,
+  ): ResultAsync<T, Error> {
+    return ResultAsync.fromPromise(
+      this.database.db.transaction(async (tx) => {
+        await tx.execute(authorizationLock());
+        await tx.execute(attendanceUserLock(userId));
+        return operation(tx);
+      }),
+      (error) => (error instanceof Error ? error : new Error(String(error))),
     );
+  }
+
+  async getLastInTransaction(
+    tx: AttendanceTransaction,
+    userId: string,
+  ): Promise<Attendance | null> {
+    const [row] = await tx
+      .select()
+      .from(attendance)
+      .where(eq(attendance.user_id, userId))
+      .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+      .limit(1);
+    const parsed = this.parseRow(row);
+    if (parsed.isErr()) throw parsed.error;
+    return parsed.value;
+  }
+
+  async createRecordInTransaction(
+    tx: AttendanceTransaction,
+    record: AttendanceCreate,
+  ): Promise<Attendance> {
+    const [last] = await tx
+      .select({ checked_out_at: attendance.checked_out_at })
+      .from(attendance)
+      .where(eq(attendance.user_id, record.userId))
+      .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+      .limit(1);
+    if (last && last.checked_out_at === null) throw new Error('User is already signed in');
+
+    const [row] = await tx
+      .insert(attendance)
+      .values({
+        user_id: record.userId,
+        checked_in_at: record.checkedInAt,
+        checked_out_at: null,
+        category: record.category,
+        event_id: record.eventId,
+      })
+      .returning();
+    const parsed = this.parseRow(row);
+    if (parsed.isErr()) throw parsed.error;
+    if (!parsed.value) throw new Error('Attendance record was not created');
+    return parsed.value;
+  }
+
+  async updateRecordInTransaction(
+    tx: AttendanceTransaction,
+    recordId: number,
+    userId: string,
+    updates: AttendanceUpdate,
+    requireOpen = false,
+  ): Promise<Attendance> {
+    const setObject: Partial<typeof attendance.$inferInsert> = {};
+    if (updates.checkedInAt !== undefined) setObject.checked_in_at = updates.checkedInAt;
+    if (updates.checkedOutAt !== undefined) setObject.checked_out_at = updates.checkedOutAt;
+    if (updates.category !== undefined) setObject.category = updates.category;
+    if (updates.eventId !== undefined) setObject.event_id = updates.eventId;
+
+    const condition = and(
+      eq(attendance.id, recordId),
+      eq(attendance.user_id, userId),
+      ...(requireOpen ? [isNull(attendance.checked_out_at)] : []),
+    );
+    const [row] = await tx.update(attendance).set(setObject).where(condition).returning();
+    const parsed = this.parseRow(row);
+    if (parsed.isErr()) throw parsed.error;
+    if (!parsed.value) throw new Error('Attendance record was not updated');
+    return parsed.value;
   }
 
   createRecord(record: AttendanceCreate): ResultAsync<Attendance, Error> {
     return ResultAsync.fromPromise<(typeof attendance.$inferSelect)[], Error>(
       this.database.db.transaction(async (tx) => {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${record.userId}, 0))`);
+        await tx.execute(attendanceUserLock(record.userId));
 
         const [last] = await tx
           .select({ checked_out_at: attendance.checked_out_at })
           .from(attendance)
           .where(eq(attendance.user_id, record.userId))
-          .orderBy(desc(attendance.checked_in_at))
+          .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
           .limit(1);
 
         if (last && last.checked_out_at === null) {
@@ -177,13 +199,13 @@ export class AttendanceRepository {
 
     return ResultAsync.fromPromise<(typeof attendance.$inferSelect)[], Error>(
       this.database.db.transaction(async (tx) => {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+        await tx.execute(attendanceUserLock(userId));
 
         const [last] = await tx
           .select({ id: attendance.id })
           .from(attendance)
           .where(eq(attendance.user_id, userId))
-          .orderBy(desc(attendance.checked_in_at))
+          .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
           .limit(1);
 
         if (!last) {
