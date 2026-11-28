@@ -32,6 +32,18 @@ it('saves a new preferred name and returns to the dashboard', async () => {
   expect(refresh).toHaveBeenCalled();
 });
 
+it('submits the visible name when the browser fills the input without a React change event', async () => {
+  render(<ProfileSetup initialName="" />);
+  screen.getByRole<HTMLInputElement>('textbox', { name: 'Preferred name' }).value = 'Sam Rivers';
+  fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
+  expect(global.fetch).toHaveBeenCalledWith(
+    '/api/roster/profile',
+    expect.objectContaining({ body: JSON.stringify({ preferredName: 'Sam Rivers' }) }),
+  );
+});
+
 it('lets members edit their name and reports save errors', async () => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: false,

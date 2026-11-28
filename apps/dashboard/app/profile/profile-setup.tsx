@@ -2,7 +2,7 @@
 
 import { Pencil } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -17,12 +17,17 @@ function PreferredNameForm({
   onSaved?: () => void;
 }) {
   const router = useRouter();
-  const [name, setName] = useState(initialName);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const saveLabel = initialName ? 'Save changes' : 'Save and continue';
+
+  // The server-rendered form can appear before React attaches its submit handler.
+  useEffect(() => setReady(true), []);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const name = new FormData(event.currentTarget).get('preferredName');
     setError('');
     setPending(true);
     try {
@@ -58,10 +63,11 @@ function PreferredNameForm({
         <Input
           autoComplete="name"
           autoFocus
+          name="preferredName"
           maxLength={80}
           required
-          value={name}
-          onChange={(event) => setName(event.target.value)}
+          defaultValue={initialName}
+          readOnly={!ready}
         />
       </Label>
       {error && (
@@ -69,8 +75,8 @@ function PreferredNameForm({
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending}>
-        {pending ? 'Saving…' : initialName ? 'Save changes' : 'Save and continue'}
+      <Button type="submit" disabled={!ready || pending}>
+        {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
       </Button>
       {initialName && !onSaved && (
         <a href="/" className="text-center text-sm text-muted-foreground underline">
