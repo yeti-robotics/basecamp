@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
 import { getSession } from '@/lib/auth';
+import { getOwnRosterMembership } from '@/lib/roster';
+import { getSeasons } from '@/lib/seasons';
 import { DashboardNav } from './DashboardNav';
 import './globals.css';
 
@@ -24,12 +26,25 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getSession().catch(() => null);
+  const user = (await getSession().catch(() => null))?.user;
+  const seasonAccess = user ? await getSeasons() : null;
+  const ownMembership =
+    user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
 
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        <DashboardNav user={session?.user} />
+        <DashboardNav
+          user={user}
+          seasonAccess={
+            seasonAccess && {
+              canView: seasonAccess.canView,
+              canManage: seasonAccess.canManage,
+              canManageAttendance: seasonAccess.canManageAttendance,
+            }
+          }
+          hasOwnRosterMembership={Boolean(ownMembership)}
+        />
         {children}
         <Toaster />
       </body>

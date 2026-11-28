@@ -51,6 +51,7 @@ const seasonView = {
   ],
   currentSeasonId: 2,
   canManage: true,
+  canManageAttendance: true,
   canBootstrap: false,
   canView: true,
   suggestedDates: {
