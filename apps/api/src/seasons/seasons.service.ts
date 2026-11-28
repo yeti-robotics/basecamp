@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, gte, lte, ne, sql } from 'drizzle-orm';
+import { AccessService } from '../access/access.service.js';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { rosterAudit, seasons } from '../database/schema/index.js';
@@ -50,6 +51,7 @@ export class SeasonsService {
     private readonly config: ConfigService,
     private readonly authorization: SeasonAuthorizationService,
     private readonly bootstrap: BootstrapService,
+    private readonly access: AccessService,
   ) {}
 
   async list(): Promise<Season[]> {
@@ -130,6 +132,9 @@ export class SeasonsService {
 
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      const now = new Date();
+      if (!bootstrapDiscordId) await this.access.assertTeamAdmin(tx, actorId, now);
       await this.assertNoOverlap(tx, normalized);
       const [created] = await tx
         .insert(seasons)
@@ -155,6 +160,7 @@ export class SeasonsService {
           bootstrapDiscordId,
         );
       }
+      await this.access.assertEffectiveAdminRemains(tx, now);
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
         subject_user_id: actorId,
@@ -174,6 +180,9 @@ export class SeasonsService {
 
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      const now = new Date();
+      await this.access.assertTeamAdmin(tx, actorId, now);
       const [before] = await tx
         .select({
           id: seasons.id,
@@ -203,6 +212,7 @@ export class SeasonsService {
           endsOn: seasons.ends_on,
         });
       if (!updated) throw new NotFoundException('Season not found');
+      await this.access.assertEffectiveAdminRemains(tx, now);
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
         subject_user_id: actorId,

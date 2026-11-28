@@ -9,9 +9,10 @@ import type {
   DiscordAdmissionResult,
   DiscordAdmissionService,
 } from './auth/discord-admission.service.js';
-import { ensureSeasonMembership } from './auth/ensure-season-membership.js';
+import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js';
 import type { AppDatabase } from './database/database.service.js';
 import * as schema from './database/schema/auth.js';
+import { ensureSeasonMembership } from './seasons/ensure-season-membership.js';
 
 function requiredSetting(config: ConfigService, key: string): string {
   const value = config.get<string>(key);
@@ -71,13 +72,16 @@ export function createAuth(
         create: {
           after: async (session) => {
             try {
-              const hasActiveSeason = await ensureSeasonMembership(database, session.userId);
-
-              if (!hasActiveSeason) {
-                logger.warn(
-                  `No active season found while creating a membership for user ${session.userId}`,
-                );
-              }
+              await ensureSeasonMembership(
+                database,
+                {
+                  verifyLinked: (userId, discordId) =>
+                    verifyLinkedDiscordAdmission(database, auth, admission, userId, discordId),
+                },
+                session.userId,
+                new Date(),
+                config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC',
+              );
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
               logger.error(
@@ -200,7 +204,8 @@ export function createAuth(
     },
     plugins: [admin()],
   };
-  return betterAuth(options);
+  const auth = betterAuth(options);
+  return auth;
 }
 
 export type Auth = BetterAuthInstance;
