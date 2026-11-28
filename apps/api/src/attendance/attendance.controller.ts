@@ -10,6 +10,7 @@ import {
   Post,
   Req,
   UnauthorizedException,
+  UnsupportedMediaTypeException,
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
@@ -35,6 +36,9 @@ function actorId(request: AuthenticatedRequest): string {
 }
 
 function attendanceError(error: Error): Error {
+  if (error instanceof ForbiddenException) {
+    return new ForbiddenException('An active season membership is required');
+  }
   switch (error.message) {
     case 'Invalid attendance code':
       return new BadRequestException('Invalid attendance code');
@@ -49,6 +53,14 @@ function attendanceError(error: Error): Error {
     default:
       return new InternalServerErrorException('Attendance could not be updated. Try again.');
   }
+}
+
+function submissionActor(request: AuthenticatedRequest): string {
+  const userId = actorId(request);
+  if (!request.is('application/json')) {
+    throw new UnsupportedMediaTypeException('Send the attendance code as JSON');
+  }
+  return userId;
 }
 
 @Controller('api/attendance')
@@ -79,7 +91,7 @@ export class AttendanceController {
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
   async checkIn(@Req() request: AuthenticatedRequest, @Body(codeBody) body: AttendanceCodeDto) {
-    const userId = actorId(request);
+    const userId = submissionActor(request);
     const result = await this.attendance.signInForWebUser(userId, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed in successfully' };
@@ -90,7 +102,7 @@ export class AttendanceController {
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
   async checkOut(@Req() request: AuthenticatedRequest, @Body(codeBody) body: AttendanceCodeDto) {
-    const userId = actorId(request);
+    const userId = submissionActor(request);
     const result = await this.attendance.signOutForWebUser(userId, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed out successfully' };

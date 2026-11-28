@@ -1,0 +1,90 @@
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { okAsync } from 'neverthrow';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessService } from '../access/access.service.js';
+import { AUTH } from '../auth/auth.module.js';
+import { DatabaseService } from '../database/database.service.js';
+import { AttendanceModule } from './attendance.module.js';
+import { AttendanceService } from './attendance.service.js';
+
+describe('web attendance HTTP routes without the bot module', () => {
+  const attendance = {
+    signInForWebUser: vi.fn(),
+    signOutForWebUser: vi.fn(),
+  };
+  let app: Awaited<ReturnType<typeof createApp>>;
+
+  async function createApp() {
+    const module = await Test.createTestingModule({ imports: [AttendanceModule] })
+      .overrideProvider(ConfigService)
+      .useValue(
+        new ConfigService({
+          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+          ATTENDANCE_DISPLAY_PASSWORD: 'test-display-password',
+          ATTENDANCE_DISPLAY_SESSION_SECRET: 'test-display-secret-longer-than-32-characters',
+          DISCORD_BOT_ENABLED: false,
+        }),
+      )
+      .overrideProvider(AUTH)
+      .useValue({
+        api: {
+          getSession: async ({ headers }: { headers: Headers }) => {
+            const cookie = headers.get('cookie');
+            return cookie ? { user: { id: cookie } } : null;
+          },
+        },
+      })
+      .overrideProvider(DatabaseService)
+      .useValue({ db: {} })
+      .overrideProvider(AccessService)
+      .useValue({ isSuspended: async (id: string) => id === 'session=suspended' })
+      .overrideProvider(AttendanceService)
+      .useValue(attendance)
+      .compile();
+    return module.createNestApplication().init();
+  }
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    attendance.signInForWebUser.mockReturnValue(okAsync(undefined));
+    attendance.signOutForWebUser.mockReturnValue(okAsync(undefined));
+    app = await createApp();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('requires an unsuspended session and accepts only a JSON code for that actor', async () => {
+    const checkIn = () => request(app.getHttpServer()).post('/api/attendance/check-in');
+    await checkIn().send({ code: '0042' }).expect(401);
+    await checkIn().set('Cookie', 'session=suspended').send({ code: '0042' }).expect(401);
+    await checkIn().set('Cookie', 'session=member').send({ code: '999' }).expect(400);
+    await checkIn()
+      .set('Cookie', 'session=member')
+      .send({ code: '0042', userId: 'other' })
+      .expect(400);
+    await checkIn().set('Cookie', 'session=member').type('form').send({ code: '0042' }).expect(415);
+    expect(attendance.signInForWebUser).not.toHaveBeenCalled();
+
+    await checkIn().set('Cookie', 'session=member').send({ code: '0042' }).expect(201);
+    expect(attendance.signInForWebUser).toHaveBeenCalledWith('session=member', '0042');
+  });
+
+  it('applies a shared five-attempt limit across check-in and check-out per account', async () => {
+    const post = (route: string, cookie = 'session=member') =>
+      request(app.getHttpServer())
+        .post(`/api/attendance/${route}`)
+        .set('Cookie', cookie)
+        .send({ code: '0042' });
+
+    for (const route of ['check-in', 'check-out', 'check-in', 'check-out', 'check-in']) {
+      await post(route).expect(201);
+    }
+    await post('check-out').expect(429);
+    expect(attendance.signOutForWebUser).toHaveBeenCalledTimes(2);
+    await post('check-out', 'session=other').expect(201);
+  });
+});

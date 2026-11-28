@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { err, ok, Result, ResultAsync } from 'neverthrow';
 import { attendanceUserLock, authorizationLock } from '../access/authorization-lock.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
@@ -54,7 +54,11 @@ export class AttendanceRepository {
         .select()
         .from(attendance)
         .where(eq(attendance.user_id, userId))
-        .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+        .orderBy(
+          desc(isNull(attendance.checked_out_at)),
+          desc(attendance.checked_in_at),
+          desc(attendance.id),
+        )
         .limit(1),
       (error) => (error instanceof Error ? error : new Error(String(error))),
     ).andThen((result) => this.parseRow(result[0]));
@@ -62,7 +66,7 @@ export class AttendanceRepository {
 
   /**
    * Run a state transition under the locks shared with authorization changes and other
-   * attendance writes. Keep the lock order consistent: roster authorization, then user attendance.
+   * attendance writes. Lock season dates, roster authorization, then user attendance.
    */
   withUserTransition<T>(
     userId: string,
@@ -70,6 +74,9 @@ export class AttendanceRepository {
   ): ResultAsync<T, Error> {
     return ResultAsync.fromPromise(
       this.database.db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock_shared(hashtext('basecamp-season-dates'))`,
+        );
         await tx.execute(authorizationLock());
         await tx.execute(attendanceUserLock(userId));
         return operation(tx);
@@ -86,7 +93,11 @@ export class AttendanceRepository {
       .select()
       .from(attendance)
       .where(eq(attendance.user_id, userId))
-      .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+      .orderBy(
+        desc(isNull(attendance.checked_out_at)),
+        desc(attendance.checked_in_at),
+        desc(attendance.id),
+      )
       .limit(1);
     const parsed = this.parseRow(row);
     if (parsed.isErr()) throw parsed.error;
@@ -98,12 +109,11 @@ export class AttendanceRepository {
     record: AttendanceCreate,
   ): Promise<Attendance> {
     const [last] = await tx
-      .select({ checked_out_at: attendance.checked_out_at })
+      .select({ id: attendance.id })
       .from(attendance)
-      .where(eq(attendance.user_id, record.userId))
-      .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+      .where(and(eq(attendance.user_id, record.userId), isNull(attendance.checked_out_at)))
       .limit(1);
-    if (last && last.checked_out_at === null) throw new Error('User is already signed in');
+    if (last) throw new Error('User is already signed in');
 
     const [row] = await tx
       .insert(attendance)

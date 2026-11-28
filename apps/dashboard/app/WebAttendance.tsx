@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,39 +35,50 @@ export function WebAttendance() {
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const requestVersion = useRef(0);
+  const submitting = useRef(false);
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
+    const version = ++requestVersion.current;
+    const isCurrent = () => version === requestVersion.current && !signal?.aborted;
     try {
       const response = await fetch('/api/attendance/session', { cache: 'no-store', signal });
       if (!response.ok) {
-        if (!signal?.aborted) setError(failureMessage(response.status));
+        if (isCurrent()) {
+          setSession(null);
+          setStatusError(failureMessage(response.status));
+        }
         return;
       }
       const result: unknown = await response.json();
+      if (!isCurrent()) return;
       if (
         typeof result !== 'object' ||
         result === null ||
         !('checkedInAt' in result) ||
         (result.checkedInAt !== null && typeof result.checkedInAt !== 'string')
       ) {
-        if (!signal?.aborted) setError('Attendance status is unavailable. Reload to try again.');
-        return;
+        throw new Error('Invalid attendance status');
       }
-      if (!signal?.aborted) {
-        setSession({ checkedInAt: result.checkedInAt });
-        setError(null);
-      }
+      setSession({ checkedInAt: result.checkedInAt });
+      setStatusError(null);
     } catch {
-      if (!signal?.aborted) setError('Attendance status is unavailable. Reload to try again.');
+      if (isCurrent()) {
+        setSession(null);
+        setStatusError('Attendance status is unavailable. Try again shortly.');
+      }
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void refreshSession(controller.signal);
-    const interval = window.setInterval(() => void refreshSession(controller.signal), 15_000);
+    const interval = window.setInterval(() => {
+      if (!submitting.current) void refreshSession(controller.signal);
+    }, 15_000);
     return () => {
       controller.abort();
       window.clearInterval(interval);
@@ -76,11 +87,13 @@ export function WebAttendance() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (submitting.current || !session) return;
     if (!/^[0-9]{4}$/.test(code)) {
       setError('Enter the four digits shown on the attendance display.');
       return;
     }
+    submitting.current = true;
+    requestVersion.current += 1;
     setPending(true);
     setMessage(null);
     setError(null);
@@ -101,12 +114,13 @@ export function WebAttendance() {
         return;
       }
       await refreshSession();
-      setMessage(signingOut ? 'You are signed out.' : 'You are signed in.');
+      setMessage(signingOut ? 'You checked out.' : 'You checked in.');
       router.refresh();
     } catch {
       setCode('');
       setError('Attendance could not be updated. Try again.');
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
@@ -115,28 +129,30 @@ export function WebAttendance() {
     <Card className="mb-6">
       <CardHeader>
         <CardTitle>Facility attendance</CardTitle>
-        <CardDescription>
-          Use the four-digit code on the facility display. The Discord bot does not need to be on.
-        </CardDescription>
+        <CardDescription>Enter the four-digit code shown on the facility display.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <p role="status" className="text-sm">
           {loading
-            ? 'Checking your sign-in status…'
+            ? 'Checking your attendance status…'
             : session?.checkedInAt
-              ? 'You are currently signed in.'
+              ? 'You are currently checked in.'
               : session
-                ? 'You are currently signed out.'
-                : 'Your sign-in status is unavailable.'}
+                ? 'You are currently checked out.'
+                : 'Your attendance status is unavailable.'}
         </p>
         {session ? (
-          <form onSubmit={(event) => void submit(event)} className="flex flex-wrap items-end gap-3">
-            <div className="w-full max-w-48 space-y-2">
+          <form
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <div className="w-full space-y-2 sm:max-w-48">
               <Label htmlFor="attendance-code">Attendance code</Label>
               <Input
                 id="attendance-code"
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
+                className="h-11 font-mono text-base tracking-widest"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={4}
@@ -145,8 +161,8 @@ export function WebAttendance() {
                 disabled={pending}
               />
             </div>
-            <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : session.checkedInAt ? 'Sign out' : 'Sign in'}
+            <Button type="submit" disabled={pending} className="h-11 w-full sm:w-auto">
+              {pending ? 'Saving…' : session.checkedInAt ? 'Check out' : 'Check in'}
             </Button>
           </form>
         ) : null}
@@ -155,9 +171,9 @@ export function WebAttendance() {
             {message}
           </p>
         ) : null}
-        {error ? (
+        {error || statusError ? (
           <Alert variant="destructive" role="alert">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>{error ?? statusError}</AlertDescription>
           </Alert>
         ) : null}
       </CardContent>

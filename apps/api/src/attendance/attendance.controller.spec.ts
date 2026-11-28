@@ -47,7 +47,11 @@ describe('AttendanceController', () => {
         signOutForWebUser,
       } as unknown as AttendanceService,
     );
-    const request = { authUserId: 'member-a', body: { userId: 'member-b' } } as never;
+    const request = {
+      authUserId: 'member-a',
+      is: () => true,
+      body: { userId: 'member-b' },
+    } as never;
 
     await expect(controller.checkIn(request, { code: '0042' })).resolves.toEqual({
       message: 'Signed in successfully',
@@ -72,7 +76,7 @@ describe('AttendanceController', () => {
       UnauthorizedException,
     );
     await expect(
-      controller.checkIn({ authUserId: 'member-a' } as never, { code: '0042' }),
+      controller.checkIn({ authUserId: 'member-a', is: () => true } as never, { code: '0042' }),
     ).rejects.toThrow('Attendance could not be updated. Try again.');
   });
 
@@ -87,7 +91,7 @@ describe('AttendanceController', () => {
         signInForWebUser,
       } as unknown as AttendanceService,
     );
-    const request = { authUserId: 'member-a' } as never;
+    const request = { authUserId: 'member-a', is: () => true } as never;
 
     await expect(controller.checkIn(request, { code: '9999' })).rejects.toThrow(
       BadRequestException,

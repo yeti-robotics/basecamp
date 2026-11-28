@@ -67,11 +67,14 @@ describe('AttendanceRepository', () => {
     });
 
     expect(mockDb.transaction).toHaveBeenCalledTimes(1);
-    expect(mockTx.execute).toHaveBeenCalledTimes(2);
+    expect(mockTx.execute).toHaveBeenCalledTimes(3);
     expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[0][0]).sql).toContain(
+      'basecamp-season-dates',
+    );
+    expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[1][0]).sql).toContain(
       'basecamp-roster-admins',
     );
-    expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[1][0]).params).toContain(
+    expect(new PgDialect().sqlToQuery(mockTx.execute.mock.calls[2][0]).params).toContain(
       'member-a',
     );
   });

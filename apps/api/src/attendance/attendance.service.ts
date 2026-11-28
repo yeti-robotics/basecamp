@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { err, errAsync, fromThrowable, ok, okAsync, type Result, ResultAsync } from 'neverthrow';
 
 import { AccessService } from '../access/access.service.js';
@@ -53,6 +53,10 @@ export type AttendanceLeaderboard = {
 
 const ATTENDANCE_LEADERBOARD_LIMIT = 5;
 
+function missedCheckoutTime(checkedInAt: string): Date {
+  return new Date(new Date(checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS);
+}
+
 @Injectable()
 export class AttendanceService {
   constructor(
@@ -79,34 +83,7 @@ export class AttendanceService {
     const now = new Date();
     return this.verifyCode(code).andThen(() =>
       this.resolveEligibleUserId(userId, now, true).andThen(() =>
-        this.attendanceRepository
-          .withUserTransition(userId, async (tx) => {
-            await this.assertEligibleUserId(tx, userId, now);
-            const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
-            if (last?.checkedOutAt === null) {
-              const stale = this.isStaleSession(new Date(last.checkedInAt));
-              if (stale.isErr()) throw stale.error;
-              if (!stale.value) throw new Error('User is already signed in');
-
-              const creditTime = new Date(
-                new Date(last.checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS,
-              );
-              await this.attendanceRepository.updateRecordInTransaction(
-                tx,
-                last.id,
-                userId,
-                { checkedOutAt: creditTime },
-                true,
-              );
-            }
-            await this.attendanceRepository.createRecordInTransaction(tx, {
-              userId,
-              checkedInAt: now,
-              category: 'meeting',
-              eventId: null,
-            });
-          })
-          .map(() => undefined),
+        this.recordAttendanceForUserId(userId, 'meeting', null, now),
       ),
     );
   }
@@ -115,22 +92,7 @@ export class AttendanceService {
     const now = new Date();
     return this.verifyCode(code).andThen(() =>
       this.resolveEligibleUserId(userId, now, false).andThen(() =>
-        this.attendanceRepository
-          .withUserTransition(userId, async (tx) => {
-            await this.assertEligibleUserId(tx, userId, now);
-            const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
-            if (!last)
-              throw new Error('User was not signed out because they have not signed in yet');
-            if (last.checkedOutAt !== null) throw new Error('User is already signed out');
-            await this.attendanceRepository.updateRecordInTransaction(
-              tx,
-              last.id,
-              userId,
-              { checkedOutAt: now },
-              true,
-            );
-          })
-          .map(() => undefined),
+        this.updateAttendanceForUserId(userId, { checkedOutAt: now }, now, true),
       ),
     );
   }
@@ -195,48 +157,53 @@ export class AttendanceService {
     allowSeasonJoin = true,
   ): ResultAsync<void, Error> {
     return this.resolveEligibleMember(discordId, checkedInAt, allowSeasonJoin).andThen((userId) =>
-      this.attendanceRepository
-        .withUserTransition(userId, async (tx) => {
-          await this.assertEligibleUserId(tx, userId, checkedInAt);
-          const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
-          if (last?.checkedOutAt === null) {
-            const stale = this.isStaleSession(new Date(last.checkedInAt));
-            if (stale.isErr()) throw stale.error;
-            if (!stale.value) throw new Error('User is already signed in');
-            await this.attendanceRepository.updateRecordInTransaction(
-              tx,
-              last.id,
-              userId,
-              {
-                checkedOutAt: new Date(
-                  new Date(last.checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS,
-                ),
-              },
-              true,
-            );
-          }
-          await this.attendanceRepository.createRecordInTransaction(tx, {
-            userId,
-            category,
-            eventId,
-            checkedInAt,
-          });
-        })
-        .map(() => undefined),
+      this.recordAttendanceForUserId(userId, category, eventId, checkedInAt),
     );
   }
 
+  private recordAttendanceForUserId(
+    userId: string,
+    category: 'meeting' | 'outreach',
+    eventId: number | null,
+    checkedInAt: Date,
+  ): ResultAsync<void, Error> {
+    return this.attendanceRepository.withUserTransition(userId, async (tx) => {
+      await this.assertEligibleUserId(tx, userId, checkedInAt);
+      const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
+      if (last?.checkedOutAt === null) {
+        const stale = this.isStaleSession(new Date(last.checkedInAt), checkedInAt);
+        if (stale.isErr()) throw stale.error;
+        if (!stale.value) throw new Error('User is already signed in');
+        await this.attendanceRepository.updateRecordInTransaction(
+          tx,
+          last.id,
+          userId,
+          { checkedOutAt: missedCheckoutTime(last.checkedInAt) },
+          true,
+        );
+      }
+      await this.attendanceRepository.createRecordInTransaction(tx, {
+        userId,
+        category,
+        eventId,
+        checkedInAt,
+      });
+    });
+  }
+
   public updateAttendance(discordId: string, updates: AttendanceUpdate): ResultAsync<void, Error> {
-    return this.resolveEligibleMember(discordId, new Date(), false).andThen((userId) =>
-      this.updateAttendanceForUserId(userId, updates),
+    const now = new Date();
+    return this.resolveEligibleMember(discordId, now, false).andThen((userId) =>
+      this.updateAttendanceForUserId(userId, updates, now),
     );
   }
 
   private updateAttendanceForUserId(
     userId: string,
     updates: AttendanceUpdate,
+    now: Date,
+    applyMissedCheckoutCredit = false,
   ): ResultAsync<void, Error> {
-    const now = new Date();
     return this.attendanceRepository
       .withUserTransition(userId, async (tx) => {
         await this.assertEligibleUserId(tx, userId, now);
@@ -245,12 +212,21 @@ export class AttendanceService {
         if (updates.checkedOutAt != null && last.checkedOutAt !== null) {
           throw new Error('User is already signed out');
         }
+        const closing = updates.checkedOutAt != null;
+        let appliedUpdates = updates;
+        if (closing && applyMissedCheckoutCredit) {
+          const stale = this.isStaleSession(new Date(last.checkedInAt), now);
+          if (stale.isErr()) throw stale.error;
+          if (stale.value) {
+            appliedUpdates = { ...updates, checkedOutAt: missedCheckoutTime(last.checkedInAt) };
+          }
+        }
         await this.attendanceRepository.updateRecordInTransaction(
           tx,
           last.id,
           userId,
-          updates,
-          updates.checkedOutAt != null,
+          appliedUpdates,
+          closing,
         );
       })
       .map(() => undefined);
@@ -277,7 +253,7 @@ export class AttendanceService {
         const membership = allowSeasonJoin
           ? await this.roster.ensureCurrentMembership(userId, now)
           : await this.roster.getOwnCurrent(userId, now);
-        await this.assertMembershipEligible(membership, now);
+        this.assertMembershipEligible(membership, now);
         return userId;
       })(),
       (error) => (error instanceof Error ? error : new Error(String(error))),
@@ -304,42 +280,19 @@ export class AttendanceService {
       .orderBy(desc(seasons.starts_on))
       .limit(1);
 
-    let membership: typeof season_memberships.$inferSelect | undefined;
-    if (currentSeason) {
-      const [currentMembership] = await tx
-        .select()
-        .from(season_memberships)
-        .where(
-          and(
-            eq(season_memberships.season_id, currentSeason.id),
-            eq(season_memberships.user_id, userId),
-          ),
-        )
-        .limit(1);
-      membership = currentMembership;
-    }
-    if (!membership) {
-      const [priorSeason] = await tx
-        .select({ id: seasons.id })
-        .from(seasons)
-        .where(lt(seasons.ends_on, localToday))
-        .orderBy(desc(seasons.starts_on))
-        .limit(1);
-      if (priorSeason) {
-        const [priorMembership] = await tx
-          .select()
-          .from(season_memberships)
-          .where(
-            and(
-              eq(season_memberships.season_id, priorSeason.id),
-              eq(season_memberships.user_id, userId),
-            ),
-          )
-          .limit(1);
-        membership = priorMembership;
-      }
-    }
-    await this.assertMembershipEligible(membership, now);
+    if (!currentSeason) throw new Error('No active season membership');
+
+    const [membership] = await tx
+      .select()
+      .from(season_memberships)
+      .where(
+        and(
+          eq(season_memberships.season_id, currentSeason.id),
+          eq(season_memberships.user_id, userId),
+        ),
+      )
+      .limit(1);
+    this.assertMembershipEligible(membership, now);
   }
 
   private configuredTimeZone(): string {
@@ -363,7 +316,7 @@ export class AttendanceService {
     }
   }
 
-  private isStaleSession(signInTime: Date): Result<boolean, Error> {
+  private isStaleSession(signInTime: Date, now: Date): Result<boolean, Error> {
     const toEasternYMD = fromThrowable(
       (date: Date) => {
         const parts = new Intl.DateTimeFormat('en-US', {
@@ -390,7 +343,6 @@ export class AttendanceService {
       (error) => (error instanceof Error ? error : new Error(String(error))),
     );
 
-    const now = new Date();
     const signInResult = toEasternYMD(signInTime);
 
     if (signInResult.isErr()) {

@@ -23,10 +23,10 @@ it('shows current status and signs in with only the four-digit code', async () =
     });
   render(<WebAttendance />);
   await waitFor(() =>
-    expect(screen.getByText('You are currently signed out.')).toBeInTheDocument(),
+    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
   );
   fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
 
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
@@ -34,8 +34,8 @@ it('shows current status and signs in with only the four-digit code', async () =
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ code: '0042' }) }),
     ),
   );
-  await waitFor(() => expect(screen.getByText('You are signed in.')).toBeInTheDocument());
-  expect(screen.getByText('You are currently signed in.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('You checked in.')).toBeInTheDocument());
+  expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
   expect(refresh).toHaveBeenCalled();
 });
 
@@ -48,12 +48,14 @@ it('uses the same code form to sign out an open session', async () => {
     .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'Signed out successfully' }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) });
   render(<WebAttendance />);
-  await waitFor(() => expect(screen.getByText('You are currently signed in.')).toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByText('You are currently checked in.')).toBeInTheDocument(),
+  );
   fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check out' }));
 
   await waitFor(() =>
-    expect(screen.getByText('You are currently signed out.')).toBeInTheDocument(),
+    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
   );
   expect(global.fetch).toHaveBeenCalledWith(
     '/api/attendance/check-out',
@@ -67,10 +69,10 @@ it('shows a rate limit error and clears the submitted code', async () => {
     .mockResolvedValueOnce({ ok: false, status: 429 });
   render(<WebAttendance />);
   await waitFor(() =>
-    expect(screen.getByText('You are currently signed out.')).toBeInTheDocument(),
+    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
   );
   fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Wait one minute'));
   expect(screen.getByLabelText('Attendance code')).toHaveValue('');
@@ -86,11 +88,21 @@ it('refreshes the current state after a duplicate transition and explains the co
     });
   render(<WebAttendance />);
   await waitFor(() =>
-    expect(screen.getByText('You are currently signed out.')).toBeInTheDocument(),
+    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
   );
   fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('state changed'));
-  expect(screen.getByText('You are currently signed in.')).toBeInTheDocument();
+  expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
+});
+
+it('shows the eligibility error without enabling the attendance form', async () => {
+  (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 403 });
+  render(<WebAttendance />);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'An active season membership is required',
+  );
+  expect(screen.queryByLabelText('Attendance code')).not.toBeInTheDocument();
 });
