@@ -22,7 +22,7 @@ PRs targeting main run the same command in **Browser workflows (Chromium)**. A f
 
 - An established mentor searches by member and status and downloads attendance. The CSV contains all 201 matching records, including the oldest one beyond the table limit, and excludes other members and statuses.
 - A mentor corrects a checkout time and supplies a reason. After reloading, the record shows the corrected hours and its history identifies the mentor, reason and change.
-- A new synthetic Discord user completes first sign-in and preferred-name setup, sees their Rookie Student assignment, and sees the mentor-only restriction on attendance management.
+- A new synthetic Discord user signs in and reaches preferred-name setup. Their session is denied the mentor-only attendance export. A mentor in a separate browser context finds the new member on the roster as an active Rookie Student.
 
 Each browser context signs in through the dashboard. The test replaces Discord's consent, token, profile and guild-membership responses at the provider boundary. Better Auth handles the callback, creates a new database session and sets the browser cookie. The application applies its usual session hooks and authorization checks. The disposable database contains no bot configuration.
 
@@ -32,3 +32,5 @@ Live consent, guild admission, command registration, permissions and delivery re
 
 - When the session-creation hook preserves a returning Mentor’s season role, seed a Mentor only in the preceding season, sign in through a **new session**, and verify the current Mentor assignment and attendance access. Main currently assigns Student in that hook. The Discord attendance changes in [#56](https://github.com/yeti-robotics/basecamp/pull/56) exercise a different entry point.
 - After [#57](https://github.com/yeti-robotics/basecamp/pull/57), exercise mentor-assisted Discord sign-in and sign-out with synthetic interactions and verify the target's attendance history shows the mentor's actions. Main's dashboard correction path already records history. The Discord command audit entries depend on that change.
+
+A cold Chromium run reached the profile form, filled a preferred name and clicked Save, but the request contained an empty name and returned HTTP 400. The enrollment scenario reads the mentor’s roster before profile submission. For a separate profile regression, exercise input during the initial page load and verify the submitted name persists after a dashboard reload.

@@ -94,17 +94,29 @@ test('a mentor corrects attendance and can read the reason and change after relo
   await expect(history).toContainText(/End:.*3:00 PM.*4:00 PM/);
 });
 
-test('a first sign-in enrolls a Rookie Student with access to their own assignment', async ({
+test('first sign-in adds an active Rookie Student to the mentor’s roster', async ({
+  browser,
+  baseURL,
   page,
 }) => {
-  await signIn(page, 'new-student');
-  await page.getByLabel('Preferred name').fill('Fixture Rookie');
-  await page.getByRole('button', { name: 'Save and continue' }).click();
+  const newcomer = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(newcomer, 'new-student');
+    await expect(newcomer.getByLabel('Preferred name')).toBeVisible();
+    const report = await newcomer.request.get('/api/attendance/records/export');
+    expect(report.status()).toBe(403);
+  } finally {
+    await newcomer.close();
+  }
+
+  // Read back as a different user. Visiting the newcomer's own roster could
+  // itself enroll them and hide a regression in the session-creation hook.
+  await signIn(page, 'mentor');
   await page.getByRole('link', { name: 'Roster', exact: true }).click();
-  await expect(page.getByText('Your current membership')).toBeVisible();
-  await expect(page.getByText('Student', { exact: true })).toBeVisible();
-  await expect(page.getByText('Rookie', { exact: true })).toBeVisible();
-  await page.goto('/attendance');
-  await expect(page.getByText('Attendance management is for mentors')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Export attendance CSV' })).toHaveCount(0);
+  const member = page
+    .getByRole('row')
+    .filter({ has: page.getByText('New Student', { exact: true }) });
+  for (const assignment of ['Student', 'Rookie', 'Active']) {
+    await expect(member.getByRole('cell', { name: assignment, exact: true })).toBeVisible();
+  }
 });
