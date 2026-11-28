@@ -352,16 +352,19 @@ describe('AttendanceService.overview', () => {
       id: 1,
       startsAt: new Date('2026-11-03T21:30:00.000Z'),
       endsAt: new Date('2026-11-04T00:30:00.000Z'),
+      required: true,
     },
     {
       id: 2,
       startsAt: new Date('2026-11-07T14:00:00.000Z'),
       endsAt: new Date('2026-11-07T18:00:00.000Z'),
+      required: true,
     },
     {
       id: 3,
       startsAt: new Date('2026-11-10T21:30:00.000Z'),
       endsAt: new Date('2026-11-11T00:30:00.000Z'),
+      required: true,
     },
   ];
   const records = [
@@ -396,12 +399,14 @@ describe('AttendanceService.overview', () => {
   }
 
   function mockQueries(memberships: unknown[], requirements = requirementRows) {
+    const meetingsQuery = query(meetings);
     db.select
       .mockReturnValueOnce(query([season]))
       .mockReturnValueOnce(query(records))
       .mockReturnValueOnce(query(memberships))
-      .mockReturnValueOnce(query(meetings))
+      .mockReturnValueOnce(meetingsQuery)
       .mockReturnValueOnce(query(requirements));
+    return meetingsQuery;
   }
 
   beforeEach(() => {
@@ -425,7 +430,7 @@ describe('AttendanceService.overview', () => {
 
     const overview = await makeService().overview('user-1', now);
 
-    expect(overview.hours).toEqual({ meeting: 4, outreach: 2, total: 6 });
+    expect(overview.hours).toEqual({ meeting: 0, outreach: 2, total: 2 });
     expect(overview.requirements).toEqual({ meeting: 26, outreach: 5, track: 'member' });
     expect(overview.progress).toEqual({
       completedMeetings: 2,
@@ -434,12 +439,12 @@ describe('AttendanceService.overview', () => {
       missedMeetings: 1,
       completedMeetingHours: 7,
       scheduledMeetingHours: 10,
-      expectedHours: { member: 18.2, leadership: 27.3 },
+      expectedHours: { member: 7.8, leadership: 11.7 },
     });
     expect(overview.recentActivity[0]).toMatchObject({
       name: 'Saturday build',
       status: 'excused',
-      hours: 4,
+      hours: 0,
     });
     expect(overview.recentActivity[1]).toMatchObject({ name: 'Outreach event' });
   });
@@ -450,6 +455,34 @@ describe('AttendanceService.overview', () => {
     const overview = await makeService().overview('user-1', now);
 
     expect(overview.requirements).toEqual({ meeting: 39, outreach: 5, track: 'leadership' });
+  });
+
+  it.each(['mentor', 'team_admin'] as const)(
+    'does not assign student goals to %s',
+    async (role) => {
+      mockQueries([{ ...membership, role, student_experience: null }]);
+
+      const overview = await makeService().overview('user-1', now);
+
+      expect(overview.requirements).toEqual({ meeting: null, outreach: null, track: 'member' });
+      expect(overview.progress?.expectedHours).toEqual({ member: null, leadership: null });
+      expect(db.select).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it('limits required-meeting progress to scheduled events in the active season', async () => {
+    const meetingsQuery = mockQueries([membership]);
+
+    await makeService().overview('user-1', now);
+
+    const condition = meetingsQuery.where.mock.calls[0]?.[0];
+    const compiled = new PgDialect().sqlToQuery(
+      condition as Parameters<PgDialect['sqlToQuery']>[0],
+    );
+    expect(compiled.sql).toContain('"events"."season_id"');
+    expect(compiled.sql).toContain('"events"."hour_category"');
+    expect(compiled.sql).toContain('"events"."status"');
+    expect(compiled.params).toEqual(expect.arrayContaining([season.id, 'meeting', 'scheduled']));
   });
 
   it('still counts meetings for someone without an active membership', async () => {
@@ -487,6 +520,7 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
     const builder = Object.assign(Promise.resolve(rows), {
       from: vi.fn(() => builder),
       innerJoin: vi.fn(() => builder),
+      leftJoin: vi.fn(() => builder),
       where: vi.fn((_condition: unknown) => builder),
       orderBy: vi.fn(() => builder),
       limit: vi.fn(() => builder),
@@ -509,8 +543,8 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
     name: string,
     hours: number,
     preferredName: string | null = null,
+    checkedInAt = new Date('2026-11-01T12:00:00.000Z'),
   ) {
-    const checkedInAt = new Date('2026-11-01T12:00:00.000Z');
     return {
       id: 1,
       userId,
@@ -582,7 +616,7 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
   it('aggregates sessions by persistent user ID, not display name', async () => {
     mockQueries([
       record('student-1', 'Discord name', 3, ' Ada '),
-      record('student-1', 'Discord name', 2.5, ' Ada '),
+      record('student-1', 'Discord name', 2.5, ' Ada ', new Date('2026-11-01T15:00:00.000Z')),
       record('student-2', 'Ada', 4, ' '),
     ]);
     const result = await makeService().getLeaderboardForDiscordUser(discordId, now);
@@ -635,7 +669,10 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
   });
 
   it('rounds totals to two decimals after summing sessions', async () => {
-    mockQueries([record('a', 'Ada', 1.234), record('a', 'Ada', 1.234)]);
+    mockQueries([
+      record('a', 'Ada', 1.234),
+      record('a', 'Ada', 1.234, null, new Date('2026-11-01T13:14:02.400Z')),
+    ]);
     const result = await makeService().getLeaderboardForDiscordUser(discordId, now);
 
     expect(result._unsafeUnwrap().entries).toEqual([{ rank: 1, name: 'Ada', hours: 2.47 }]);
@@ -646,6 +683,7 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
     await makeService().getLeaderboardForDiscordUser(discordId, now);
 
     expect(recordsQuery.innerJoin).toHaveBeenCalledTimes(2);
+    expect(recordsQuery.leftJoin).toHaveBeenCalledTimes(1);
     const condition = recordsQuery.where.mock.calls[0]?.[0];
     const compiled = new PgDialect().sqlToQuery(
       condition as Parameters<PgDialect['sqlToQuery']>[0],
