@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Brand } from '@/components/Brand';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import type { SessionUser } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { SignOutButton } from './SignOutButton';
 
@@ -15,7 +17,7 @@ const links = [
   { href: '/settings/bot', label: 'Settings' },
 ];
 
-export function DashboardNav() {
+export function DashboardNav({ user }: { user?: SessionUser }) {
   const pathname = usePathname();
   if (
     !pathname ||
@@ -27,6 +29,14 @@ export function DashboardNav() {
   ) {
     return null;
   }
+
+  const initials =
+    user?.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((name) => name[0])
+      .join('') || 'TM';
 
   return (
     <header data-slot="dashboard-nav" className="sticky top-0 z-40 border-b bg-card">
@@ -41,7 +51,20 @@ export function DashboardNav() {
           <Brand />
           <span className="hidden text-sm text-muted-foreground sm:inline">YETI Robotics</span>
         </div>
-        <SignOutButton className="mt-0" />
+        {user && (
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar className="hidden border sm:flex">
+              <AvatarFallback className="font-mono text-xs">{initials}</AvatarFallback>
+            </Avatar>
+            <div className="hidden min-w-0 sm:block">
+              <p className="max-w-40 truncate text-xs font-medium">{user.name || 'Team member'}</p>
+              <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground">
+                {user.email}
+              </p>
+            </div>
+            <SignOutButton className="mt-0 shrink-0" />
+          </div>
+        )}
       </div>
       <nav
         aria-label="Dashboard"
