@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
-async function signIn(page: Page, identity: 'mentor' | 'new-student') {
+async function signIn(page: Page, identity: 'mentor' | 'new-student', returnTo = '/') {
   // Only the external consent screen is simulated. Better Auth supplies the state
   // and redirect URI and handles the real callback through the dashboard proxy.
   await page.context().route('**/*', async (route) => {
@@ -18,9 +18,9 @@ async function signIn(page: Page, identity: 'mentor' | 'new-student') {
     }
     return route.abort();
   });
-  await page.goto('/auth');
+  await page.goto(`/auth?redirect=${encodeURIComponent(returnTo)}`);
   await page.getByRole('button', { name: 'Sign in with Discord' }).click();
-  await expect(page).toHaveURL(identity === 'mentor' ? '/' : '/profile');
+  await expect(page).toHaveURL(returnTo);
 }
 
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
@@ -101,16 +101,16 @@ test('first sign-in adds an active Rookie Student to the mentor’s roster', asy
 }) => {
   const newcomer = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
-    await signIn(newcomer, 'new-student');
-    await expect(newcomer.getByLabel('Preferred name')).toBeVisible();
-    const report = await newcomer.request.get('/api/attendance/records/export');
-    expect(report.status()).toBe(403);
+    // The dashboard profile and roster reads can also enroll a member. Return
+    // directly to the protected report to observe just the sign-in enrollment.
+    await signIn(newcomer, 'new-student', '/api/attendance/records/export');
+    await expect(newcomer.locator('body')).toContainText(
+      'Only active mentors and Team Admins can manage attendance',
+    );
   } finally {
     await newcomer.close();
   }
 
-  // Read back as a different user. Visiting the newcomer's own roster could
-  // itself enroll them and hide a regression in the session-creation hook.
   await signIn(page, 'mentor');
   await page.getByRole('link', { name: 'Roster', exact: true }).click();
   const member = page
