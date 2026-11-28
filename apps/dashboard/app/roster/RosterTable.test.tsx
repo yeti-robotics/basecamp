@@ -36,7 +36,7 @@ const searchableMembers: RosterMember[] = [
 
 async function chooseSelect(label: string | RegExp, option: string) {
   const trigger = screen.getByRole('combobox', { name: label });
-  fireEvent.click(trigger);
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
@@ -624,7 +624,9 @@ it('does not expose administrator-only roster export or removed membership optio
     <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
   );
   expect(screen.queryByRole('button', { name: 'Export filtered CSV' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('combobox', { name: 'Membership or account status' }));
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Membership or account status' }), {
+    key: 'ArrowDown',
+  });
   expect(screen.queryByRole('option', { name: 'Removed membership' })).not.toBeInTheDocument();
   expect(screen.queryByText('Removed memberships')).not.toBeInTheDocument();
 });

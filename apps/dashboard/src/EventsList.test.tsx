@@ -55,7 +55,7 @@ const cancelled = teamEvent({
 
 async function chooseSelect(label: string, option: string) {
   const trigger = screen.getByRole('combobox', { name: label });
-  fireEvent.click(trigger);
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 

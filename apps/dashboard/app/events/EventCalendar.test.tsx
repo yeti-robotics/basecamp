@@ -41,7 +41,7 @@ const olderEvent: TeamEvent = {
 
 async function chooseFilter(label: string, option: string) {
   const trigger = screen.getByRole('combobox', { name: label });
-  fireEvent.click(trigger);
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
@@ -143,7 +143,9 @@ describe('EventCalendar', () => {
   it('does not duplicate season options', async () => {
     render(<EventCalendar events={[meeting, outreach]} now={now} />);
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Filter season' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter season' }), {
+      key: 'ArrowDown',
+    });
     expect(await screen.findAllByRole('option', { name: '2026-27' })).toHaveLength(1);
   });
 
