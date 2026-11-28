@@ -33,7 +33,7 @@ const hourLabels: Record<TeamEvent['hourCategory'], string> = {
 
 // Each event type receives a different visual style.
 const eventColors: Record<TeamEvent['eventType'], string> = {
-  meeting: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  meeting: 'bg-yeti-blue/15 text-yeti-blue',
   extra_meeting: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   outreach: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   other: 'bg-muted text-muted-foreground',
@@ -237,7 +237,7 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
                   aria-current={isToday ? 'date' : undefined}
                   onClick={() => setSelectedDay(day)}
                   className={`min-h-24 min-w-0 border-b border-r p-2 text-left transition-colors ${
-                    isSelected ? 'bg-muted' : 'hover:bg-muted/50'
+                    isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
                   }`}
                 >
                   <span
