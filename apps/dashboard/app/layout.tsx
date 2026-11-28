@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
+import { getSession } from '@/lib/auth';
+import { DashboardNav } from './DashboardNav';
 import './globals.css';
 
 const geistSans = localFont({
@@ -17,14 +19,17 @@ export const metadata: Metadata = {
   description: 'YETI Robotics 3506 Basecamp system.',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await getSession().catch(() => null);
+
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <DashboardNav user={session?.user} />
         {children}
         <Toaster />
       </body>

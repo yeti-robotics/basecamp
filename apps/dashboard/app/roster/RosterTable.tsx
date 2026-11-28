@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  ArrowLeft,
   CalendarDays,
   ChevronDown,
   Download,
@@ -13,7 +12,6 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Brand } from '@/components/Brand';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +33,13 @@ import {
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { typographyVariants } from '@/components/ui/typography';
 import { downloadCsv } from '@/lib/csv';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
@@ -62,8 +67,6 @@ const roleLabels: Record<RosterMember['role'], string> = {
   student: 'Student',
 };
 
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50';
 const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 
 function formatDate(value: string) {
@@ -220,33 +223,37 @@ function MemberRow({
                 >
                   <Label className="grid gap-2 text-xs text-muted-foreground">
                     Role
-                    <select
-                      aria-label={`Role for ${member.name}`}
+                    <Select
                       value={role}
-                      onChange={(event) => updateRole(event.target.value as RosterMember['role'])}
-                      className={selectClassName}
+                      onValueChange={(value) => updateRole(value as RosterMember['role'])}
                     >
-                      {Object.entries(roleLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger aria-label={`Role for ${member.name}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(roleLabels).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Label>
                   {(role === 'student' || role === 'student_leader') && (
                     <Label className="grid gap-2 text-xs text-muted-foreground">
                       Experience
-                      <select
-                        aria-label={`Experience for ${member.name}`}
+                      <Select
                         value={experience ?? 'rookie'}
-                        onChange={(event) =>
-                          setExperience(event.target.value as 'rookie' | 'veteran')
-                        }
-                        className={selectClassName}
+                        onValueChange={(value) => setExperience(value as 'rookie' | 'veteran')}
                       >
-                        <option value="rookie">Rookie</option>
-                        <option value="veteran">Veteran</option>
-                      </select>
+                        <SelectTrigger aria-label={`Experience for ${member.name}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="rookie">Rookie</SelectItem>
+                          <SelectItem value="veteran">Veteran</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </Label>
                   )}
                   <Button type="submit" size="sm">
@@ -383,38 +390,11 @@ export function RosterTable({
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Brand />
-          <Button asChild variant="ghost" size="sm">
-            <a href="/">
-              <ArrowLeft aria-hidden="true" />
-              Dashboard
-            </a>
-          </Button>
-        </div>
-        <nav
-          aria-label="Team navigation"
-          className="mx-auto flex max-w-7xl gap-6 px-5 text-sm sm:px-8"
-        >
-          <a href="/" className="py-3 text-muted-foreground hover:text-foreground">
-            Overview
-          </a>
-          <a
-            href="/roster"
-            aria-current="page"
-            className="border-b-2 border-foreground py-3 font-medium"
-          >
-            Roster
-          </a>
-          {canManage && (
-            <a href="/seasons" className="py-3 text-muted-foreground hover:text-foreground">
-              Seasons
-            </a>
-          )}
-        </nav>
-      </header>
-      <main className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
+      >
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
             <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>
@@ -533,12 +513,9 @@ export function RosterTable({
               <div className="flex flex-wrap items-end gap-3 border-b px-5 py-4 sm:px-6">
                 <div className="min-w-32 flex-1 space-y-2">
                   <Label htmlFor="roster-experience">Experience</Label>
-                  <select
-                    id="roster-experience"
-                    className={selectClassName}
+                  <Select
                     value={filters.experience ?? 'none'}
-                    onChange={(event) => {
-                      const value = event.target.value;
+                    onValueChange={(value) => {
                       // HTML select values are strings; the database uses null for no experience.
                       updateFilter(
                         'experience',
@@ -546,45 +523,54 @@ export function RosterTable({
                       );
                     }}
                   >
-                    <option value="all">All experience</option>
-                    <option value="rookie">Rookie</option>
-                    <option value="veteran">Veteran</option>
-                    <option value="none">Not applicable</option>
-                  </select>
+                    <SelectTrigger id="roster-experience">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All experience</SelectItem>
+                      <SelectItem value="rookie">Rookie</SelectItem>
+                      <SelectItem value="veteran">Veteran</SelectItem>
+                      <SelectItem value="none">Not applicable</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="min-w-32 flex-1 space-y-2">
                   <Label htmlFor="roster-role">Role</Label>
-                  <select
-                    id="roster-role"
-                    className={selectClassName}
+                  <Select
                     value={filters.role}
-                    onChange={(event) =>
-                      updateFilter('role', event.target.value as RosterFilters['role'])
-                    }
+                    onValueChange={(value) => updateFilter('role', value as RosterFilters['role'])}
                   >
-                    <option value="all">All roles</option>
-                    {Object.entries(roleLabels).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="roster-role">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All roles</SelectItem>
+                      {Object.entries(roleLabels).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="min-w-32 flex-1 space-y-2">
                   <Label htmlFor="roster-status">Membership or account status</Label>
-                  <select
-                    id="roster-status"
-                    className={selectClassName}
+                  <Select
                     value={filters.status}
-                    onChange={(event) =>
-                      updateFilter('status', event.target.value as RosterFilters['status'])
+                    onValueChange={(value) =>
+                      updateFilter('status', value as RosterFilters['status'])
                     }
                   >
-                    <option value="all">All statuses</option>
-                    <option value="active">Active membership</option>
-                    {canManage && <option value="removed">Removed membership</option>}
-                    <option value="suspended">Suspended account</option>
-                  </select>
+                    <SelectTrigger id="roster-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All statuses</SelectItem>
+                      <SelectItem value="active">Active membership</SelectItem>
+                      {canManage && <SelectItem value="removed">Removed membership</SelectItem>}
+                      <SelectItem value="suspended">Suspended account</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <Button
                   type="button"
