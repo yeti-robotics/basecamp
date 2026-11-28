@@ -11,17 +11,6 @@ export default function DashboardLoading() {
     >
       <span className="sr-only">Loading your dashboard…</span>
       <div aria-hidden="true">
-        <header className="border-b bg-card">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
-            <span className="font-semibold tracking-tight">Basecamp</span>
-            <Skeleton className="h-8 w-24" />
-          </div>
-          <div className="mx-auto flex max-w-7xl gap-6 px-5 py-4 sm:px-8">
-            <Skeleton className="h-4 w-16" />
-            <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-4 w-14" />
-          </div>
-        </header>
         <main className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12">
           <div className="mb-8 space-y-4">
             <Skeleton className="h-3 w-28" />

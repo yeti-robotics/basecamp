@@ -12,7 +12,7 @@ export default function DashboardError({
   reset: () => void;
 }) {
   return (
-    <main className="grid min-h-svh place-items-center px-5 py-12">
+    <main id="main-content" tabIndex={-1} className="grid min-h-svh place-items-center px-5 py-12">
       <Card className="w-full max-w-md">
         <CardHeader>
           <TriangleAlert aria-hidden="true" className="mb-3 size-5 text-muted-foreground" />

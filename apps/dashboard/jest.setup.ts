@@ -2,6 +2,28 @@ import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
 import '@testing-library/jest-dom';
 
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: () => {},
+});
+
+// cmdk uses ResizeObserver to size its list. jsdom does not perform layout.
+if (typeof ResizeObserver === 'undefined') {
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+}
+Object.defineProperties(HTMLElement.prototype, {
+  hasPointerCapture: { configurable: true, value: () => false },
+  setPointerCapture: { configurable: true, value: () => {} },
+  releasePointerCapture: { configurable: true, value: () => {} },
+});
+
 function toNodeBuffer(source: BufferSource): Buffer {
   const values =
     'buffer' in source

@@ -34,6 +34,12 @@ const searchableMembers: RosterMember[] = [
   },
 ];
 
+async function chooseSelect(label: string | RegExp, option: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 beforeEach(() => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as jest.Mock;
   mockRefresh.mockClear();
@@ -131,20 +137,18 @@ it('updates the season, member names, and result count from new API props', () =
   expect(screen.getByText('Jan 1, 2029')).toHaveAttribute('datetime', '2029-01-01');
 });
 
-it('clears search without losing an open member editor or its draft', () => {
+it('clears search without losing an open member editor or its draft', async () => {
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
   const edit = screen.getByRole('button', { name: 'Edit member Alex Member' });
   expect(edit).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('combobox', { name: 'Role for Alex Member' })).not.toBeInTheDocument();
   fireEvent.click(edit);
-  fireEvent.change(screen.getByLabelText('Role for Alex Member'), {
-    target: { value: 'student_leader' },
-  });
+  await chooseSelect('Role for Alex Member', 'Student Leader');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Morgan' } });
   expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2 members');
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
   expect(screen.getByLabelText('Role for Alex Member')).toBeVisible();
-  expect(screen.getByLabelText('Role for Alex Member')).toHaveValue('student_leader');
+  expect(screen.getByLabelText('Role for Alex Member')).toHaveTextContent('Student Leader');
   expect(edit).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('status')).toHaveTextContent('Showing 2 of 2 members');
 });
@@ -262,12 +266,8 @@ it('preserves administrator member actions after filtering', async () => {
 it('keeps unsaved role, experience, and reason when search hides a member', async () => {
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Alex Member'), {
-    target: { value: 'student_leader' },
-  });
-  fireEvent.change(screen.getByLabelText('Experience for Alex Member'), {
-    target: { value: 'veteran' },
-  });
+  await chooseSelect('Role for Alex Member', 'Student Leader');
+  await chooseSelect('Experience for Alex Member', 'Veteran');
   fireEvent.click(screen.getAllByText('Access actions')[0]!);
   fireEvent.change(screen.getByLabelText('Reason for Alex Member'), {
     target: { value: 'Left the team' },
@@ -282,8 +282,8 @@ it('keeps unsaved role, experience, and reason when search hides a member', asyn
   expect(global.fetch).not.toHaveBeenCalled();
   fireEvent.change(search, { target: { value: 'Alex' } });
 
-  expect(screen.getByLabelText('Role for Alex Member')).toHaveValue('student_leader');
-  expect(screen.getByLabelText('Experience for Alex Member')).toHaveValue('veteran');
+  expect(screen.getByLabelText('Role for Alex Member')).toHaveTextContent('Student Leader');
+  expect(screen.getByLabelText('Experience for Alex Member')).toHaveTextContent('Veteran');
   expect(screen.getByLabelText('Reason for Alex Member')).toHaveValue('Left the team');
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
@@ -382,9 +382,7 @@ it('sends explicit historical assignment corrections to the selected season rout
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Edit member Jordan Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Jordan Member'), {
-    target: { value: 'student_leader' },
-  });
+  await chooseSelect('Role for Jordan Member', 'Student Leader');
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
@@ -419,9 +417,7 @@ it('saves role corrections with student experience for student roles', async () 
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Edit member Riley Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Riley Member'), {
-    target: { value: 'student' },
-  });
+  await chooseSelect('Role for Riley Member', 'Student');
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
@@ -515,89 +511,74 @@ it('offers account restoration for a suspended member', async () => {
 });
 
 // The filter controls must work together and preserve the existing member editor.
-it('combines experience, role, status, and name filters', () => {
+it('combines experience, role, status, and name filters', async () => {
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
 
-  fireEvent.change(screen.getByRole('combobox', { name: /^Experience$/ }), {
-    target: { value: 'rookie' },
-  });
+  await chooseSelect(/^Experience$/, 'Rookie');
   expect(screen.getByText('Alex Member')).toBeVisible();
   expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
 
-  fireEvent.change(screen.getByRole('combobox', { name: /^Role$/ }), {
-    target: { value: 'mentor' },
-  });
+  await chooseSelect(/^Role$/, 'Mentor');
   expect(screen.getByRole('status')).toHaveTextContent('Showing 0 of 2 members');
   expect(screen.getByText('No members match your search')).toBeVisible();
 
-  fireEvent.change(screen.getByRole('combobox', { name: /^Role$/ }), {
-    target: { value: 'student' },
-  });
-  fireEvent.change(screen.getByLabelText('Membership or account status'), {
-    target: { value: 'active' },
-  });
+  await chooseSelect(/^Role$/, 'Student');
+  await chooseSelect('Membership or account status', 'Active membership');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex' } });
   expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2 members');
   expect(screen.getByText('Alex Member')).toBeVisible();
 });
 
-it('filters members without student experience', () => {
+it('filters members without student experience', async () => {
   render(
     <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
   );
-  fireEvent.change(screen.getByLabelText('Experience', { selector: '#roster-experience' }), {
-    target: { value: 'none' },
-  });
+  await chooseSelect('Experience', 'Not applicable');
   expect(screen.getByText('Morgan Mentor')).toBeVisible();
   expect(screen.getByText('Alex Member')).not.toBeVisible();
 });
 
-it('filters removed memberships separately from suspended accounts', () => {
+it('filters removed memberships separately from suspended accounts', async () => {
   const members: RosterMember[] = [
     { ...searchableMembers[0]!, state: 'removed' },
     { ...searchableMembers[1]!, suspended: true },
   ];
   render(<RosterTable season={season} members={members} ownMember={null} canManage />);
-  const status = screen.getByLabelText('Membership or account status');
-  fireEvent.change(status, { target: { value: 'removed' } });
+  await chooseSelect('Membership or account status', 'Removed membership');
   expect(screen.getByText('Alex Member')).toBeVisible();
   expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
-  fireEvent.change(status, { target: { value: 'suspended' } });
+  await chooseSelect('Membership or account status', 'Suspended account');
   expect(screen.getByText('Alex Member')).not.toBeVisible();
   expect(screen.getByText('Morgan Mentor')).toBeVisible();
 });
 
-it('resets every filter and restores all members', () => {
+it('resets every filter and restores all members', async () => {
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
   const search = screen.getByRole('searchbox');
-  const role = screen.getByRole('combobox', { name: /^Role$/ });
-  const experience = screen.getByRole('combobox', { name: /^Experience$/ });
-  const status = screen.getByLabelText('Membership or account status');
   fireEvent.change(search, { target: { value: 'Alex' } });
-  fireEvent.change(role, { target: { value: 'student' } });
-  fireEvent.change(experience, { target: { value: 'rookie' } });
-  fireEvent.change(status, { target: { value: 'active' } });
+  await chooseSelect(/^Role$/, 'Student');
+  await chooseSelect(/^Experience$/, 'Rookie');
+  await chooseSelect('Membership or account status', 'Active membership');
   fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
   expect(search).toHaveValue('');
-  expect(role).toHaveValue('all');
-  expect(experience).toHaveValue('all');
-  expect(status).toHaveValue('all');
+  expect(screen.getByRole('combobox', { name: /^Role$/ })).toHaveTextContent('All roles');
+  expect(screen.getByRole('combobox', { name: /^Experience$/ })).toHaveTextContent(
+    'All experience',
+  );
+  expect(screen.getByLabelText('Membership or account status')).toHaveTextContent('All statuses');
   expect(screen.getByRole('status')).toHaveTextContent('Showing 2 of 2 members');
   expect(screen.getByText('Alex Member')).toBeVisible();
   expect(screen.getByText('Morgan Mentor')).toBeVisible();
 });
 
-it('preserves unsaved editor values when an experience filter hides a member', () => {
+it('preserves unsaved editor values when an experience filter hides a member', async () => {
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
-  fireEvent.change(screen.getByLabelText('Experience for Alex Member'), {
-    target: { value: 'veteran' },
-  });
-  const experience = screen.getByRole('combobox', { name: /^Experience$/ });
-  fireEvent.change(experience, { target: { value: 'none' } });
+  await chooseSelect('Experience for Alex Member', 'Veteran');
+  await chooseSelect(/^Experience$/, 'Not applicable');
   expect(screen.getByText('Alex Member')).not.toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-  expect(screen.getByLabelText('Experience for Alex Member')).toHaveValue('veteran');
+  expect(screen.getByLabelText('Experience for Alex Member')).toHaveTextContent('Veteran');
   expect(screen.getByLabelText('Experience for Alex Member')).toBeVisible();
 });
 
@@ -643,6 +624,7 @@ it('does not expose administrator-only roster export or removed membership optio
     <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
   );
   expect(screen.queryByRole('button', { name: 'Export filtered CSV' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('combobox', { name: 'Membership or account status' }));
   expect(screen.queryByRole('option', { name: 'Removed membership' })).not.toBeInTheDocument();
   expect(screen.queryByText('Removed memberships')).not.toBeInTheDocument();
 });

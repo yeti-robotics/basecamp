@@ -85,7 +85,7 @@ html {
 }
 
 :root {
-  --yeti-blue: oklch(0.488 0.243 264.376);
+  --yeti-blue: #54b6e5;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -93,7 +93,7 @@ html {
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: var(--yeti-blue);
-  --primary-foreground: oklch(0.985 0 0);
+  --primary-foreground: #08151c;
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
@@ -113,7 +113,7 @@ html {
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: var(--yeti-blue);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
@@ -128,7 +128,7 @@ html {
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: var(--yeti-blue);
-  --primary-foreground: oklch(0.985 0 0);
+  --primary-foreground: #08151c;
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.23 0 0);
@@ -147,35 +147,20 @@ html {
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: var(--yeti-blue);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: var(--yeti-blue);
 }
 
-select {
-  min-height: 2.25rem;
-  max-width: 100%;
-  border: 1px solid var(--input);
-  border-radius: calc(var(--radius) * 0.8);
-  background-color: color-mix(in oklch, var(--background), var(--foreground) 2%);
-  color: var(--foreground);
-  padding: 0.375rem 2rem 0.375rem 0.625rem;
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-select:focus-visible {
-  border-color: var(--yeti-blue);
-  outline: 2px solid color-mix(in oklch, var(--yeti-blue), transparent 55%);
-  outline-offset: 1px;
-}
-
 nav a[aria-current="page"] {
   color: var(--yeti-blue);
   border-bottom: 2px solid var(--yeti-blue);
+}
+
+html:has([data-slot="dashboard-nav"]) {
+  @apply scroll-pt-36 sm:scroll-pt-28;
 }
 
 @layer base {

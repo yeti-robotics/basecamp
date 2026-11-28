@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Season } from '@/lib/seasons';
@@ -48,6 +49,10 @@ export function SeasonManager({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage('');
+    if (!startsOn || !endsOn) {
+      setMessage('Start and end dates are required.');
+      return;
+    }
     const editing = editingId !== null;
     const response = await fetch(editing ? `/api/seasons/${editingId}` : '/api/seasons', {
       method: editing ? 'PATCH' : 'POST',
@@ -68,7 +73,11 @@ export function SeasonManager({
   }
 
   return (
-    <main className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
+    >
       <header>
         <p className="text-sm font-medium uppercase tracking-[0.18em] text-yeti-blue">Team setup</p>
         <h1 className="mt-2 text-3xl font-semibold">Seasons</h1>
@@ -142,24 +151,24 @@ export function SeasonManager({
                   onChange={(event) => setName(event.target.value)}
                 />
               </Label>
-              <Label className="grid gap-2">
+              <Label htmlFor="season-start-date" className="grid gap-2">
                 Start date
-                <Input
+                <DatePicker
+                  id="season-start-date"
+                  label="Start date"
                   required
-                  aria-label="Start date"
-                  type="date"
                   value={startsOn}
-                  onChange={(event) => setStartsOn(event.target.value)}
+                  onValueChange={setStartsOn}
                 />
               </Label>
-              <Label className="grid gap-2">
+              <Label htmlFor="season-end-date" className="grid gap-2">
                 End date
-                <Input
+                <DatePicker
+                  id="season-end-date"
+                  label="End date"
                   required
-                  aria-label="End date"
-                  type="date"
                   value={endsOn}
-                  onChange={(event) => setEndsOn(event.target.value)}
+                  onValueChange={setEndsOn}
                 />
               </Label>
               {message && (

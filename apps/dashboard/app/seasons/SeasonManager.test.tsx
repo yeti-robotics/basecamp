@@ -54,8 +54,40 @@ it('shows the no-current-season state and suggests default dates for the first a
 
   expect(screen.getByText('No season is active today.')).toBeInTheDocument();
   expect(screen.getByLabelText('Season name')).toBeInTheDocument();
-  expect(screen.getByLabelText('Start date')).toHaveValue('2027-05-15');
-  expect(screen.getByLabelText('End date')).toHaveValue('2028-05-14');
+  expect(screen.getByRole('button', { name: 'Start date' })).toHaveTextContent('May 15');
+  expect(screen.getByRole('button', { name: 'End date' })).toHaveTextContent('May 14');
+});
+
+it('selects a season date from the calendar and keeps the date-only value', async () => {
+  render(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start date' }));
+  fireEvent.click(screen.getByLabelText(/May 20(?:th)?, 2027/));
+
+  expect(screen.getByRole('button', { name: 'Start date' })).toHaveTextContent('May 20');
+  fireEvent.change(screen.getByLabelText('Season name'), { target: { value: '2027–28' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
+
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/seasons',
+      expect.objectContaining({
+        body: JSON.stringify({
+          name: '2027–28',
+          startsOn: '2027-05-20',
+          endsOn: '2028-05-14',
+        }),
+      }),
+    ),
+  );
 });
 
 it('creates a season through the same-origin API and refreshes the page', async () => {
