@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WebAttendance } from './WebAttendance';
 
 const refresh = jest.fn();
@@ -105,4 +105,36 @@ it('shows the eligibility error without enabling the attendance form', async () 
     'An active season membership is required',
   );
   expect(screen.queryByLabelText('Attendance code')).not.toBeInTheDocument();
+});
+
+it('ignores an older status poll that finishes after check-in', async () => {
+  jest.useFakeTimers();
+  try {
+    const checkedOut = { ok: true, json: async () => ({ checkedInAt: null }) };
+    let finishPoll = () => {};
+    const stalePoll = new Promise((resolve) => {
+      finishPoll = () => resolve(checkedOut);
+    });
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(checkedOut)
+      .mockReturnValueOnce(stalePoll)
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
+      });
+
+    render(<WebAttendance />);
+    const checkIn = await screen.findByRole('button', { name: 'Check in' });
+    act(() => jest.advanceTimersByTime(15_000));
+    fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
+    fireEvent.click(checkIn);
+    expect(await screen.findByRole('button', { name: 'Check out' })).toBeEnabled();
+
+    await act(async () => finishPoll());
+    expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
