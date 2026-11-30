@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "e2e"
 
 # Allow required native tooling; skip necord's donation message script.
 allowBuilds:

@@ -43,3 +43,8 @@ yarn-error.log*
 .DS_Store
 *.pem
 apps/dashboard/next-env.d.ts
+
+# Playwright downloads, traces and local authentication state
+/test-results/
+/playwright-report/
+/playwright/.auth/

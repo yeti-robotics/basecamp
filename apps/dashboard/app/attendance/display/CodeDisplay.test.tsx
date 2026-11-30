@@ -22,6 +22,9 @@ describe('facility code display', () => {
 
     render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
+    expect(screen.getByText('Facility attendance').parentElement).toHaveTextContent(
+      'Enter this code under Facility attendance on the Basecamp dashboard.',
+    );
 
     await act(async () => {
       jest.advanceTimersByTime(30_000);
