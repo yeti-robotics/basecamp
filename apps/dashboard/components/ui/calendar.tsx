@@ -14,17 +14,17 @@ function Calendar({
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
-      className={cn('group/calendar p-3', className)}
+      className={cn('group/calendar relative p-3', className)}
       classNames={{
         months: 'flex flex-col gap-4 sm:flex-row',
         month: 'flex flex-col gap-4',
         month_caption: 'relative flex h-8 items-center justify-center',
         caption_label: 'text-sm font-medium',
-        nav: 'absolute inset-x-0 top-0 flex items-center justify-between',
+        nav: 'pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between',
         button_previous:
-          'inline-flex size-8 items-center justify-center rounded-md border border-transparent hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'pointer-events-auto inline-flex size-8 items-center justify-center rounded-md border border-transparent hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         button_next:
-          'inline-flex size-8 items-center justify-center rounded-md border border-transparent hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'pointer-events-auto inline-flex size-8 items-center justify-center rounded-md border border-transparent hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         chevron: 'size-4 fill-none',
         month_grid: 'w-full border-collapse',
         weekdays: 'flex',
