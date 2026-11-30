@@ -53,6 +53,15 @@ export async function getMemberProfile(): Promise<MemberProfile | null> {
   return (await response.json()) as MemberProfile | null;
 }
 
+export async function getOwnRosterMembership(): Promise<RosterMember | null> {
+  const cookie = (await headers()).get('cookie');
+  if (!cookie) return null;
+
+  const response = await apiRequest('/me', cookie);
+  if (!response.ok) throw new Error(`Could not load roster membership (${response.status})`);
+  return (await response.json()) as RosterMember | null;
+}
+
 export async function getRosterView(selectedSeasonId?: number): Promise<RosterView | null> {
   const cookie = (await headers()).get('cookie');
   if (!cookie) return null;
@@ -60,14 +69,12 @@ export async function getRosterView(selectedSeasonId?: number): Promise<RosterVi
   try {
     const response = await apiRequest('/current', cookie);
     if (response.status === 403) {
-      const ownResponse = await apiRequest('/me', cookie);
-      if (!ownResponse.ok) return null;
       return {
         season: null,
         members: [],
         canManage: false,
         seasons: [],
-        ownMember: (await ownResponse.json()) as RosterMember | null,
+        ownMember: await getOwnRosterMembership(),
       };
     }
     if (!response.ok) return null;

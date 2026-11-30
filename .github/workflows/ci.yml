@@ -108,6 +108,12 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Install Chromium for browser tests
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Test preferred-name onboarding in Chromium
+        run: pnpm --filter web test:browser
+
   coverage:
     name: New code coverage
     runs-on: ubuntu-latest

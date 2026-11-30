@@ -7,6 +7,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
+import { DatePicker } from '@/components/ui/date-picker';
+import { DateTimePicker, isCompleteLocalDateTime } from '@/components/ui/date-time-picker';
 import {
   Empty,
   EmptyDescription,
@@ -16,6 +19,13 @@ import {
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { createAttendanceCsv } from '@/lib/attendance-export';
 import type {
   AttendanceHistoryEntry,
@@ -60,9 +70,6 @@ const fieldLabels: Record<keyof AttendanceRecordSnapshot, string> = {
   eventId: 'Event',
   status: 'Status',
 };
-
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 const recordDate = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
@@ -215,6 +222,9 @@ export function AttendanceManager({
   const [historyError, setHistoryError] = useState('');
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [filterStatus, setFilterStatus] = useState(search.status ?? '');
+  const [filterFrom, setFilterFrom] = useState(search.from ?? '');
+  const [filterTo, setFilterTo] = useState(search.to ?? '');
   const filtered = Boolean(search.q || search.from || search.to || search.status);
 
   function updateField<K extends keyof RecordForm>(field: K, value: RecordForm[K]) {
@@ -283,6 +293,14 @@ export function AttendanceManager({
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    const endRequired = !editing || editing.checkedOutAt !== null;
+    if (
+      !isCompleteLocalDateTime(form.checkedInAt) ||
+      ((endRequired || form.checkedOutAt) && !isCompleteLocalDateTime(form.checkedOutAt))
+    ) {
+      setError('Choose a date and time for the start and any recorded end.');
+      return;
+    }
     let body: Record<string, unknown>;
     if (editing) {
       body = changes(editing);
@@ -392,25 +410,41 @@ export function AttendanceManager({
         </div>
         <div className="space-y-2">
           <Label htmlFor="attendance-from">From</Label>
-          <Input id="attendance-from" name="from" type="date" defaultValue={search.from ?? ''} />
+          <DatePicker
+            id="attendance-from"
+            label="From"
+            name="from"
+            value={filterFrom}
+            onValueChange={setFilterFrom}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="attendance-to">To</Label>
-          <Input id="attendance-to" name="to" type="date" defaultValue={search.to ?? ''} />
+          <DatePicker
+            id="attendance-to"
+            label="To"
+            name="to"
+            value={filterTo}
+            onValueChange={setFilterTo}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="attendance-status">Status</Label>
-          <select
-            id="attendance-status"
-            name="status"
-            className={selectClassName}
-            defaultValue={search.status ?? ''}
+          <Select
+            value={filterStatus || 'all'}
+            onValueChange={(value) => setFilterStatus(value === 'all' ? '' : value)}
           >
-            <option value="">All records</option>
-            <option value="normal">Signed in</option>
-            <option value="manual">Added by mentor</option>
-            <option value="excused">Excused</option>
-          </select>
+            <SelectTrigger id="attendance-status" aria-label="Status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All records</SelectItem>
+              <SelectItem value="normal">Signed in</SelectItem>
+              <SelectItem value="manual">Added by mentor</SelectItem>
+              <SelectItem value="excused">Excused</SelectItem>
+            </SelectContent>
+          </Select>
+          <input type="hidden" name="status" value={filterStatus} />
         </div>
         <div className="flex gap-2">
           <Button type="submit" variant="outline">
@@ -470,88 +504,92 @@ export function AttendanceManager({
               {!editing && (
                 <div className="space-y-2">
                   <Label htmlFor="record-member">Member</Label>
-                  <select
+                  <Combobox
                     id="record-member"
-                    className={selectClassName}
-                    required
+                    options={members.map((member) => ({
+                      value: member.userId,
+                      label: member.name,
+                    }))}
                     value={form.userId}
-                    onChange={(event) => updateField('userId', event.target.value)}
-                  >
-                    <option value="" disabled>
-                      Select a member
-                    </option>
-                    {members.map((member) => (
-                      <option key={member.userId} value={member.userId}>
-                        {member.name}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(value) => updateField('userId', value)}
+                    placeholder="Select a member"
+                    searchPlaceholder="Search members…"
+                    emptyMessage="No matching members."
+                  />
                 </div>
               )}
               <div className="space-y-2">
                 <Label htmlFor="record-event">Event (optional)</Label>
-                <select
+                <Combobox
                   id="record-event"
-                  className={selectClassName}
+                  options={[
+                    { value: '__none__', label: 'No event' },
+                    ...events.map((event) => ({
+                      value: String(event.id),
+                      label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
+                    })),
+                  ]}
                   value={form.eventId}
-                  onChange={(event) => chooseEvent(event.target.value)}
-                >
-                  <option value="">No event</option>
-                  {events.map((event) => (
-                    <option key={event.id} value={event.id}>
-                      {event.name} · {recordDate.format(new Date(event.startsAt))}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="record-starts-at">Start time</Label>
-                <Input
-                  id="record-starts-at"
-                  type="datetime-local"
-                  required
-                  value={form.checkedInAt}
-                  onChange={(event) => updateField('checkedInAt', event.target.value)}
+                  onValueChange={(value) => chooseEvent(value === '__none__' ? '' : value)}
+                  placeholder="No event"
+                  searchPlaceholder="Search events…"
+                  emptyMessage="No matching events."
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="record-ends-at">End time</Label>
-                <Input
+                <DateTimePicker
+                  id="record-starts-at"
+                  label="Start"
+                  required={true}
+                  value={form.checkedInAt}
+                  onValueChange={(value) => updateField('checkedInAt', value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <DateTimePicker
                   id="record-ends-at"
-                  type="datetime-local"
+                  label="End"
                   required={!editing || editing.checkedOutAt !== null}
                   value={form.checkedOutAt}
-                  onChange={(event) => updateField('checkedOutAt', event.target.value)}
+                  onValueChange={(value) => updateField('checkedOutAt', value)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="record-category">Category</Label>
-                <select
-                  id="record-category"
-                  className={selectClassName}
+                <Select
                   value={form.category}
-                  onChange={(event) =>
-                    updateField('category', event.target.value as RecordForm['category'])
+                  onValueChange={(value) =>
+                    updateField('category', value as RecordForm['category'])
                   }
                 >
-                  <option value="meeting">Meeting</option>
-                  <option value="outreach">Outreach</option>
-                </select>
+                  <SelectTrigger id="record-category">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="meeting">Meeting</SelectItem>
+                    <SelectItem value="outreach">Outreach</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="record-status">Status</Label>
-                <select
-                  id="record-status"
-                  className={selectClassName}
-                  value={form.status}
-                  onChange={(event) =>
-                    updateField('status', event.target.value as RecordForm['status'])
+                <Label htmlFor="record-status">Record status</Label>
+                <Select
+                  value={form.status || 'unchanged'}
+                  onValueChange={(value) =>
+                    updateField('status', value === 'unchanged' ? '' : (value as MentorStatus))
                   }
                 >
-                  {editing?.status === 'normal' && <option value="">Signed in (unchanged)</option>}
-                  <option value="manual">Added by mentor</option>
-                  <option value="excused">Excused</option>
-                </select>
+                  <SelectTrigger id="record-status" aria-label="Record status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {editing?.status === 'normal' && (
+                      <SelectItem value="unchanged">Signed in (unchanged)</SelectItem>
+                    )}
+                    <SelectItem value="manual">Added by mentor</SelectItem>
+                    <SelectItem value="excused">Excused</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="record-reason">Reason</Label>

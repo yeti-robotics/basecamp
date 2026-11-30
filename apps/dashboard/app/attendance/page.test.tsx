@@ -108,10 +108,9 @@ it('loads records for the search filters and offers active members to add', asyn
   expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
   expect(screen.getByText('2.25')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
-  const memberOptions = Array.from(document.querySelectorAll('#record-member option')).map(
-    (option) => option.textContent,
-  );
-  expect(memberOptions).toEqual(['Select a member', 'Ada Lovelace', 'Grace Hopper']);
+  fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
+  const memberOptions = screen.getAllByRole('option').map((option) => option.textContent);
+  expect(memberOptions).toEqual(['Ada Lovelace', 'Grace Hopper']);
 });
 
 it('identifies members by preferred and Discord names when adding a record', async () => {
@@ -121,6 +120,7 @@ it('identifies members by preferred and Discord names when adding a record', asy
 
   render(await AttendancePage({ searchParams: searchParams() }));
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
 
   expect(
     screen.getByRole('option', { name: 'Sam Rivers (Discord: Ada Lovelace)' }),

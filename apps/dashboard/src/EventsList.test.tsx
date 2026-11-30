@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { format } from 'date-fns';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
 import type { Season } from '../lib/seasons';
@@ -52,6 +53,12 @@ const cancelled = teamEvent({
   status: 'cancelled',
 });
 
+async function chooseSelect(label: string, option: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
@@ -61,6 +68,16 @@ function card(name: string) {
   const element = title.closest('[data-slot="card"]');
   if (!(element instanceof HTMLElement)) throw new Error(`No card for ${name}`);
   return within(element);
+}
+
+function enterDateTime(label: string, time: string) {
+  fireEvent.click(screen.getByRole('button', { name: `${label} date` }));
+  fireEvent.click(screen.getByLabelText(/^Today,/));
+  fireEvent.change(screen.getByLabelText(`${label} time`), { target: { value: time } });
+}
+
+function todayAt(time: string) {
+  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
 }
 
 beforeEach(() => {
@@ -122,14 +139,12 @@ it('creates an event in the current season through the same-origin API and refre
   render(<EventsList events={[]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
-  expect(screen.getByLabelText('Season')).toHaveValue('2');
+  expect(screen.getByRole('combobox', { name: 'Season' })).toHaveTextContent('2026–27');
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Saturday build' } });
-  fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'extra_meeting' } });
+  await chooseSelect('Type', 'Extra meeting');
   fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Robotics lab' } });
-  fireEvent.change(screen.getByLabelText('Start time'), {
-    target: { value: '2026-11-21T09:00' },
-  });
-  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '2026-11-21T13:00' } });
+  enterDateTime('Start', '09:00');
+  enterDateTime('End', '13:00');
   fireEvent.click(screen.getByRole('button', { name: 'Create event' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
@@ -146,13 +161,13 @@ it('creates an event in the current season through the same-origin API and refre
     name: 'Saturday build',
     description: null,
     location: 'Robotics lab',
-    startsAt: new Date('2026-11-21T09:00').toISOString(),
-    endsAt: new Date('2026-11-21T13:00').toISOString(),
+    startsAt: todayAt('09:00'),
+    endsAt: todayAt('13:00'),
     eventType: 'extra_meeting',
     hourCategory: 'meeting',
   });
   expect(screen.queryByRole('button', { name: 'Create event' })).not.toBeInTheDocument();
-});
+}, 20_000);
 
 it('prefills the edit form and saves changes with PATCH', async () => {
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
@@ -160,7 +175,9 @@ it('prefills the edit form and saves changes with PATCH', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByText('Edit event')).toBeInTheDocument();
   expect(screen.getByLabelText('Name')).toHaveValue('STEM night');
-  expect(screen.getByLabelText('Hour contribution')).toHaveValue('outreach');
+  expect(screen.getByRole('combobox', { name: 'Hour contribution' })).toHaveTextContent(
+    'Outreach hours',
+  );
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'STEM family night' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
 

@@ -4,6 +4,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
 import { generateCalendarDays, getEventsForDay, getTeamDateKey } from './calendar-utils';
 
@@ -33,7 +40,7 @@ const hourLabels: Record<TeamEvent['hourCategory'], string> = {
 
 // Each event type receives a different visual style.
 const eventColors: Record<TeamEvent['eventType'], string> = {
-  meeting: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  meeting: 'bg-yeti-blue/15 text-yeti-blue',
   extra_meeting: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   outreach: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   other: 'bg-muted text-muted-foreground',
@@ -165,36 +172,37 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
           </Button>
 
           {/* Filter events by their type */}
-          <select
-            aria-label="Filter event type"
-            className="h-8 rounded-lg border bg-background px-2 text-sm"
+          <Select
             value={eventFilter}
-            onChange={(event) => setEventFilter(event.target.value as EventFilter)}
+            onValueChange={(value) => setEventFilter(value as EventFilter)}
           >
-            <option value="all">All events</option>
-
-            {Object.entries(eventLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Filter event type" className="w-auto min-w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All events</SelectItem>
+              {Object.entries(eventLabels).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           {/* Filter events by their associated season */}
-          <select
-            aria-label="Filter season"
-            className="h-8 rounded-lg border bg-background px-2 text-sm"
-            value={seasonFilter}
-            onChange={(event) => setSeasonFilter(event.target.value)}
-          >
-            <option value="all">All seasons</option>
-
-            {seasonOptions.map(([id, name]) => (
-              <option key={id} value={String(id)}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <Select value={seasonFilter} onValueChange={setSeasonFilter}>
+            <SelectTrigger aria-label="Filter season" className="w-auto min-w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All seasons</SelectItem>
+              {seasonOptions.map(([id, name]) => (
+                <SelectItem key={id} value={String(id)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -237,7 +245,7 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
                   aria-current={isToday ? 'date' : undefined}
                   onClick={() => setSelectedDay(day)}
                   className={`min-h-24 min-w-0 border-b border-r p-2 text-left transition-colors ${
-                    isSelected ? 'bg-muted' : 'hover:bg-muted/50'
+                    isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
                   }`}
                 >
                   <span

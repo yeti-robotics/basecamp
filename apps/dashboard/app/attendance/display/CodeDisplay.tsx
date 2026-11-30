@@ -56,7 +56,7 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
   return (
     <div className="space-y-8 text-center">
       <div className="rounded-[2rem] border border-white/15 bg-white/[0.06] px-6 py-10 shadow-2xl shadow-black/30 sm:px-12 sm:py-14">
-        <p className="font-mono text-xs font-semibold uppercase tracking-[0.32em] text-cyan-200/75">
+        <p className="font-mono text-xs font-semibold uppercase tracking-[0.32em] text-yeti-blue">
           Attendance code
         </p>
         <p
@@ -68,8 +68,9 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
       </div>
       <div className="mx-auto max-w-xl space-y-3">
         <p className="text-lg text-white/85 sm:text-2xl">
-          Enter this code with <span className="font-mono text-cyan-200">/signin</span> or{' '}
-          <span className="font-mono text-cyan-200">/signout</span> in Discord.
+          Enter this code under{' '}
+          <span className="font-semibold text-yeti-blue">Facility attendance</span> on the Basecamp
+          dashboard.
         </p>
         <p className="font-mono text-sm uppercase tracking-widest text-white/50">
           New code in {secondsLeft}s

@@ -1,6 +1,8 @@
+import Link from 'next/link';
+
 export function Brand() {
   return (
-    <a
+    <Link
       href="/"
       aria-label="Basecamp home"
       className="inline-flex items-center gap-2.5 font-semibold tracking-tight"
@@ -11,6 +13,6 @@ export function Brand() {
           3506
         </span>
       </span>
-    </a>
+    </Link>
   );
 }
