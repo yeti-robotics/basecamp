@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
+import { authorizationLock } from '../access/authorization-lock.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { user } from '../database/schema/auth.js';
@@ -158,7 +159,7 @@ export class RosterService {
     this.validateCorrection(input);
     const localToday = localDateInTimeZone(now, this.timeZone());
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [season] = await tx
         .select({ id: seasons.id })
@@ -180,7 +181,7 @@ export class RosterService {
     this.validateCorrection(input);
     const localToday = localDateInTimeZone(now, this.timeZone());
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [season] = await tx
         .select({ id: seasons.id, endsOn: seasons.ends_on })
@@ -203,7 +204,7 @@ export class RosterService {
   ) {
     const localToday = localDateInTimeZone(now, this.timeZone());
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [season] = await tx
         .select({ id: seasons.id })
@@ -243,7 +244,7 @@ export class RosterService {
   async restoreCurrentMember(membershipId: number, actorId: string, now = new Date()) {
     const localToday = localDateInTimeZone(now, this.timeZone());
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [season] = await tx
         .select({ id: seasons.id })
