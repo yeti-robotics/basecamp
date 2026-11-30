@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,8 @@ export function OutreachDashboard({
   const [panel, setPanel] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const currentTime = Date.parse(now);
   const required = overview?.requirements?.outreach;
   const credited = overview?.hours.outreach;
@@ -100,14 +102,14 @@ export function OutreachDashboard({
               (registered ? (
                 <Button
                   variant="outline"
-                  disabled={pending}
+                  disabled={!ready || pending}
                   onClick={() => void mutate(event, 'withdraw')}
                 >
                   Withdraw
                 </Button>
               ) : (
                 <Button
-                  disabled={pending || !open || available === 0}
+                  disabled={!ready || pending || !open || available === 0}
                   onClick={() => void mutate(event, 'register')}
                 >
                   {!open ? 'Registration closed' : available === 0 ? 'Full' : 'Sign up'}
@@ -115,12 +117,12 @@ export function OutreachDashboard({
               ))}
             {editable && (
               <>
-                <Button variant="outline" onClick={() => setForm(event)}>
+                <Button variant="outline" disabled={!ready} onClick={() => setForm(event)}>
                   Edit opportunity
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={pending}
+                  disabled={!ready || pending}
                   onClick={() => void mutate(event, 'cancel')}
                 >
                   Cancel opportunity
@@ -130,6 +132,7 @@ export function OutreachDashboard({
             {view.canManage && (
               <Button
                 variant="outline"
+                disabled={!ready}
                 aria-expanded={panel === event.id}
                 onClick={() => setPanel(panel === event.id ? null : event.id)}
               >
@@ -187,7 +190,11 @@ export function OutreachDashboard({
       )}
       {view.canManage && (
         <div className="space-y-4">
-          {!form && <Button onClick={() => setForm('create')}>Create opportunity</Button>}
+          {!form && (
+            <Button disabled={!ready} onClick={() => setForm('create')}>
+              Create opportunity
+            </Button>
+          )}
           {form && (
             <OpportunityForm
               key={form === 'create' ? 'new' : form.id}
