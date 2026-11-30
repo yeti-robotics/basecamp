@@ -96,6 +96,10 @@ New user workflows start with a Playwright browser test. See the [browser workfl
 
 ---
 
+## Self-hosting
+
+See the [deployment and MVP checklist](docs/development/self-hosting.md).
+
 ## Contributing
 
 1. Create a feature branch.
