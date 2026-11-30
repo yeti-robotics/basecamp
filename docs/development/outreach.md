@@ -27,3 +27,9 @@ Run `pnpm lint`, `pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm coverage:n
 An active staff member enters the actual start and end within the scheduled window after the opportunity ends. The participant must have a registration that was not withdrawn. An approval creates a closed outreach attendance record. Repeating the same approval returns that record. A correction updates it and records the old and new values with the actor and reason in Attendance history. Registered participants with no approval keep zero credit. Existing outreach hours remain in the dashboard calculation, with 50 hours for Rookies and 100 for Veterans when the season has no explicit outreach requirement.
 
 The participant report is per opportunity and includes registration, withdrawal and approved time. Staff can retrieve it for earlier seasons. Approved hours are protected from general Attendance edits and may be corrected in Outreach.
+
+## First use
+
+1. Sign in as an active mentor or Team Admin. Open Outreach, create an opportunity within the current season, and select a supervisor, capacity, and deadline. Confirm that it appears in Events.
+2. Sign in as a Student on a phone. Sign up, check the remaining spots, and withdraw. The student's credited hours stay the same through both actions.
+3. After the opportunity ends, open Participants, approve the actual times with a reason, then confirm the student's hours in Outreach and on the dashboard. Correct the entry if needed, inspect Credit history, and download the participation CSV.

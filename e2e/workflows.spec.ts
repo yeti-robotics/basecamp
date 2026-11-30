@@ -328,3 +328,66 @@ test('outreach credit is explicit, idempotent, correctable and counted in season
     await student.close();
   }
 });
+
+test('students use the Outreach page on mobile and staff export an approved participant', async ({
+  browser,
+  baseURL,
+  page,
+}) => {
+  await signIn(page, 'mentor');
+  await page.getByRole('link', { name: 'Outreach', exact: true }).click();
+  await page.getByRole('button', { name: 'Create opportunity' }).click();
+  const time = Date.now();
+  const local = (offset: number) => new Date(time + offset * 3_600_000).toISOString().slice(0, 16);
+  await page.getByLabel('Name', { exact: true }).fill('Outreach UI opportunity');
+  await page.getByLabel('Location', { exact: true }).fill('Community center');
+  await page.getByLabel('Start', { exact: true }).fill(local(48));
+  await page.getByLabel('End', { exact: true }).fill(local(50));
+  await page.getByLabel('Registration deadline').fill(local(24));
+  await page.getByLabel('Capacity').fill('2');
+  await page.getByLabel('Supervising mentor').selectOption('mentor');
+  await page.getByRole('button', { name: 'Save opportunity' }).click();
+  await expect(page.getByText('Outreach UI opportunity', { exact: true })).toBeVisible();
+
+  const phone = await browser.newPage({
+    ...devices['Pixel 7'],
+    baseURL,
+    timezoneId: 'UTC',
+    serviceWorkers: 'block',
+  });
+  try {
+    await signIn(phone, 'credit-student');
+    await phone.getByRole('link', { name: 'Outreach', exact: true }).click();
+    const opportunity = phone
+      .locator('[data-slot=card]')
+      .filter({ hasText: 'Outreach UI opportunity' });
+    await expect(opportunity.getByText(/2 of 2 spots/)).toBeVisible();
+    await expect(phone.getByRole('button', { name: 'Create opportunity' })).toHaveCount(0);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await phone.evaluate(() => window.innerWidth),
+    );
+    await opportunity.getByRole('button', { name: 'Sign up' }).click();
+    await expect(opportunity.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+    await expect(opportunity.getByText(/1 of 2 spots/)).toBeVisible();
+    await opportunity.getByRole('button', { name: 'Withdraw' }).click();
+    await expect(opportunity.getByRole('button', { name: 'Sign up' })).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+
+  const completed = page
+    .locator('[data-slot=card]')
+    .filter({ hasText: 'Outreach credit UI rehearsal' });
+  await completed.getByRole('button', { name: 'Participants', exact: true }).click();
+  await completed.getByRole('button', { name: 'Approve hours' }).click();
+  await completed.getByLabel('Reason').fill('Verified the demo shift');
+  await completed.getByRole('button', { name: 'Save credit' }).click();
+  await expect(completed.getByText('2 hours approved')).toBeVisible();
+  await completed.getByRole('button', { name: 'Credit history' }).click();
+  await expect(completed.getByText(/Verified the demo shift/)).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await completed.getByRole('button', { name: 'Export participation CSV' }).click();
+  const csv = await readFile(await (await downloading).path(), 'utf8');
+  expect(csv).toContain('Outreach credit UI rehearsal');
+  expect(csv).toContain('Credit Student');
+});

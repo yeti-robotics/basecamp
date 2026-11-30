@@ -1,6 +1,7 @@
 'use client';
 
 import { CalendarDays, MapPin, Pencil, Plus, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -127,7 +128,12 @@ function EventCard({
           {event.description && <p className="text-muted-foreground">{event.description}</p>}
           <p className="text-xs text-muted-foreground">{hourCategoryLabels[event.hourCategory]}</p>
         </div>
-        {canManage && (
+        {event.managedOutreach && (
+          <Link href="/outreach" className="text-sm font-medium text-primary underline">
+            View in Outreach
+          </Link>
+        )}
+        {canManage && !event.managedOutreach && (
           <div className="flex flex-wrap gap-2 border-t pt-3">
             <Button variant="outline" size="sm" disabled={pending} onClick={onEdit}>
               <Pencil aria-hidden="true" /> Edit

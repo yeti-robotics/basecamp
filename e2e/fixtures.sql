@@ -40,4 +40,12 @@ SELECT id, 'Completed outreach demo', 'Library', now() - interval '2 days',
 FROM seasons;
 INSERT INTO outreach_registrations (event_id, user_id, registered_at)
 SELECT id, 'credit-student', now() - interval '4 days' FROM events WHERE name = 'Completed outreach demo';
+INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category,
+                    outreach_capacity, registration_closes_at, supervisor_user_id)
+SELECT id, 'Outreach credit UI rehearsal', 'School', date_trunc('minute', now()) - interval '5 days',
+       date_trunc('minute', now()) - interval '5 days' + interval '2 hours', 'outreach', 'outreach',
+       10, now() - interval '6 days', 'mentor'
+FROM seasons;
+INSERT INTO outreach_registrations (event_id, user_id, registered_at)
+SELECT id, 'credit-student', now() - interval '7 days' FROM events WHERE name = 'Outreach credit UI rehearsal';
 COMMIT;

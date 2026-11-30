@@ -14,6 +14,7 @@ export interface TeamEvent {
   eventType: 'meeting' | 'extra_meeting' | 'outreach' | 'other';
   hourCategory: 'meeting' | 'outreach' | 'none';
   status: 'scheduled' | 'cancelled';
+  managedOutreach?: boolean;
 }
 
 export async function getEvents(): Promise<TeamEvent[] | null> {
