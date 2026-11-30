@@ -30,6 +30,7 @@ import type { AttendanceOverview } from '@/lib/attendance';
 import type { SessionUser } from '@/lib/auth';
 import { AttendanceError } from './AttendanceError';
 import { EditPreferredName } from './profile/profile-setup';
+import { WebAttendance } from './WebAttendance';
 
 type DashboardOverviewProps = { user: SessionUser; attendance: AttendanceOverview | null };
 const activityDate = new Intl.DateTimeFormat('en-US', {
@@ -222,6 +223,7 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
             <AlertDescription>No active season is configured yet.</AlertDescription>
           </Alert>
         ) : null}
+        {attendance?.season ? <WebAttendance /> : null}
         <section className="grid gap-4 md:grid-cols-3" aria-label="Hours overview">
           {metrics.map(({ label, value, icon: Icon, detail }) => (
             <Card key={label} className="min-w-0 gap-0 transition-colors hover:ring-foreground/20">

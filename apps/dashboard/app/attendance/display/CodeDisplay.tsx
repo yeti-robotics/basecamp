@@ -68,8 +68,9 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
       </div>
       <div className="mx-auto max-w-xl space-y-3">
         <p className="text-lg text-white/85 sm:text-2xl">
-          Enter this code with <span className="font-mono text-yeti-blue">/signin</span> or{' '}
-          <span className="font-mono text-yeti-blue">/signout</span> in Discord.
+          Enter this code under{' '}
+          <span className="font-semibold text-yeti-blue">Facility attendance</span> on the Basecamp
+          dashboard.
         </p>
         <p className="font-mono text-sm uppercase tracking-widest text-white/50">
           New code in {secondsLeft}s

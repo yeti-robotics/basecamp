@@ -13,6 +13,7 @@ import { AttendanceInteractionFilter } from './attendance-interaction.filter.js'
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 import { AttendanceRecordsService } from './attendance-records.service.js';
 import { AttendanceThrottlerGuard } from './attendance-throttler.guard.js';
+import { AttendanceWebThrottlerGuard } from './attendance-web-throttler.guard.js';
 import { DisplayController } from './display.controller.js';
 import { DisplaySessionService } from './display-session.service.js';
 
@@ -32,6 +33,7 @@ import { DisplaySessionService } from './display-session.service.js';
     AttendanceCodeService,
     AttendanceRepository,
     AttendanceThrottlerGuard,
+    AttendanceWebThrottlerGuard,
     AttendanceInteractionFilter,
     DisplaySessionService,
   ],

@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ function builder(rows: unknown[]) {
     innerJoin: vi.fn(() => query),
     where: vi.fn(() => query),
     orderBy: vi.fn(() => query),
+    for: vi.fn(() => query),
     limit: vi.fn().mockResolvedValue(rows),
   };
   return query;
@@ -53,7 +55,21 @@ function makeService() {
   );
 }
 
-function setupTransaction(queries: unknown[][], inserted: unknown[] = [membership()]) {
+function setupTransaction(
+  queries: unknown[][],
+  inserted: unknown[] = [membership()],
+  {
+    seasons = [currentSeason],
+    banned = false,
+    bannedAfterAdmission = false,
+    concurrentEnrollment = false,
+  } = {},
+) {
+  const reads = [seasons, [{ banned: bannedAfterAdmission }], ...queries];
+  const preflight = concurrentEnrollment ? [[], [{ discordId }]] : queries.slice(0, 2);
+  for (const rows of [seasons, [{ banned }], ...preflight]) {
+    database.select.mockReturnValueOnce(builder(rows));
+  }
   const insertValues = vi.fn().mockReturnValue({
     onConflictDoNothing: vi
       .fn()
@@ -61,10 +77,9 @@ function setupTransaction(queries: unknown[][], inserted: unknown[] = [membershi
   });
   const tx = {
     execute: vi.fn().mockResolvedValue(undefined),
-    select: vi.fn(() => builder(queries.shift() ?? [])),
+    select: vi.fn(() => builder(reads.shift() ?? [])),
     insert: vi.fn(() => ({ values: insertValues })),
   };
-  database.select.mockReturnValue(builder([currentSeason]));
   database.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
     callback(tx),
   );
@@ -90,7 +105,7 @@ function setupMutationTransaction(queries: unknown[][], updated = membership()) 
 
 describe('RosterService', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     database.select.mockReturnValue(builder([currentSeason]));
     admission.verifyLinked.mockResolvedValue('allowed');
     access.assertEffectiveAdminRemains.mockResolvedValue(undefined);
@@ -132,9 +147,11 @@ describe('RosterService', () => {
   });
 
   it('returns null without a current season and does not check Discord or write', async () => {
-    database.select.mockReturnValue(builder([]));
+    const { tx } = setupTransaction([], [], {
+      seasons: [],
+    });
     await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toBeNull();
-    expect(database.transaction).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
     expect(admission.verifyLinked).not.toHaveBeenCalled();
   });
 
@@ -142,7 +159,7 @@ describe('RosterService', () => {
     const { tx, insertValues } = setupTransaction([[], [{ discordId }], []]);
     await makeService().ensureCurrentMembership(userId, new Date('2027-06-01T12:00:00Z'));
     expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId);
-    expect(tx.execute).toHaveBeenCalledOnce();
+    expect(tx.execute).toHaveBeenCalledTimes(2);
     expect(tx.insert).toHaveBeenCalledTimes(2);
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -203,13 +220,58 @@ describe('RosterService', () => {
     );
   });
 
-  it('does not recreate an existing removed membership or overwrite a correction', async () => {
-    const corrected = membership({ role: 'student_leader', student_experience: 'veteran' });
-    const { tx } = setupTransaction([[corrected]]);
-    await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toEqual(
-      corrected,
+  it.each(['active', 'removed'])(
+    'keeps an existing %s membership and its assignment',
+    async (state) => {
+      const corrected = membership({
+        role: 'student_leader',
+        student_experience: 'veteran',
+        state,
+      });
+      const { tx } = setupTransaction([[corrected]]);
+      await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toEqual(
+        corrected,
+      );
+      expect(admission.verifyLinked).not.toHaveBeenCalled();
+      expect(tx.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['mentor', 'team_admin'] as const)(
+    'carries a returning %s without student experience',
+    async (role) => {
+      const { insertValues } = setupTransaction([
+        [],
+        [{ discordId }],
+        [{ id: 3 }],
+        [{ seasonId: 2, role, studentExperience: null, state: 'active' }],
+      ]);
+      await makeService().ensureCurrentMembership(userId, new Date());
+      expect(insertValues).toHaveBeenCalledWith(
+        expect.objectContaining({ role, student_experience: null, state: 'active' }),
+      );
+    },
+  );
+
+  it('rejects a suspended user before admission or membership writes', async () => {
+    const { tx } = setupTransaction([], [], {
+      banned: true,
+    });
+    await expect(makeService().ensureCurrentMembership(userId, new Date())).rejects.toBeInstanceOf(
+      UnauthorizedException,
     );
     expect(admission.verifyLinked).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('checks for suspension again before committing enrollment', async () => {
+    const { tx } = setupTransaction([[], [{ discordId }]], [], {
+      bannedAfterAdmission: true,
+    });
+    await expect(makeService().ensureCurrentMembership(userId, new Date())).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(admission.verifyLinked).toHaveBeenCalledOnce();
     expect(tx.insert).not.toHaveBeenCalled();
   });
 
@@ -231,6 +293,17 @@ describe('RosterService', () => {
       winner,
     );
     expect(tx.insert).toHaveBeenCalledOnce();
+  });
+
+  it('does not insert or audit twice when enrollment finishes during admission verification', async () => {
+    const winner = membership();
+    const { tx } = setupTransaction([[winner]], [], { concurrentEnrollment: true });
+
+    await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toEqual(
+      winner,
+    );
+    expect(admission.verifyLinked).toHaveBeenCalledOnce();
+    expect(tx.insert).not.toHaveBeenCalled();
   });
 
   it('returns only the signed-in user membership for the current season', async () => {
