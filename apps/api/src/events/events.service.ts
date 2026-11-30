@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { eventHourCategory, eventType } from '../database/schema/enums.js';
 import { events } from '../database/schema/events.js';
@@ -59,6 +59,7 @@ export class EventsService {
         eventType: events.event_type,
         hourCategory: events.hour_category,
         status: events.status,
+        managedOutreach: sql<boolean>`${events.outreach_capacity} IS NOT NULL`,
         createdBy: events.created_by,
         createdAt: events.created_at,
         updatedAt: events.updated_at,
@@ -94,6 +95,8 @@ export class EventsService {
   async update(id: number, input: EventUpdate, actorId: string) {
     await this.requireTeamAdmin(actorId);
     const before = await this.findRawById(id);
+    if (before.outreach_capacity != null)
+      throw new ForbiddenException('Manage this opportunity from Outreach');
     const update = this.normalizeUpdate(input, before);
 
     if (update.season_id !== undefined) await this.requireSeason(update.season_id);
@@ -109,9 +112,15 @@ export class EventsService {
     const [cancelled] = await this.database.db
       .update(events)
       .set({ status: 'cancelled', updated_at: new Date() })
-      .where(eq(events.id, id))
+      .where(and(eq(events.id, id), isNull(events.outreach_capacity)))
       .returning({ id: events.id });
-    if (!cancelled) throw new NotFoundException('Event not found');
+    if (!cancelled) {
+      const event = await this.findRawById(id);
+      if (event.outreach_capacity != null) {
+        throw new ForbiddenException('Manage this opportunity from Outreach');
+      }
+      throw new NotFoundException('Event not found');
+    }
     return this.findById(id);
   }
 
@@ -143,6 +152,7 @@ export class EventsService {
         eventType: events.event_type,
         hourCategory: events.hour_category,
         status: events.status,
+        managedOutreach: sql<boolean>`${events.outreach_capacity} IS NOT NULL`,
         createdBy: events.created_by,
         createdAt: events.created_at,
         updatedAt: events.updated_at,
@@ -161,7 +171,7 @@ export class EventsService {
     return event;
   }
 
-  private normalizeCreate(input: EventInput): NormalizedEvent {
+  normalizeCreate(input: EventInput): NormalizedEvent {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new BadRequestException('Event details are required');
     }

@@ -38,6 +38,10 @@ const nextConfig = {
         destination: `${apiInternalUrl}/api/attendance/check-out`,
       },
       {
+        source: '/api/outreach/:path*',
+        destination: `${apiInternalUrl}/api/outreach/:path*`,
+      },
+      {
         source: '/api/events/:path*',
         destination: `${apiInternalUrl}/api/events/:path*`,
       },
