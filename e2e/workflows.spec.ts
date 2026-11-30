@@ -173,7 +173,7 @@ test('a student completes onboarding and facility attendance on a phone', async 
   }
 });
 
-test('a Team Admin can schedule and cancel a meeting', async ({ page }) => {
+test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) => {
   await signIn(page, 'admin');
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await page.getByRole('button', { name: 'Event list' }).click();
@@ -194,7 +194,13 @@ test('a Team Admin can schedule and cancel a meeting', async ({ page }) => {
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Location').fill('Updated practice room');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await expect(page.getByText('Updated practice room', { exact: true })).toBeVisible();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Cancel event' }).click();
-  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+  const pastEvents = page.getByRole('region', { name: 'Past and cancelled events' });
+  await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
+  await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
 });
