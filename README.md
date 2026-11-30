@@ -97,6 +97,10 @@ The workspace contains a Next.js dashboard and NestJS API. Local PostgreSQL is d
 
 ---
 
+## Self-hosting
+
+See the [deployment and MVP checklist](docs/development/self-hosting.md).
+
 ## Contributing
 
 1. Create a feature branch.
