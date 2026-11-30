@@ -1,0 +1,3 @@
+ALTER TABLE "outreach_registrations" ADD COLUMN "attendance_id" integer;--> statement-breakpoint
+ALTER TABLE "outreach_registrations" ADD CONSTRAINT "outreach_registrations_attendance_id_attendance_id_fk" FOREIGN KEY ("attendance_id") REFERENCES "public"."attendance"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "outreach_registrations" ADD CONSTRAINT "outreach_registrations_attendance_id_unique" UNIQUE("attendance_id");

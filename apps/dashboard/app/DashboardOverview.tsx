@@ -82,7 +82,7 @@ function ProgressRow({
             className="mt-4 h-1.5"
             value={percentage}
             aria-label={`${label} progress`}
-            getValueLabel={() => `${hours.toFixed(1)} of ${required} hours`}
+            aria-valuetext={`${hours.toFixed(1)} of ${required} hours`}
           />
           <p className="mt-2.5 text-xs text-muted-foreground">
             {complete

@@ -25,4 +25,19 @@ FROM generate_series(timestamp '2025-01-15 12:00', timestamp '2025-01-15 15:20',
 INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category, status) VALUES
   ('export', '2025-01-15 19:00', '2025-01-15 20:00', 'meeting', 'excused'),
   ('edit', '2025-01-15 19:00', '2025-01-15 20:00', 'meeting', 'normal');
+INSERT INTO "user" (id, name, preferred_name, email)
+VALUES ('credit-student', 'Credit Student', 'Credit Student', 'credit@example.invalid');
+INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
+VALUES ('credit-discord', '100000000000000006', 'discord', 'credit-student', now());
+INSERT INTO season_memberships (season_id, user_id, role, student_experience, joined_at, started_at)
+SELECT id, 'credit-student', 'student', 'rookie', now() - interval '7 days', now() - interval '7 days'
+FROM seasons;
+INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category,
+                    outreach_capacity, registration_closes_at, supervisor_user_id)
+SELECT id, 'Completed outreach demo', 'Library', now() - interval '2 days',
+       now() - interval '2 days' + interval '3 hours', 'outreach', 'outreach',
+       10, now() - interval '3 days', 'mentor'
+FROM seasons;
+INSERT INTO outreach_registrations (event_id, user_id, registered_at)
+SELECT id, 'credit-student', now() - interval '4 days' FROM events WHERE name = 'Completed outreach demo';
 COMMIT;

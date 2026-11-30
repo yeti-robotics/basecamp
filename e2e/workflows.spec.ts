@@ -3,7 +3,7 @@ import { devices, expect, type Page, test } from '@playwright/test';
 
 async function signIn(
   page: Page,
-  identity: 'mentor' | 'new-student' | 'mobile-student' | 'admin',
+  identity: 'mentor' | 'new-student' | 'mobile-student' | 'admin' | 'credit-student',
   returnTo = '/',
 ) {
   // Only the external consent screen is simulated. Better Auth supplies the state
@@ -194,12 +194,13 @@ test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) =
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
+  await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Location').fill('Updated practice room');
   await page.getByRole('button', { name: 'Save event' }).click();
   await expect(page.getByText('Updated practice room', { exact: true })).toBeVisible();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Cancel event' }).click();
+  await scheduled.getByRole('button', { name: 'Cancel event' }).click();
   const pastEvents = page.getByRole('region', { name: 'Past and cancelled events' });
   await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
@@ -255,5 +256,75 @@ test('outreach signups enforce permissions and serialize the last available spot
   } finally {
     await first.close();
     await second.close();
+  }
+});
+
+test('outreach credit is explicit, idempotent, correctable and counted in season progress', async ({
+  browser,
+  baseURL,
+  page,
+}) => {
+  await signIn(page, 'mentor');
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(student, 'credit-student');
+    const listing = await student.request.get('/api/outreach');
+    const result = await listing.json();
+    const event = result.opportunities.find(
+      (item: { name: string }) => item.name === 'Completed outreach demo',
+    );
+    expect(event.creditedHours).toBe(0);
+    const overview = `${process.env.API_INTERNAL_URL}/api/attendance/overview`;
+    const before = await (await student.request.get(overview)).json();
+    expect(before.hours.outreach).toBe(0);
+    expect(before.requirements.outreach).toBe(50);
+    const path = `/api/outreach/${event.id}/participants/credit-student/credit`;
+    const start = new Date(event.startsAt);
+    const credit = {
+      checkedInAt: start.toISOString(),
+      checkedOutAt: new Date(+start + 3_600_000).toISOString(),
+      reason: 'Confirmed by supervising mentor',
+    };
+    expect((await student.request.post(path, { data: credit })).status()).toBe(403);
+    const approvals = await Promise.all([
+      page.request.post(path, { data: credit }),
+      page.request.post(path, { data: credit }),
+    ]);
+    const [approved, retry] = await Promise.all(
+      approvals.map(async (response) => {
+        expect(response.status(), await response.text()).toBe(201);
+        return response.json();
+      }),
+    );
+    expect(approved.attendanceId).toBe(retry.attendanceId);
+    const fixed = {
+      ...credit,
+      checkedOutAt: new Date(+start + 7_200_000).toISOString(),
+      reason: 'Corrected after verifying departure',
+    };
+    expect((await page.request.post(path, { data: fixed })).status()).toBe(409);
+    expect((await page.request.patch(path, { data: fixed })).status()).toBe(200);
+    expect(
+      (
+        await page.request.patch(`/api/attendance/records/${approved.attendanceId}`, {
+          data: fixed,
+        })
+      ).status(),
+    ).toBe(403);
+    const history = await (
+      await page.request.get(`/api/attendance/records/${approved.attendanceId}/history`)
+    ).json();
+    expect(history).toHaveLength(2);
+    expect(history).toContainEqual(
+      expect.objectContaining({ reason: fixed.reason, action: 'record_updated' }),
+    );
+    const after = await (await student.request.get(overview)).json();
+    expect(after.hours.outreach).toBe(2);
+    const roster = await (await page.request.get(`/api/outreach/${event.id}/participants`)).json();
+    expect(roster).toEqual([
+      expect.objectContaining({ userId: 'credit-student', creditedHours: 2 }),
+    ]);
+  } finally {
+    await student.close();
   }
 });

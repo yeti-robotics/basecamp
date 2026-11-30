@@ -12,6 +12,10 @@ if (
 
 const profiles = new Map([
   [
+    'credit-student',
+    { id: '100000000000000006', username: 'Credit Student', email: 'credit@example.invalid' },
+  ],
+  [
     'mentor',
     { id: '100000000000000002', username: 'Fixture Mentor', email: 'mentor@example.invalid' },
   ],

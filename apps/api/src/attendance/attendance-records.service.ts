@@ -100,7 +100,7 @@ function toRecord(row: RecordRow) {
   };
 }
 
-function snapshot(row: AttendanceRow): Snapshot {
+export function snapshot(row: AttendanceRow): Snapshot {
   return {
     userId: row.user_id,
     checkedInAt: row.checked_in_at.toISOString(),
@@ -227,6 +227,7 @@ export class AttendanceRecordsService {
     await this.database.db.transaction(async (tx) => {
       const [before] = await tx.select().from(attendance).where(eq(attendance.id, id)).limit(1);
       if (!before) throw new NotFoundException('Attendance record not found');
+      if (before.event_id !== null) await this.requireEvent(tx, before.event_id);
 
       const changes: Partial<typeof attendance.$inferInsert> = {};
       if (input.checkedInAt !== undefined) {
@@ -317,11 +318,13 @@ export class AttendanceRecordsService {
     eventId: number,
   ): Promise<void> {
     const [event] = await tx
-      .select({ id: events.id })
+      .select({ id: events.id, capacity: events.outreach_capacity })
       .from(events)
       .where(eq(events.id, eventId))
       .limit(1);
     if (!event) throw new NotFoundException('Event not found');
+    if (event.capacity != null)
+      throw new ForbiddenException('Manage credit for this opportunity from Outreach');
   }
 
   private requireOrder(checkedInAt: Date, checkedOutAt: Date | null): void {

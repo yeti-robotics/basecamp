@@ -21,3 +21,9 @@ The branches are stacked. Review each PR against its stated base and land the de
 ## Verification
 
 Run `pnpm lint`, `pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm coverage:new`, and `pnpm test:e2e` at the repository root. The browser runner applies the versioned migrations to its own disposable PostgreSQL container. The registration regression covers role permissions, simultaneous requests for the final spot, retry, withdrawal, calendar visibility, and cancellation.
+
+## Crediting and reporting
+
+An active staff member enters the actual start and end within the scheduled window after the opportunity ends. The participant must have a registration that was not withdrawn. An approval creates a closed outreach attendance record. Repeating the same approval returns that record. A correction updates it and records the old and new values with the actor and reason in Attendance history. Registered participants with no approval keep zero credit. Existing outreach hours remain in the dashboard calculation, with 50 hours for Rookies and 100 for Veterans when the season has no explicit outreach requirement.
+
+The participant report is per opportunity and includes registration, withdrawal and approved time. Staff can retrieve it for earlier seasons. Approved hours are protected from general Attendance edits and may be corrected in Outreach.

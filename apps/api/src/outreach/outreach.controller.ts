@@ -5,6 +5,7 @@ import {
   Header,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
   Req,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
 import { type OpportunityInput, OutreachService } from './outreach.service.js';
+import type { CreditInput } from './outreach-credit.js';
 
 @Controller('api/outreach')
 @UseGuards(SessionGuard)
@@ -68,6 +70,35 @@ export class OutreachController {
     @Body('registered') registered: unknown,
   ) {
     return this.outreach.manageParticipant(this.actor(request), id, userId, registered);
+  }
+
+  @Get(':id/eligible-participants')
+  @Header('Cache-Control', 'private, no-store')
+  eligibleParticipants(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.outreach.eligibleParticipants(this.actor(request), id);
+  }
+
+  @Post(':id/participants/:userId/credit')
+  approve(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('userId') userId: string,
+    @Body() input: CreditInput,
+  ) {
+    return this.outreach.credit(this.actor(request), id, userId, input, false);
+  }
+
+  @Patch(':id/participants/:userId/credit')
+  correct(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('userId') userId: string,
+    @Body() input: CreditInput,
+  ) {
+    return this.outreach.credit(this.actor(request), id, userId, input, true);
   }
 
   private actor(request: AuthenticatedRequest) {

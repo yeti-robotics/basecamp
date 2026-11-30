@@ -589,7 +589,14 @@ export class AttendanceService {
       requirements: membership
         ? {
             meeting: isStudent ? meetingRequirements[track] : null,
-            outreach: isStudent ? requiredHours('outreach', false) : null,
+            outreach: isStudent
+              ? (requiredHours('outreach', false) ??
+                (requirementStatus === 'rookie'
+                  ? 50
+                  : requirementStatus === 'veteran'
+                    ? 100
+                    : null))
+              : null,
             track,
           }
         : null,
