@@ -16,6 +16,14 @@ const profiles = new Map([
     { id: '100000000000000002', username: 'Fixture Mentor', email: 'mentor@example.invalid' },
   ],
   [
+    'mobile-student',
+    { id: '100000000000000004', username: 'Mobile Student', email: 'mobile@example.invalid' },
+  ],
+  [
+    'admin',
+    { id: '100000000000000005', username: 'Fixture Admin', email: 'admin@example.invalid' },
+  ],
+  [
     'new-student',
     { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
   ],

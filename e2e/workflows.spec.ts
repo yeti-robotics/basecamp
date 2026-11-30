@@ -1,7 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { devices, expect, type Page, test } from '@playwright/test';
 
-async function signIn(page: Page, identity: 'mentor' | 'new-student', returnTo = '/') {
+async function signIn(
+  page: Page,
+  identity: 'mentor' | 'new-student' | 'mobile-student' | 'admin',
+  returnTo = '/',
+) {
   // Only the external consent screen is simulated. Better Auth supplies the state
   // and redirect URI and handles the real callback through the dashboard proxy.
   await page.context().route('**/*', async (route) => {
@@ -30,7 +34,8 @@ test('a mentor downloads every matching attendance row, including the one beyond
   await page.getByRole('link', { name: 'Attendance', exact: true }).click();
   const filters = page.getByRole('form', { name: 'Filter attendance records' });
   await filters.getByLabel('Member').fill('Export Student');
-  await filters.getByLabel('Status').selectOption({ label: 'Signed in' });
+  await filters.getByRole('combobox', { name: 'Status' }).click();
+  await page.getByRole('option', { name: 'Signed in', exact: true }).click();
   await filters.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('link', { name: 'Clear' })).toBeVisible();
   await expect(page.getByText(/Showing the 200 most recent matches/)).toBeVisible();
@@ -79,7 +84,7 @@ test('a mentor corrects attendance and can read the reason and change after relo
   await page.getByRole('link', { name: 'Attendance', exact: true }).click();
   const row = page.getByRole('row', { name: /Correction Student/ });
   await row.getByRole('button', { name: 'Edit record for Correction Student' }).click();
-  await page.getByLabel('End time').fill('2025-01-15T21:00');
+  await page.getByLabel('End time').fill('21:00');
   await page.getByLabel('Reason').fill('Verified late checkout with the meeting lead');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
@@ -119,4 +124,77 @@ test('first sign-in adds an active Rookie Student to the mentor’s roster', asy
   for (const assignment of ['Student', 'Rookie', 'Active']) {
     await expect(member.getByRole('cell', { name: assignment, exact: true })).toBeVisible();
   }
+});
+
+test('a student completes onboarding and facility attendance on a phone', async ({
+  browser,
+  baseURL,
+  page: display,
+}) => {
+  await display.goto('/attendance/display');
+  await display.getByLabel('Display password').fill('fixture');
+  await display.getByRole('button', { name: 'Unlock display' }).click();
+  const displayedCode = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+  await expect(displayedCode).toBeVisible();
+
+  const student = await browser.newPage({
+    ...devices['Pixel 7'],
+    baseURL,
+    serviceWorkers: 'block',
+  });
+  try {
+    await signIn(student, 'mobile-student');
+    await student.getByLabel('Preferred name').fill('Mobile Rookie');
+    await student.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(student.getByText(/You are currently checked out/)).toBeVisible();
+    expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await student.evaluate(() => window.innerWidth),
+    );
+
+    for (const [action, confirmation] of [
+      ['Check in', 'You checked in.'],
+      ['Check out', 'You checked out.'],
+    ]) {
+      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+      await student.getByLabel('Attendance code').fill(await displayedCode.innerText());
+      await student.getByRole('button', { name: action, exact: true }).click();
+      await expect(student.getByText(confirmation)).toBeVisible();
+    }
+    await student.reload();
+    await expect(student.getByText(/You are currently checked out/)).toBeVisible();
+
+    await student.goto('/events');
+    await expect(student.getByRole('button', { name: 'Calendar' })).toBeVisible();
+    await student.getByRole('button', { name: 'Event list' }).click();
+    await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
+    expect((await student.request.get('/api/attendance/records/export')).status()).toBe(403);
+  } finally {
+    await student.close();
+  }
+});
+
+test('a Team Admin can schedule and cancel a meeting', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.getByRole('link', { name: 'Events', exact: true }).click();
+  await page.getByRole('button', { name: 'Event list' }).click();
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Browser test meeting');
+  await page.getByLabel('Location').fill('Practice room');
+  const now = new Date();
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    .toISOString()
+    .slice(0, 10);
+  for (const field of ['Start', 'End']) {
+    await page.getByRole('button', { name: `${field} date`, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `${field} date calendar` });
+    await dialog.getByRole('button', { name: 'Go to the Next Month' }).click();
+    await dialog.locator(`[data-day="${date}"]:not([data-outside]) button`).click();
+  }
+  await page.getByLabel('Start time').fill('23:58');
+  await page.getByLabel('End time').fill('23:59');
+  await page.getByRole('button', { name: 'Create event' }).click();
+  await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Cancel event' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
 });
