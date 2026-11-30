@@ -113,7 +113,7 @@ it('edits or creates an opportunity from the same validated form', async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: 'Create opportunity' }));
   expect(screen.getByLabelText('Supervising mentor')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   fireEvent.click(screen.getByRole('button', { name: 'Edit opportunity' }));
   fireEvent.change(screen.getByLabelText('Capacity'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
@@ -148,7 +148,7 @@ it('records approved time, loads the audit entry, and offers the participant CSV
       now={now}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Participants', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
   const panel = screen.getByRole('region', { name: 'Participants' });
   fireEvent.click(await within(panel).findByRole('button', { name: 'Approve hours' }));
   fireEvent.change(within(panel).getByLabelText('Reason'), { target: { value: 'Verified shift' } });
@@ -184,7 +184,7 @@ it('allows staff to add and remove eligible participants', async () => {
       now={now}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Participants', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
   const panel = screen.getByRole('region', { name: 'Participants' });
   fireEvent.change(await within(panel).findByLabelText('Add eligible student'), {
     target: { value: 'student' },
