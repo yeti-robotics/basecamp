@@ -9,6 +9,7 @@ import {
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
@@ -16,16 +17,22 @@ import { attendanceStatus, eventCategory, memberStatus } from './enums.js';
 import { events } from './events.js';
 import { seasons } from './seasons.js';
 
-export const attendance = pgTable('attendance', {
-  id: serial('id').primaryKey(),
-  user_id: text('user_id').references(() => user.id),
-  event_id: integer('event_id').references(() => events.id),
-  checked_in_at: timestamp('checked_in_at').notNull(),
-  checked_out_at: timestamp('checked_out_at'),
-  category: eventCategory('category').notNull(),
-  // normal: recorded by sign-in; manual: added by a mentor; excused: mentor-credited absence.
-  status: attendanceStatus('status').notNull().default('normal'),
-});
+export const attendance = pgTable(
+  'attendance',
+  {
+    id: serial('id').primaryKey(),
+    user_id: text('user_id').references(() => user.id),
+    event_id: integer('event_id').references(() => events.id),
+    checked_in_at: timestamp('checked_in_at').notNull(),
+    checked_out_at: timestamp('checked_out_at'),
+    category: eventCategory('category').notNull(),
+    // normal: recorded by sign-in; manual: added by a mentor; excused: mentor-credited absence.
+    status: attendanceStatus('status').notNull().default('normal'),
+  },
+  (table) => [
+    unique('attendance_id_event_user_unique').on(table.id, table.event_id, table.user_id),
+  ],
+);
 
 export const attendanceAudit = pgTable(
   'attendance_audit',
