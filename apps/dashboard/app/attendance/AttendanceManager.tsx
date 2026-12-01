@@ -1,6 +1,7 @@
 'use client';
 
 import { ClipboardList, Download, History, Pencil, Plus, Search } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, Fragment, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -524,10 +525,12 @@ export function AttendanceManager({
                   id="record-event"
                   options={[
                     { value: '__none__', label: 'No event' },
-                    ...events.map((event) => ({
-                      value: String(event.id),
-                      label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
-                    })),
+                    ...events
+                      .filter((event) => !event.managedOutreach)
+                      .map((event) => ({
+                        value: String(event.id),
+                        label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
+                      })),
                   ]}
                   value={form.eventId}
                   onValueChange={(value) => chooseEvent(value === '__none__' ? '' : value)}
@@ -708,15 +711,26 @@ export function AttendanceManager({
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={pending}
-                              onClick={() => startEdit(record)}
-                              aria-label={`Edit record for ${record.memberName ?? 'member'}`}
-                            >
-                              <Pencil aria-hidden="true" /> Edit
-                            </Button>
+                            {events.some(
+                              (event) => event.id === record.eventId && event.managedOutreach,
+                            ) ? (
+                              <Link
+                                href="/outreach"
+                                className="self-center text-xs font-medium text-primary underline"
+                              >
+                                Outreach
+                              </Link>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={pending}
+                                onClick={() => startEdit(record)}
+                                aria-label={`Edit record for ${record.memberName ?? 'member'}`}
+                              >
+                                <Pencil aria-hidden="true" /> Edit
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="sm"

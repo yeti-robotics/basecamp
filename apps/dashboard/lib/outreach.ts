@@ -1,0 +1,71 @@
+export type OutreachOpportunity = {
+  id: number;
+  seasonId: number;
+  seasonName: string;
+  name: string;
+  description: string | null;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'scheduled' | 'cancelled';
+  capacity: number;
+  registrationClosesAt: string;
+  supervisorUserId: string;
+  supervisor: string;
+  registeredAt: string | null;
+  withdrawnAt: string | null;
+  registeredCount: number;
+  creditedHours: number;
+};
+
+export type OutreachPerson = { id: string; name: string };
+export type OutreachParticipant = {
+  userId: string;
+  name: string;
+  registeredAt: string;
+  withdrawnAt: string | null;
+  attendanceId: number | null;
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+  creditedHours: number;
+};
+
+export type OutreachView = {
+  seasonId: number | null;
+  canManage: boolean;
+  canRegister: boolean;
+  opportunities: OutreachOpportunity[];
+  supervisors: OutreachPerson[];
+};
+
+export function localDateTime(iso: string, precision = 16) {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, precision);
+}
+
+export function formatOutreachDate(iso: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'America/New_York',
+  }).format(new Date(iso));
+}
+
+export async function outreachRequest<T>(path = '', options?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/outreach${path}`, { ...options, cache: 'no-store' });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result === null) {
+    throw new Error(
+      typeof result?.message === 'string' ? result.message : 'Outreach request failed. Try again.',
+    );
+  }
+  return result as T;
+}
+
+export function outreachBody(method: string, data?: object): RequestInit {
+  return data
+    ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+    : { method };
+}
