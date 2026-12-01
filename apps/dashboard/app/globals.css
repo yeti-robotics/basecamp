@@ -29,6 +29,16 @@ html {
   background: oklch(0.65 0 0 / 35%);
 }
 
+.outreach-page {
+  --primary: #228cbf;
+}
+
+@media (hover: hover) {
+  .outreach-page [data-slot="button"][data-variant="default"]:hover {
+    background-color: color-mix(in srgb, var(--primary), white 10%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
