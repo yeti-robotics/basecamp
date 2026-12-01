@@ -154,7 +154,7 @@ export function OutreachDashboard({
   }
 
   return (
-    <div className="outreach-page mt-8 space-y-8">
+    <div className="mt-8 space-y-8 [--primary:#228CBF] [@media(hover:hover)]:[&_[data-slot=button][data-variant=default]:hover]:bg-[#3898c5]">
       {view.canRegister && (
         <Card>
           <CardHeader>
