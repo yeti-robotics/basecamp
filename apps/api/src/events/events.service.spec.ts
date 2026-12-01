@@ -291,8 +291,17 @@ describe('EventsService', () => {
 
     it('returns not found when no event was cancelled', async () => {
       database.update.mockReturnValueOnce(updateQuery([]));
+      database.select.mockReturnValueOnce(selectQuery([]));
 
       await expect(makeService().cancel(99, 'admin')).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('directs managed outreach cancellation to the outreach API', async () => {
+      database.update.mockReturnValueOnce(updateQuery([]));
+      database.select.mockReturnValueOnce(selectQuery([{ ...event, outreach_capacity: 5 }]));
+      await expect(makeService().cancel(7, 'admin')).rejects.toThrow(
+        'Manage this opportunity from Outreach',
+      );
     });
 
     it('marks the event cancelled and returns it', async () => {

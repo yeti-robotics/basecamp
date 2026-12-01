@@ -11,6 +11,7 @@ import { HandbookModule } from './handbook/handbook.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LifecycleModule } from './lifecycle/lifecycle.module.js';
 import { OutreachModule } from './outreach/outreach.module.js';
+import { OutreachHttpModule } from './outreach/outreach-http.module.js';
 import { RosterModule } from './roster/roster.module.js';
 import { SeasonsModule } from './seasons/seasons.module.js';
 
@@ -24,6 +25,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
     LifecycleModule,
     HandbookModule,
     OutreachModule,
+    OutreachHttpModule,
     RosterModule,
     SeasonsModule,
     HealthModule,

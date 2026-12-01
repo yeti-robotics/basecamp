@@ -204,3 +204,56 @@ test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) =
   await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
 });
+
+test('outreach signups enforce permissions and serialize the last available spot', async ({
+  browser,
+  baseURL,
+  page,
+}) => {
+  await signIn(page, 'mentor');
+  const start = new Date(Date.now() + 48 * 3_600_000);
+  const opportunity = {
+    name: 'Community demo',
+    location: 'Library',
+    description: 'Demonstrate the robot',
+    startsAt: start.toISOString(),
+    endsAt: new Date(+start + 3_600_000).toISOString(),
+    registrationClosesAt: start.toISOString(),
+    capacity: 1,
+    supervisorUserId: 'mentor',
+  };
+  const created = await page.request.post('/api/outreach', { data: opportunity });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = await created.json();
+  const first = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const second = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(first, 'mobile-student');
+    await signIn(second, 'new-student');
+    expect((await first.request.post('/api/outreach', { data: opportunity })).status()).toBe(403);
+    expect((await first.request.get(`/api/outreach/${id}/participants`)).status()).toBe(403);
+    const results = await Promise.all(
+      [first, second].map((student) => student.request.post(`/api/outreach/${id}/register`)),
+    );
+    expect(results.map((result) => result.status()).sort()).toEqual([201, 409]);
+    const [winner, waiting] = results[0]?.ok() ? [first, second] : [second, first];
+    expect((await winner.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
+    const roster = await page.request.get(`/api/outreach/${id}/participants`);
+    expect(await roster.json()).toHaveLength(1);
+    expect((await winner.request.post(`/api/outreach/${id}/withdraw`)).ok()).toBe(true);
+    expect((await waiting.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
+    const listing = await waiting.request.get('/api/outreach');
+    expect((await listing.json()).opportunities).toContainEqual(
+      expect.objectContaining({ id, capacity: 1, registeredCount: 1 }),
+    );
+    const calendar = await waiting.request.get('/api/events');
+    expect(await calendar.json()).toContainEqual(
+      expect.objectContaining({ id, name: 'Community demo', eventType: 'outreach' }),
+    );
+    expect((await page.request.post(`/api/outreach/${id}/cancel`)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
+  } finally {
+    await first.close();
+    await second.close();
+  }
+});
