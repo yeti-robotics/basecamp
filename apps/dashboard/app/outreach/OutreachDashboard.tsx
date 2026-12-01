@@ -154,7 +154,7 @@ export function OutreachDashboard({
   }
 
   return (
-    <div className="mt-8 space-y-8">
+    <div className="outreach-page mt-8 space-y-8">
       {view.canRegister && (
         <Card>
           <CardHeader>

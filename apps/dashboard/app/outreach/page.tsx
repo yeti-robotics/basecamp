@@ -26,7 +26,7 @@ export default async function OutreachPage() {
     <main
       id="main-content"
       tabIndex={-1}
-      className="outreach-page mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
+      className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
     >
       <header>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
