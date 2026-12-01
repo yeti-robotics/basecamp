@@ -10,6 +10,7 @@ import { and, asc, count, eq, gt, gte, isNotNull, isNull, lte, or, sql } from 'd
 import { authorizationLock } from '../access/authorization-lock.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import {
+  attendance,
   events,
   outreachRegistrations,
   season_memberships,
@@ -18,6 +19,9 @@ import {
 } from '../database/schema/index.js';
 import { type EventInput, EventsService } from '../events/events.service.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
+import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
+
+const creditedHours = sql<number>`coalesce(round(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 2), 0)::float8`;
 
 export type OpportunityInput = Omit<EventInput, 'eventType' | 'hourCategory' | 'seasonId'> & {
   capacity: number;
@@ -61,6 +65,7 @@ export class OutreachService {
         supervisor: sql<string | null>`coalesce(${user.preferredName}, ${user.name})`,
         registeredAt: outreachRegistrations.registered_at,
         withdrawnAt: outreachRegistrations.withdrawn_at,
+        creditedHours,
         registeredCount: sql<number>`(select count(*)::int from outreach_registrations r where r.event_id = ${events.id} and r.withdrawn_at is null)`,
       })
       .from(events)
@@ -73,6 +78,7 @@ export class OutreachService {
           eq(outreachRegistrations.user_id, actorId),
         ),
       )
+      .leftJoin(attendance, eq(outreachRegistrations.attendance_id, attendance.id))
       .where(
         and(
           isNotNull(events.outreach_capacity),
@@ -232,6 +238,35 @@ export class OutreachService {
     return this.changeRegistration(actorId, id, userId, registered, true);
   }
 
+  credit(actorId: string, id: number, userId: string, input: CreditInput, correction: boolean) {
+    return this.transaction(async (tx, now) => {
+      await this.requireStaff(tx, actorId, now);
+      const event = await this.opportunity(tx, id);
+      return writeOutreachCredit(tx, actorId, userId, event, now, input, correction);
+    });
+  }
+
+  async eligibleParticipants(actorId: string, id: number) {
+    const db = this.database.db;
+    const now = new Date();
+    const season = await this.requireStaff(db, actorId, now);
+    const event = await this.opportunity(db, id);
+    if (event.season_id !== season.id || event.starts_at <= now || event.status !== 'scheduled')
+      return [];
+    return db
+      .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
+      .from(season_memberships)
+      .innerJoin(user, eq(season_memberships.user_id, user.id))
+      .where(
+        and(
+          this.activeMembership(season.id, now),
+          sql`${user.banned} IS NOT TRUE`,
+          or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
+        ),
+      )
+      .orderBy(asc(user.name), asc(user.id));
+  }
+
   async participants(actorId: string, id: number) {
     const db = this.database.db;
     await this.requireStaff(db, actorId, new Date());
@@ -242,9 +277,14 @@ export class OutreachService {
         name: sql<string>`coalesce(${user.preferredName}, ${user.name})`,
         registeredAt: outreachRegistrations.registered_at,
         withdrawnAt: outreachRegistrations.withdrawn_at,
+        attendanceId: outreachRegistrations.attendance_id,
+        checkedInAt: attendance.checked_in_at,
+        checkedOutAt: attendance.checked_out_at,
+        creditedHours,
       })
       .from(outreachRegistrations)
       .innerJoin(user, eq(outreachRegistrations.user_id, user.id))
+      .leftJoin(attendance, eq(outreachRegistrations.attendance_id, attendance.id))
       .where(eq(outreachRegistrations.event_id, id))
       .orderBy(asc(user.name), asc(user.id));
   }

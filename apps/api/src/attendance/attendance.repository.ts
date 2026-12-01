@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { err, ok, Result, ResultAsync } from 'neverthrow';
 import { attendanceUserLock, authorizationLock } from '../access/authorization-lock.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
+import { events } from '../database/schema/events.js';
 import {
   account,
   attendance,
@@ -108,6 +109,15 @@ export class AttendanceRepository {
     tx: AttendanceTransaction,
     record: AttendanceCreate,
   ): Promise<Attendance> {
+    if (record.eventId != null) {
+      const [event] = await tx
+        .select({ capacity: events.outreach_capacity })
+        .from(events)
+        .where(eq(events.id, record.eventId))
+        .limit(1);
+      if (event?.capacity != null)
+        throw new Error('Manage credit for this opportunity from Outreach');
+    }
     const [last] = await tx
       .select({ id: attendance.id })
       .from(attendance)
