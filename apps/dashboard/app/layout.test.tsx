@@ -14,7 +14,7 @@ jest.mock('./SignOutButton', () => ({
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const originalFetch = globalThis.fetch;
 const fetchApi = jest.fn();
-const baseLinks = ['Overview', 'Events', 'Outreach'];
+const baseLinks = ['Overview', 'Events', 'Outreach', 'Procurement'];
 const mentorLinks = [...baseLinks, 'Attendance', 'Seasons', 'Roster'];
 
 beforeEach(() => {
