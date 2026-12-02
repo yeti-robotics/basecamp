@@ -13,6 +13,7 @@ const links = [
   { href: '/', label: 'Overview' },
   { href: '/events', label: 'Events' },
   { href: '/outreach', label: 'Outreach' },
+  { href: '/procurement', label: 'Procurement' },
   { href: '/attendance', label: 'Attendance', permission: 'canManageAttendance' },
   { href: '/seasons', label: 'Seasons', permission: 'canView' },
   { href: '/roster', label: 'Roster', permission: 'canViewRoster' },
