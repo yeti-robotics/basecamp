@@ -14,6 +14,7 @@ import { OutreachModule } from './outreach/outreach.module.js';
 import { OutreachHttpModule } from './outreach/outreach-http.module.js';
 import { RosterModule } from './roster/roster.module.js';
 import { SeasonsModule } from './seasons/seasons.module.js';
+import { ProcurementModule } from './procurement/procurement.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
     RosterModule,
     SeasonsModule,
     HealthModule,
+    ProcurementModule,
   ],
   controllers: [AppController],
   providers: [AppService],
