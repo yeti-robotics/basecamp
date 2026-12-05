@@ -18,34 +18,45 @@ export class ProcurementCommands {
   }
 
 @SlashCommand({
-    name: 'view-pending',
+    name: 'pending-orders',
     description: 'View pending orders that haven\n\'t been fulfilled yet',
   })
-  public async viewPending(@Context() [interaction]: SlashCommandContext) {
+  public async pendingOrders(@Context() [interaction]: SlashCommandContext) {
     return interaction.reply({
-      content: `View Pending Command`,
+      content: `Pending Orders Command`,
       flags: [MessageFlags.Ephemeral],
     });
   }
 
 @SlashCommand({
-    name: 'view-unapproved',
+    name: 'unapproved-orders',
     description: 'View unapproved orders that haven\n\'t been fulfilled yet',
   })
-  public async viewUnapproved(@Context() [interaction]: SlashCommandContext) {
+  public async unapprovedOrders(@Context() [interaction]: SlashCommandContext) {
     return interaction.reply({
-      content: `View Unapproved Command`,
+      content: `Unapproved Orders Command`,
       flags: [MessageFlags.Ephemeral],
     });
   }
 
   @SlashCommand({
-    name: 'check-inventory',
+    name: 'part-inventory',
     description: 'Check the current inventory level for a part',
   })
-  public async checkInventory(@Context() [interaction]: SlashCommandContext) {
+  public async partInventory(@Context() [interaction]: SlashCommandContext) {
     return interaction.reply({
-      content: `Check Inventory Command`,
+      content: `Part Inventory Command`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  @SlashCommand({
+    name: 'full-inventory',
+    description: 'Check the inventory levels for all parts',
+  })
+  public async fullInventory(@Context() [interaction]: SlashCommandContext) {
+    return interaction.reply({
+      content: `Full Inventory Command`,
       flags: [MessageFlags.Ephemeral],
     });
   }
