@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const AttendanceSchema = z.object({
   id: z.int().min(1),
-  userId: z.string().length(32),
+  userId: z.string().min(1).nullable(),
   checkedInAt: z.iso.datetime(),
   checkedOutAt: z.iso.datetime().nullable(),
   category: z.enum(['meeting', 'outreach']),
