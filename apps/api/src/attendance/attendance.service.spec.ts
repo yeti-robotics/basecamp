@@ -329,7 +329,23 @@ describe('AttendanceService', () => {
       expect(updateAttendance).toHaveBeenCalledWith(
         targetDiscordId,
         expect.objectContaining({ checkedOutAt: expect.any(Date) }),
+        false,
       );
+    });
+
+    it('records the real time when a mentor signs out a stale session', async () => {
+      const checkedInAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      repository.getUserIdByDiscordId
+        .mockReturnValueOnce(okAsync(actorUserId))
+        .mockReturnValueOnce(okAsync(userId));
+      repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
+      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, new Date())));
+      const before = Date.now();
+
+      expect((await service.signOutForMember(discordId, targetDiscordId)).isOk()).toBe(true);
+
+      const [, updates] = repository.updateLast.mock.calls[0];
+      expect(updates.checkedOutAt.getTime()).toBeGreaterThanOrEqual(before);
     });
 
     it('rejects a user without mentor or Team Admin access', async () => {
@@ -405,6 +421,34 @@ describe('AttendanceService', () => {
       expect((await service.getOverviewForDiscordUser(discordId))._unsafeUnwrapErr().message).toBe(
         'database offline',
       );
+    });
+  });
+
+  describe('signOutWithCode', () => {
+    beforeEach(() => {
+      codeService.verify.mockResolvedValue(true);
+    });
+
+    it('credits 1.5 hours for a stale session, like web check-out', async () => {
+      const checkedInAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const creditedAt = new Date(checkedInAt.getTime() + 90 * 60 * 1000);
+      repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
+      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, creditedAt)));
+
+      expect((await service.signOutWithCode(discordId, '0042')).isOk()).toBe(true);
+      expect(repository.updateLast).toHaveBeenCalledWith(userId, { checkedOutAt: creditedAt });
+    });
+
+    it('records the real time for a session from the same day', async () => {
+      const checkedInAt = new Date(Date.now() - 60 * 60 * 1000);
+      repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
+      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, new Date())));
+      const before = Date.now();
+
+      expect((await service.signOutWithCode(discordId, '0042')).isOk()).toBe(true);
+
+      const [, updates] = repository.updateLast.mock.calls[0];
+      expect(updates.checkedOutAt.getTime()).toBeGreaterThanOrEqual(before);
     });
   });
 

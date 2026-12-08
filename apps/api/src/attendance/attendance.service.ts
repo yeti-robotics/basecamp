@@ -74,8 +74,9 @@ export class AttendanceService {
   }
 
   public signOutWithCode(discordId: string, code: string): ResultAsync<void, Error> {
+    // same forgotten signout credit as web checkout, so a stale session earns 1.5 hours
     return this.verifyCode(code).andThen(() =>
-      this.updateAttendance(discordId, { checkedOutAt: new Date() }),
+      this.updateAttendance(discordId, { checkedOutAt: new Date() }, true),
     );
   }
 
@@ -128,8 +129,9 @@ export class AttendanceService {
     actorDiscordId: string,
     targetDiscordId: string,
   ): ResultAsync<void, Error> {
+    // A mentor vouches for the member, so their sign-out always records the real time.
     return this.authorizeAttendanceManager(actorDiscordId).andThen(() =>
-      this.updateAttendance(targetDiscordId, { checkedOutAt: new Date() }),
+      this.updateAttendance(targetDiscordId, { checkedOutAt: new Date() }, false),
     );
   }
 
@@ -191,10 +193,14 @@ export class AttendanceService {
     });
   }
 
-  public updateAttendance(discordId: string, updates: AttendanceUpdate): ResultAsync<void, Error> {
+  public updateAttendance(
+    discordId: string,
+    updates: AttendanceUpdate,
+    applyMissedCheckoutCredit = false,
+  ): ResultAsync<void, Error> {
     const now = new Date();
     return this.resolveEligibleMember(discordId, now, false).andThen((userId) =>
-      this.updateAttendanceForUserId(userId, updates, now),
+      this.updateAttendanceForUserId(userId, updates, now, applyMissedCheckoutCredit),
     );
   }
 
