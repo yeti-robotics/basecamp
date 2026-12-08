@@ -165,6 +165,7 @@ test('a student completes onboarding and facility attendance on a phone', async 
 
     await student.goto('/events');
     await expect(student.getByRole('button', { name: 'Calendar' })).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
     await student.getByRole('button', { name: 'Event list' }).click();
     await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
     expect((await student.request.get('/api/attendance/records/export')).status()).toBe(403);
@@ -173,10 +174,13 @@ test('a student completes onboarding and facility attendance on a phone', async 
   }
 });
 
-test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) => {
+test('a Team Admin can schedule from the mobile calendar, then edit and cancel a meeting', async ({
+  page,
+}) => {
+  await page.setViewportSize(devices['iPhone 13'].viewport);
   await signIn(page, 'admin');
   await page.getByRole('link', { name: 'Events', exact: true }).click();
-  await page.getByRole('button', { name: 'Event list' }).click();
+  await expect(page.getByRole('region', { name: 'Team calendar' })).toBeVisible();
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser test meeting');
   await page.getByLabel('Location').fill('Practice room');
@@ -193,6 +197,8 @@ test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) =
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
+  await expect(page.getByRole('button', { name: 'Create event' })).toBeHidden();
+  await page.getByRole('button', { name: 'Event list' }).click();
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
   const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
   await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();

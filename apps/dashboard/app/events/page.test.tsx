@@ -132,14 +132,16 @@ it('switches between calendar and event list views', async () => {
   expect(screen.getByRole('button', { name: 'Calendar' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-// Admin management controls are available inside the event list.
-it('shows the events with management controls for Team Admins', async () => {
+it('lets Team Admins open the event form from the default calendar', async () => {
   render(await EventsPage());
 
+  expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
+  expect(screen.getByLabelText('Name', { exact: true })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
-
   expect(screen.getByText('Weekly build meeting')).toBeVisible();
-
   expect(screen.getByRole('button', { name: 'Add event' })).toBeVisible();
 });
 
