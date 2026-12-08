@@ -155,11 +155,13 @@ export function EventsList({
   canManage,
   seasons,
   now,
+  listHidden = false,
 }: {
   events: TeamEvent[];
   canManage: boolean;
   seasons: Season[];
   now: string;
+  listHidden?: boolean;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -293,9 +295,9 @@ export function EventsList({
   }
 
   return (
-    <div className="mt-8 max-w-3xl space-y-8">
+    <>
       {canManage && (
-        <section className="space-y-4" aria-label="Event management">
+        <section className="max-w-3xl space-y-4" aria-label="Event management">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
               As a Team Admin, you can add, edit, and cancel events.
@@ -452,36 +454,38 @@ export function EventsList({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {events.length === 0 ? (
-        <Empty className="min-h-64">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CalendarDays aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>No events scheduled</EmptyTitle>
-            <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
-          {upcoming.length > 0 && (
-            <section aria-labelledby="upcoming-events-heading" className="space-y-3">
-              <h2 id="upcoming-events-heading" className="text-lg font-medium">
-                Upcoming events
-              </h2>
-              {renderEvents(upcoming)}
-            </section>
-          )}
-          {previous.length > 0 && (
-            <section aria-labelledby="previous-events-heading" className="space-y-3">
-              <h2 id="previous-events-heading" className="text-lg font-medium">
-                Past and cancelled events
-              </h2>
-              {renderEvents(previous)}
-            </section>
-          )}
-        </>
-      )}
-    </div>
+      <div className="max-w-3xl space-y-8" hidden={listHidden}>
+        {events.length === 0 ? (
+          <Empty className="min-h-64">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <CalendarDays aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No events scheduled</EmptyTitle>
+              <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            {upcoming.length > 0 && (
+              <section aria-labelledby="upcoming-events-heading" className="space-y-3">
+                <h2 id="upcoming-events-heading" className="text-lg font-medium">
+                  Upcoming events
+                </h2>
+                {renderEvents(upcoming)}
+              </section>
+            )}
+            {previous.length > 0 && (
+              <section aria-labelledby="previous-events-heading" className="space-y-3">
+                <h2 id="previous-events-heading" className="text-lg font-medium">
+                  Past and cancelled events
+                </h2>
+                {renderEvents(previous)}
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }
