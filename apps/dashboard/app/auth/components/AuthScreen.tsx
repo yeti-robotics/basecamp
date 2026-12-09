@@ -52,9 +52,9 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
         </div>
 
         <footer className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground/50">
-          <Separator className="w-8" />
+          <Separator className="data-horizontal:w-8" />
           <p>YETI Robotics Platform</p>
-          <Separator className="w-8" />
+          <Separator className="data-horizontal:w-8" />
         </footer>
       </section>
     </main>
