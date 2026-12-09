@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 import { Brand } from '@/components/Brand';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import type { SessionUser } from '@/lib/auth';
@@ -31,6 +32,16 @@ export function DashboardNav({
   hasOwnRosterMembership: boolean;
 }) {
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+
+  // On narrow screens the links scroll sideways; keep the current page's link in view.
+  useEffect(() => {
+    if (!pathname) return;
+    navRef.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [pathname]);
+
   if (
     !pathname ||
     pathname === '/attendance/display' ||
@@ -87,8 +98,9 @@ export function DashboardNav({
         )}
       </div>
       <nav
+        ref={navRef}
         aria-label="Dashboard"
-        className="mx-auto flex max-w-7xl flex-wrap gap-x-4 px-5 text-sm sm:gap-x-6 sm:px-8"
+        className="mx-auto flex max-w-7xl gap-x-4 overflow-x-auto px-5 text-sm [scrollbar-width:none] sm:gap-x-6 sm:px-8 [&::-webkit-scrollbar]:hidden"
       >
         {visibleLinks.map(({ href, label }) => {
           const current = pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
