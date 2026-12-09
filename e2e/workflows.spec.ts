@@ -163,9 +163,11 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await student.reload();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
 
-    await student.context().addCookies([
-      { name: 'e2e-fail-attendance-overview', value: '1', url: 'http://127.0.0.1:43170' },
-    ]);
+    await student
+      .context()
+      .addCookies([
+        { name: 'e2e-fail-attendance-overview', value: '1', url: 'http://127.0.0.1:43170' },
+      ]);
     await student.reload();
     await expect(student.getByText(/Your hours are temporarily unavailable/)).toBeVisible();
     for (const [action, confirmation] of [
