@@ -163,6 +163,21 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await student.reload();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
 
+    await student.context().addCookies([
+      { name: 'e2e-fail-attendance-overview', value: '1', url: 'http://127.0.0.1:43170' },
+    ]);
+    await student.reload();
+    await expect(student.getByText(/Your hours are temporarily unavailable/)).toBeVisible();
+    for (const [action, confirmation] of [
+      ['Check in', 'You checked in.'],
+      ['Check out', 'You checked out.'],
+    ]) {
+      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+      await student.getByLabel('Attendance code').fill(await displayedCode.innerText());
+      await student.getByRole('button', { name: action, exact: true }).click();
+      await expect(student.getByText(confirmation)).toBeVisible();
+    }
+
     await student.goto('/events');
     await expect(student.getByRole('button', { name: 'Calendar' })).toBeVisible();
     await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);

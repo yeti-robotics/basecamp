@@ -68,5 +68,12 @@ const { AUTH } = await import('../dist/src/auth/auth.module.js');
 const { configureHttp } = await import('../dist/src/configure-http.js');
 const app = await NestFactory.create(AppModule, { bodyParser: false });
 configureHttp(app, app.get(AUTH));
+app.use('/api/attendance/overview', (req, res, next) => {
+  // The dashboard fetches the overview server-side and forwards the browser's cookies.
+  if (req.headers.cookie?.split(/;\s*/).includes('e2e-fail-attendance-overview=1')) {
+    return res.sendStatus(503);
+  }
+  next();
+});
 app.enableShutdownHooks();
 await app.listen(43171, '127.0.0.1');
