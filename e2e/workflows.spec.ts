@@ -397,3 +397,24 @@ test('students use the Outreach page on mobile and staff export an approved part
   expect(csv).toContain('Outreach credit UI rehearsal');
   expect(csv).toContain('Credit Student');
 });
+
+test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
+  let connection: 'connected' | 'connecting' = 'connected';
+  await signIn(page, 'admin', '/settings/bot');
+  await page.route('**/api/settings/bot', (route) =>
+    route.fulfill({
+      json: {
+        desiredEnabled: true,
+        tokenConfigured: true,
+        connection,
+        statusMessage: 'Fixture bot',
+      },
+    }),
+  );
+
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  connection = 'connecting';
+  await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
+  connection = 'connected';
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+});
