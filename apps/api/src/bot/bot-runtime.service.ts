@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ActivityType, Client } from 'discord.js';
+import { ActivityType, Client, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
@@ -77,10 +77,22 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     return {
       desiredEnabled: this.desiredEnabled,
       tokenConfigured: Boolean(this.tokenCiphertext),
-      connection: this.connection,
+      connection: this.observedConnection(),
       statusMessage: this.statusMessage,
       ...(this.message ? { message: this.message } : {}),
     };
+  }
+
+  private observedConnection(): BotConnectionState {
+    if (this.connection !== 'connected' || !this.context) return this.connection;
+
+    const client = this.context.get(Client, { strict: false });
+    // The manager can stay ready while an individual gateway shard reconnects.
+    if (client.ws.shards.some((shard) => shard.status === Status.Disconnected)) return 'failed';
+    if (!client.isReady() || client.ws.shards.some((shard) => shard.status !== Status.Ready)) {
+      return 'connecting';
+    }
+    return 'connected';
   }
 
   async setStatusMessage(statusMessage: string): Promise<BotStatus> {
@@ -146,7 +158,7 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
       return;
     }
 
-    if (forceRestart) {
+    if (forceRestart || (this.context && this.observedConnection() === 'failed')) {
       try {
         await this.closeContext();
       } catch {
