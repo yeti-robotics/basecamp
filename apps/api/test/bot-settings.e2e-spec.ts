@@ -76,7 +76,7 @@ describe('Bot settings API (e2e)', () => {
       .overrideProvider(AccessService)
       .useValue({ isSuspended: vi.fn(async () => suspended) })
       .overrideProvider(SeasonAuthorizationService)
-      .useValue({ accessFor: vi.fn(async () => ({ canManage })) })
+      .useValue({ allows: vi.fn(async () => canManage) })
       .overrideProvider(BotRuntimeService)
       .useValue({
         status: vi.fn(async () => runtimeStatus),

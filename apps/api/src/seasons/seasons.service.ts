@@ -94,7 +94,7 @@ export class SeasonsService {
 
   async viewFor(userId: string) {
     const access = await this.authorization.accessFor(userId);
-    if (!access.canView)
+    if (!access.has('season.view'))
       throw new ForbiddenException('Season access is limited to Team Admins and Mentors');
     const [seasonList, currentSeason, suggestedDates] = await Promise.all([
       this.list(),
@@ -113,20 +113,24 @@ export class SeasonsService {
               : 'current',
       })),
       currentSeasonId: currentSeason?.id ?? null,
-      ...access,
+      canView: access.has('season.view'),
+      canManage: access.has('team.manage'),
+      canManageAttendance: access.has('attendance.manage'),
+      canBootstrap: access.has('season.bootstrap'),
       suggestedDates,
     };
   }
 
   async create(input: SeasonInput, actorId: string): Promise<Season> {
     const access = await this.authorization.accessFor(actorId);
-    if (!access.canManage && !access.canBootstrap)
+    const canBootstrap = access.has('season.bootstrap');
+    if (!access.has('team.manage') && !canBootstrap)
       throw new ForbiddenException('Team Admin access is required');
     const normalized = this.validate(input);
-    const bootstrapDiscordId = access.canBootstrap
+    const bootstrapDiscordId = canBootstrap
       ? await this.bootstrap.bootstrapDiscordIdForUser(actorId)
       : null;
-    if (access.canBootstrap && !bootstrapDiscordId) {
+    if (canBootstrap && !bootstrapDiscordId) {
       throw new ForbiddenException('First-admin setup is no longer available');
     }
 
@@ -175,7 +179,7 @@ export class SeasonsService {
 
   async update(id: number, input: SeasonInput, actorId: string): Promise<Season> {
     const access = await this.authorization.accessFor(actorId);
-    if (!access.canManage) throw new ForbiddenException('Team Admin access is required');
+    if (!access.has('team.manage')) throw new ForbiddenException('Team Admin access is required');
     const normalized = this.validate(input);
 
     return this.database.db.transaction(async (tx) => {

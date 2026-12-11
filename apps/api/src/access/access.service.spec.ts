@@ -65,6 +65,21 @@ describe('AccessService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('rejects a removed assignment during the transactional Team Admin check', async () => {
+    const previousSeason = { id: 3, startsOn: '2025-05-15', endsOn: '2026-05-14' };
+    const tx = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce(query([{ banned: false }]))
+        .mockReturnValueOnce(query([currentSeason, previousSeason]))
+        .mockReturnValueOnce(query([{ role: 'team_admin', state: 'removed' }]))
+        .mockReturnValueOnce(query([{ role: 'team_admin', state: 'active' }])),
+    };
+    await expect(
+      makeService().assertTeamAdmin(tx as never, 'admin-1', new Date('2026-08-01T12:00:00Z')),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('suspends an account, records the reason, and revokes sessions transactionally', async () => {
     const insertedAudit = vi.fn().mockResolvedValue(undefined);
     const revokeSessions = vi.fn().mockResolvedValue(undefined);

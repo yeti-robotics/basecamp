@@ -30,16 +30,17 @@ export class RosterController {
   async current(@Req() request: Request, @Query('includeRemoved') includeRemoved?: string) {
     const userId = await this.memberContext.authenticate(request.headers);
     const access = await this.authorization.accessFor(userId);
-    if (!access.canView)
+    if (!access.has('roster.view'))
       throw new ForbiddenException('Roster access is limited to Team Admins and Mentors');
-    if (includeRemoved === 'true' && !access.canManage) {
+    const canManage = access.has('team.manage');
+    if (includeRemoved === 'true' && !canManage) {
       throw new ForbiddenException('Only Team Admins can view removed members');
     }
     const [roster, seasons] = await Promise.all([
       this.roster.currentRoster(includeRemoved === 'true'),
-      access.canManage ? this.roster.listSeasons() : Promise.resolve([]),
+      canManage ? this.roster.listSeasons() : Promise.resolve([]),
     ]);
-    return { ...roster, canManage: access.canManage, seasons };
+    return { ...roster, canManage, seasons };
   }
 
   @Get('seasons/:seasonId')
@@ -51,7 +52,8 @@ export class RosterController {
   ) {
     const userId = await this.memberContext.authenticate(request.headers);
     const access = await this.authorization.accessFor(userId);
-    if (!access.canManage) throw new ForbiddenException('Only Team Admins can view past rosters');
+    if (!access.has('team.manage'))
+      throw new ForbiddenException('Only Team Admins can view past rosters');
     return this.roster.seasonRoster(seasonId, includeRemoved === 'true');
   }
 
@@ -132,7 +134,7 @@ export class RosterController {
   private async adminActor(request: Request): Promise<string> {
     const userId = await this.memberContext.authenticate(request.headers);
     const access = await this.authorization.accessFor(userId);
-    if (!access.canManage) throw new ForbiddenException('Team Admin access is required');
+    if (!access.has('team.manage')) throw new ForbiddenException('Team Admin access is required');
     return userId;
   }
 }

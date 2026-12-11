@@ -296,7 +296,7 @@ export class AttendanceRecordsService {
   }
 
   private async requireAttendanceManager(userId: string): Promise<void> {
-    if (!(await this.authorization.canManageAttendance(userId))) {
+    if (!(await this.authorization.allows(userId, 'attendance.manage'))) {
       throw new ForbiddenException('Only active mentors and Team Admins can manage attendance');
     }
   }

@@ -61,11 +61,9 @@ describe('SeasonsService', () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-05-16T12:00:00Z'));
-    authorization.accessFor.mockResolvedValue({
-      canManage: true,
-      canView: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(
+      new Set(['roster.view', 'season.view', 'team.manage']),
+    );
     bootstrap.bootstrapDiscordIdForUser.mockResolvedValue(null);
   });
 
@@ -107,11 +105,7 @@ describe('SeasonsService', () => {
 
   it('allows an authorized first-admin bootstrap to create the season in the same transaction', async () => {
     const { tx } = transaction([]);
-    authorization.accessFor.mockResolvedValue({
-      canManage: false,
-      canView: false,
-      canBootstrap: true,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['season.bootstrap']));
     bootstrap.bootstrapDiscordIdForUser.mockResolvedValue('123456789012345678');
     await makeService().create(
       { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
@@ -173,11 +167,7 @@ describe('SeasonsService', () => {
   );
 
   it('rejects season creation without Team Admin or bootstrap authority', async () => {
-    authorization.accessFor.mockResolvedValue({
-      canManage: false,
-      canView: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(
       makeService().create(
         { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },

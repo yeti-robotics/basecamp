@@ -75,7 +75,7 @@ describe('AttendanceService', () => {
   };
 
   const seasonAuthorization = {
-    canManageAttendance: vi.fn(),
+    allows: vi.fn(),
   };
 
   let service: AttendanceService;
@@ -83,7 +83,7 @@ describe('AttendanceService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     access.isSuspended.mockResolvedValue(false);
-    seasonAuthorization.canManageAttendance.mockResolvedValue(true);
+    seasonAuthorization.allows.mockResolvedValue(true);
     repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
     repository.withUserTransition.mockImplementation((_userId, operation) => {
       const rows = selectEligibility();
@@ -396,7 +396,7 @@ describe('AttendanceService', () => {
 
     it('rejects a user without mentor or Team Admin access', async () => {
       repository.getUserIdByDiscordId.mockReturnValue(okAsync(actorUserId));
-      seasonAuthorization.canManageAttendance.mockResolvedValue(false);
+      seasonAuthorization.allows.mockResolvedValue(false);
       const result = await service.signInForMember(discordId, targetDiscordId);
 
       expect(result.isErr()).toBe(true);
@@ -758,7 +758,7 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
   };
   const repository = { getUserIdByDiscordId: vi.fn() };
   const access = { isSuspended: vi.fn() };
-  const authorization = { canManageAttendance: vi.fn() };
+  const authorization = { allows: vi.fn() };
   const db = { select: vi.fn() };
 
   function query(rows: unknown[]) {
@@ -813,7 +813,7 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
     vi.resetAllMocks();
     repository.getUserIdByDiscordId.mockReturnValue(okAsync(actorUserId));
     access.isSuspended.mockResolvedValue(false);
-    authorization.canManageAttendance.mockResolvedValue(true);
+    authorization.allows.mockResolvedValue(true);
   });
 
   it('rejects unlinked Discord identities before querying attendance', async () => {
@@ -825,11 +825,11 @@ describe('AttendanceService.getLeaderboardForDiscordUser', () => {
   });
 
   it('rejects callers without attendance management permissions', async () => {
-    authorization.canManageAttendance.mockResolvedValue(false);
+    authorization.allows.mockResolvedValue(false);
     const result = await makeService().getLeaderboardForDiscordUser(discordId, now);
 
     expect(result._unsafeUnwrapErr().message).toBe('Not authorized to manage attendance');
-    expect(authorization.canManageAttendance).toHaveBeenCalledWith(actorUserId);
+    expect(authorization.allows).toHaveBeenCalledWith(actorUserId, 'attendance.manage');
     expect(db.select).not.toHaveBeenCalled();
   });
 

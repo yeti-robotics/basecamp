@@ -152,7 +152,7 @@ export class AttendanceService {
       ResultAsync.fromPromise(
         Promise.all([
           this.access.isSuspended(actorUserId),
-          this.seasonAuthorization.canManageAttendance(actorUserId),
+          this.seasonAuthorization.allows(actorUserId, 'attendance.manage'),
         ]).then(([isSuspended, canManageAttendance]) => {
           if (isSuspended || !canManageAttendance) {
             throw new Error('Not authorized to manage attendance');
