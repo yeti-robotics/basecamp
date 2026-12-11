@@ -1,114 +1,58 @@
 # Basecamp
 
-Basecamp is a self-hosted web platform for FRC teams. Each installation serves one team, and that team hosts and owns its data; YETI is the first installation. The dashboard and API support season-based roster management and team operations, alongside Discord attendance workflows.
+Basecamp is a self-hosted platform for FRC team operations. Students can check in and out at the facility, track their hours, see the team calendar, and sign up for outreach. Mentors can manage attendance and outreach credit. Team Admins manage seasons, rosters, and installation settings. Each installation serves one team, which hosts and owns its data. YETI is the first installation.
 
-Read the [domain context](CONTEXT.md), [architecture decisions](docs/adr/README.md), and the [seasons and self-joining roster design](docs/superpowers/specs/2026-10-15-seasons-and-self-joining-roster-design.md) for the product language and boundaries.
+The [Next.js dashboard](apps/dashboard) talks to the [NestJS API](apps/api), which handles sign-in, permissions, and PostgreSQL access through Drizzle. pnpm and Turborepo run both apps and build their shared packages.
 
-The project is built as a Turborepo monorepo to share code, tooling, and types across multiple applications and packages.
+## Run Basecamp locally
 
----
+Install Git, Node.js 20.19 or newer, the pnpm version pinned in [package.json](package.json), and Docker with Compose. You'll need a Discord application you can configure and an account in the Discord server you'll use for admission. The secret generation examples use OpenSSL and Python 3.
 
-## Tech Stack
-
-### Frontend
-- Next.js 16
-- React 19
-- TypeScript
-- Tailwind CSS
-
-### Backend
-- NestJS
-- TypeScript
-- REST API
-
-### Database
-- PostgreSQL
-
-
-### Tooling
-- Turborepo
-- pnpm Workspaces
-- biome.js
-
----
-
-## Repository Structure
-
-```text
-apps/
-├── dashboard/      # Next.js web dashboard
-└── api/            # NestJS API for auth, seasons, roster, attendance, and Discord workflows
-
-packages/
-├── attendance-code/    # Shared attendance code generation and validation
-├── ui/                 # Shared UI components
-└── typescript-config/  # Shared TypeScript configuration
+```sh
+git clone https://github.com/yeti-robotics/basecamp.git
+cd basecamp
+pnpm install --frozen-lockfile
 ```
 
----
+### Configure the apps
 
-## Getting Started
+If you already have app environment files, update them in place. The API supports both `.env.local` and `.env`. Keep these files out of Git.
 
-### Prerequisites
-
-- Node.js 20.19+
-- pnpm 12.10.0
-
-Install dependencies:
-
-```bash
-pnpm install
+```sh
+if [ ! -e apps/api/.env.local ] && [ ! -e apps/api/.env ]; then
+  cp apps/api/.env.example apps/api/.env.local
+fi
+if [ ! -e apps/dashboard/.env.local ]; then
+  cp apps/dashboard/.env.example apps/dashboard/.env.local
+fi
 ```
 
-Start all development servers:
+For the included Postgres service, keep the example `DATABASE_URL`. Keep `BETTER_AUTH_URL=http://localhost:3000` and `API_INTERNAL_URL=http://localhost:8000`. Set `BASECAMP_TIME_ZONE` to the team's IANA time zone.
 
-```bash
+In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server's ID into `DISCORD_GUILD_ID`. The account you use to sign in needs to belong to that server. OAuth sign-in works with the interactive bot off.
+
+Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Pick a local `ATTENDANCE_DISPLAY_PASSWORD`, then generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
+
+```sh
+python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
+```
+
+### Start the apps and create a season
+
+```sh
+docker compose up -d postgres
+pnpm --filter api db:migrate
 pnpm dev
 ```
 
-Build every application and package:
+If the migration runs before Postgres is ready, check with `docker compose exec postgres pg_isready -U basecamp -d basecamp` and retry. Apply pending migrations after pulling changes that include new ones. Check which database your checkout uses before running migrations. [Worktree database setup](docs/worktrees.md#running-multiple-worktrees)
 
-```bash
-pnpm build
-```
+Open [the dashboard](http://localhost:3000) and sign in with Discord. For Team Admin access on a fresh database, copy the test mentor's Discord user ID into `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and restart the API if it's running. Sign in as that mentor, open **Seasons**, and create a season that includes today. After the Team Admin membership appears in the roster, remove the bootstrap setting and restart the API.
 
-Run linting:
+## Develop and deploy
 
-```bash
-pnpm lint or using biome run lint
-```
-
-Format the repository:
-
-```bash
-pnpm format
-```
-
----
-
-## Development
-
-This repository uses **Turborepo** to orchestrate builds, development servers, and caching across applications and shared packages.
-
-The workspace contains a Next.js dashboard and NestJS API. Local PostgreSQL is defined in `docker-compose.yaml`. For development in Codex-managed Git worktrees, see [the worktree guide](docs/development/worktrees.md).
-
-New user workflows start with a Playwright browser test. See the [browser workflow guide](docs/development/browser-tests.md) for setup and the local command.
-
----
-
-## Self-hosting
-
-See the [deployment and MVP checklist](docs/development/self-hosting.md).
-
-## Contributing
-
-1. Create a feature branch.
-2. Make your changes.
-3. Open a pull request.
-4. Ensure linting and builds pass before merging.
-
----
-
-## License
+- Run `pnpm lint`, `pnpm check-types`, and `pnpm test` before opening a PR. Use `pnpm build` to build the apps and `pnpm format` to apply Biome formatting.
+- Use [Browser tests](docs/browser-tests.md) for user workflows and [Worktrees](docs/worktrees.md) for concurrent local checkouts.
+- See [Domain context](CONTEXT.md) for product terms and [Self-hosting](docs/self-hosting.md) for deployment, backup, and recovery.
 
 Private repository. All rights reserved.

@@ -1,6 +1,6 @@
-# Basecamp Team Roster
+# Basecamp domain context
 
-This context describes how one self-hosted Basecamp installation represents an FRC team's people, seasons, assignments, and access. Attendance and outreach goal calculations and the team calendar are separate follow-up work; the approved [seasons and roster design](docs/superpowers/specs/2026-10-15-seasons-and-self-joining-roster-design.md) records those boundaries.
+One Basecamp installation serves one FRC team. The team's local identities persist across seasons. Season memberships determine team permissions and assignment history. Basecamp also uses those memberships for attendance, the team calendar, and outreach.
 
 ## Language
 
@@ -34,7 +34,7 @@ _Avoid_: Role, when the scope could be confused with an authentication role.
 
 **Team Admin**: A season role authorized to manage seasons and the roster.
 
-**Mentor**: An adult season role that can read the roster and has no student attendance or outreach goals; mentors may serve as the adult present at a future outreach event.
+**Mentor**: An adult season role that can read the roster and has no student attendance or outreach goals. Mentors may supervise an outreach opportunity.
 
 **Student Leader**: A student season role with leadership responsibilities and a higher meeting attendance target than Student; its outreach target is based on student experience, like Student's.
 
@@ -67,6 +67,20 @@ _Avoid_: Season role; admission and roster assignment are separate decisions.
 - Each **Season membership** has one **Season role** and an active or removed state.
 - A Student or Student Leader membership has one **Student experience**; Mentor and Team Admin memberships have none.
 - **Account suspension** applies across the installation; **Season removal** applies to one membership.
+
+## Joining a season
+
+A new season starts with an empty roster, except when first-season setup assigns the bootstrap Team Admin. Admitted people join on sign-in or their first eligible dashboard request in that season. With no prior assignment or a most recent membership that was removed, they start as a Rookie Student. A returning active membership carries its role forward. A Rookie advances to Veteran after an active membership in the immediately preceding season. A gap delays that promotion, and a returning Veteran keeps their experience. [Assignment rules](apps/api/src/seasons/assignment.ts)
+
+## Roster access
+
+Team Admins manage current assignments, remove or restore memberships, and make audited corrections to past assignments. Mentors can read the current roster. Students and Student Leaders can read their own assignments. Team Admins can suspend or restore access across the installation. Suspension revokes sessions and preserves season and attendance history.
+
+## Outreach
+
+An **outreach opportunity** is a team calendar event with a supervising Mentor or Team Admin, a signup deadline, and a capacity. Active Students and Student Leaders can sign up before the deadline and withdraw before the event starts. Mentors and Team Admins can manage registrations until the start, including after the signup deadline. Capacity applies to staff and student signups. Basecamp retains cancelled events and their registrations for history.
+
+A **registration** reserves a spot. **Outreach credit** is recorded separately. After the event ends, staff can approve actual participation within the scheduled time window for someone with an active registration. Credit counts toward the member's season goal. Attendance history records who approved or corrected the credit and why. A registration alone earns zero hours. Approving the same actual times again keeps the existing credit. Correct approved hours through Outreach. Staff can export participation for earlier seasons. [Outreach workflows](e2e/workflows.spec.ts)
 
 ## Example dialogue
 
