@@ -18,6 +18,10 @@ The command creates a PostgreSQL 17 container with an in-memory data directory, 
 
 PRs targeting main run the same command in **Browser workflows (Chromium)**. A failed browser test saves a screenshot and trace under `test-results/`. The job retains its failure artifact for three days. Open a trace with `pnpm --dir e2e exec playwright show-trace /absolute/path/to/trace.zip`. Traces can contain the disposable run's cookies. Keep artifacts and browser state out of Git.
 
+## API fixtures
+
+Playwright starts both TypeScript API fixtures from `e2e/fixtures/`. `pnpm test:e2e` runs the built Nest API with synthetic Discord responses and disposable PostgreSQL. `pnpm --filter web test:browser` uses the lightweight profile API fixture and runs without Docker.
+
 ## Scenarios
 
 - An established mentor searches by member and status and downloads attendance. The CSV contains all 201 matching records, including the oldest one beyond the table limit, and excludes other members and statuses.

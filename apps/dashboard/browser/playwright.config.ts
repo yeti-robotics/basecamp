@@ -13,8 +13,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node browser/profile-api.mjs',
-      cwd: '..',
+      command: 'pnpm exec tsx fixtures/profile-api.ts',
+      cwd: '../../../e2e',
       url: `${api}/health`,
     },
     {
