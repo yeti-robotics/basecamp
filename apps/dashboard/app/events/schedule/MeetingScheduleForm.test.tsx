@@ -30,14 +30,16 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function setup() {
-  render(<MeetingScheduleForm seasons={seasons} preferredSeasonId={1} today="2026-12-15" />);
+function setup(availableSeasons = seasons) {
+  render(
+    <MeetingScheduleForm seasons={availableSeasons} preferredSeasonId={1} today="2026-12-15" />,
+  );
   fireEvent.change(screen.getByLabelText('Meeting name'), { target: { value: 'Practice' } });
   fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Workshop' } });
   const period = within(screen.getByRole('group', { name: /^Schedule period 1$/ }));
   fireEvent.change(period.getByLabelText('Last date'), { target: { value: '2026-12-22' } });
-  fireEvent.change(period.getByLabelText('Start time'), { target: { value: '18:00' } });
-  fireEvent.change(period.getByLabelText('End time'), { target: { value: '21:00' } });
+  fireEvent.change(period.getByLabelText('Start time (ET)'), { target: { value: '18:00' } });
+  fireEvent.change(period.getByLabelText('End time (ET)'), { target: { value: '21:00' } });
   return period;
 }
 
@@ -77,6 +79,7 @@ it('preserves the draft when returning from preview and sends the same schedule 
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }));
   expect(screen.getByLabelText('Break name')).toHaveValue('School holiday');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit schedule period 1' }));
   expect(screen.getByRole('checkbox', { name: 'Tuesday' })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Publish 1 meeting' }));
@@ -87,10 +90,49 @@ it('preserves the draft when returning from preview and sends the same schedule 
   );
 });
 
+it('summarizes completed periods and restores their dates and hours after removal', () => {
+  const period = setup();
+  fireEvent.click(period.getByRole('checkbox', { name: 'Thursday' }));
+  fireEvent.click(period.getByRole('checkbox', { name: 'Tuesday' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add schedule period' }));
+
+  expect(period.queryByLabelText('Start time (ET)')).toBeNull();
+  expect(period.getByText('Tue, Thu')).toBeVisible();
+  expect(period.getByText(/6:00\s*–\s*9:00\s*PM ET/)).toBeVisible();
+  expect(
+    within(screen.getByRole('group', { name: 'Schedule period 2' })).getByLabelText('First date'),
+  ).toHaveValue('2026-12-23');
+
+  fireEvent.click(period.getByRole('button', { name: 'Remove schedule period 1' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Schedule period 1 removed.');
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  const restored = within(screen.getByRole('group', { name: 'Schedule period 1' }));
+  fireEvent.click(restored.getByRole('button', { name: 'Edit schedule period 1' }));
+  expect(restored.getByLabelText('Last date')).toHaveValue('2026-12-22');
+  expect(restored.getByLabelText('End time (ET)')).toHaveValue('21:00');
+  expect(restored.getByRole('checkbox', { name: 'Thursday' })).toBeChecked();
+});
+
+it('opens a collapsed period when its dates are outside the selected season', () => {
+  const period = setup([
+    ...seasons,
+    { id: 2, name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' },
+  ]);
+  fireEvent.click(period.getByRole('checkbox', { name: 'Tuesday' }));
+  fireEvent.click(period.getByRole('button', { name: 'Done editing schedule period 1' }));
+  expect(period.queryByLabelText('First date')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('Season'), { target: { value: '2' } });
+  expect(period.getByLabelText('First date')).toBeVisible();
+  expect(period.getByLabelText('First date')).toBeInvalid();
+  fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it('asks for a weekday before sending a preview and shows service errors on retry', async () => {
   fetchMock.mockResolvedValueOnce({
     ok: false,
-    json: async () => ({ message: 'This schedule has no meeting dates' }),
+    json: async () => ({ message: 'All meeting dates in schedule period 1 fall during breaks.' }),
   });
   const period = setup();
   fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
@@ -100,6 +142,8 @@ it('asks for a weekday before sending a preview and shows service errors on retr
   fireEvent.click(period.getByRole('checkbox', { name: 'Tuesday' }));
   await waitFor(() => expect(screen.queryByText('Choose at least one day.')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('This schedule has no meeting dates');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'All meeting dates in schedule period 1 fall during breaks.',
+  );
   expect(screen.getByLabelText('Meeting name')).toHaveValue('Practice');
 });

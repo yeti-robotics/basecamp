@@ -298,27 +298,21 @@ export function EventsList({
     <>
       {canManage && (
         <section className="max-w-3xl space-y-4" aria-label="Event management">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">
-              As a Team Admin, you can add, edit, and cancel events.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {seasons.length > 0 && !showForm && (
-                <Button asChild className="min-h-11 motion-reduce:transition-none">
-                  <Link href="/events/schedule">
-                    <CalendarDays aria-hidden="true" /> Schedule recurring meetings
-                  </Link>
-                </Button>
-              )}
-              <Button
-                className="min-h-11 motion-reduce:transition-none"
-                variant="outline"
-                onClick={startCreate}
-                disabled={pending || seasons.length === 0}
-              >
-                <Plus aria-hidden="true" /> Add event
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              className="min-h-11 motion-reduce:transition-none"
+              onClick={startCreate}
+              disabled={pending || seasons.length === 0}
+            >
+              <Plus aria-hidden="true" /> Add event
+            </Button>
+            {seasons.length > 0 && !showForm && (
+              <Button asChild variant="outline" className="min-h-11 motion-reduce:transition-none">
+                <Link href="/events/schedule">
+                  <CalendarDays aria-hidden="true" /> Schedule recurring meetings
+                </Link>
               </Button>
-            </div>
+            )}
           </div>
           {seasons.length === 0 && (
             <Alert>

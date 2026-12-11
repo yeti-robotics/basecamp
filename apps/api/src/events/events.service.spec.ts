@@ -83,7 +83,7 @@ function makeService() {
 
 describe('EventsService', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     authorization.allows.mockResolvedValue(true);
   });
 
@@ -161,17 +161,40 @@ describe('EventsService', () => {
       ]);
     });
 
-    it('rejects a schedule whose break skips every meeting', async () => {
-      database.select.mockReturnValueOnce(selectQuery([season]));
-      await expect(
-        makeService().previewRecurring(
+    it.each([
+      [
+        'all matching dates fall during breaks',
+        [2],
+        'All meeting dates in schedule period 2 fall during breaks. Adjust the break or schedule period.',
+      ],
+      [
+        'the selected days never occur',
+        [5],
+        'None of the selected days occur in schedule period 2. Change the period dates or choose different days.',
+      ],
+    ])('rejects preview and publish when %s in a later period', async (_case, days, message) => {
+      const scheduleWithEmptyPeriod = {
+        ...schedule,
+        periods: [
+          ...schedule.periods,
           {
-            ...schedule,
-            breaks: [{ name: 'Winter break', startsOn: '2027-01-05', endsOn: '2027-01-12' }],
+            startsOn: '2027-01-18',
+            endsOn: '2027-01-20',
+            times: [{ days, startsAt: '18:00', endsAt: '21:00' }],
           },
-          'admin',
-        ),
-      ).rejects.toThrow('This schedule has no meeting dates');
+        ],
+        breaks: [{ name: 'Winter break', startsOn: '2027-01-19', endsOn: '2027-01-19' }],
+      };
+      database.select.mockReturnValue(selectQuery([season]));
+      database.transaction.mockImplementationOnce((work) => work(database));
+
+      const service = makeService();
+      await expect(service.previewRecurring(scheduleWithEmptyPeriod, 'admin')).rejects.toThrow(
+        message,
+      );
+      await expect(service.publishRecurring(scheduleWithEmptyPeriod, 'admin')).rejects.toThrow(
+        message,
+      );
       expect(database.insert).not.toHaveBeenCalled();
     });
   });

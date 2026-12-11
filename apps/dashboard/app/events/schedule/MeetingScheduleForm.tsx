@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,12 @@ import { type MeetingPreview, SchedulePreview, SchedulePublished } from './Sched
 
 type Range = { startsOn: string; endsOn: string };
 type WeeklyTime = { id: number; days: number[]; startsAt: string; endsAt: string };
-type Period = Range & { id: number; times: WeeklyTime[] };
+type Period = Range & {
+  id: number;
+  initialStartsOn: string;
+  collapsed: boolean;
+  times: WeeklyTime[];
+};
 type Break = Range & { id: number; name: string };
 
 const days = [
@@ -23,10 +28,72 @@ const days = [
   [0, 'Sunday', 'Sun'],
 ] as const;
 const blankTime = (id: number): WeeklyTime => ({ id, days: [], startsAt: '', endsAt: '' });
+const maxPeriods = 12;
 const inputStyle = 'h-11 min-w-0 text-base md:text-base motion-reduce:transition-none';
 const fieldStyle = 'grid min-w-0 gap-2 text-sm font-medium';
 const buttonStyle = 'min-h-11 motion-reduce:transition-none';
 const boxStyle = 'min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5';
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const timeFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+function blankPeriod(id: number, startsOn: string, timeId: number): Period {
+  return {
+    id,
+    startsOn,
+    initialStartsOn: startsOn,
+    endsOn: '',
+    collapsed: false,
+    times: [blankTime(timeId)],
+  };
+}
+
+function isCompletePeriod(period: Period, season: Season) {
+  return (
+    period.startsOn >= season.startsOn &&
+    period.endsOn <= season.endsOn &&
+    period.endsOn >= period.startsOn &&
+    period.times.every(
+      ({ days, startsAt, endsAt }) =>
+        days.length > 0 && startsAt.length === 5 && endsAt.length === 5 && endsAt > startsAt,
+    )
+  );
+}
+
+function PeriodWeeklySummary({ times }: { times: WeeklyTime[] }) {
+  return (
+    <ul className="space-y-2 border-t pt-3 text-sm">
+      {times.map((time) => (
+        <li
+          key={time.id}
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,13rem)_1fr]"
+        >
+          <span className="font-medium">
+            {days
+              .filter(([day]) => time.days.includes(day))
+              .map(([, , short]) => short)
+              .join(', ')}
+          </span>
+          <span className="tabular-nums text-muted-foreground">
+            {timeFormat.formatRange(
+              new Date(`2000-01-01T${time.startsAt}:00Z`),
+              new Date(`2000-01-01T${time.endsAt}:00Z`),
+            )}{' '}
+            ET
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function DateRangeFields({
   range,
@@ -77,8 +144,9 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
     <Button
       type="button"
       variant="ghost"
+      size="icon"
       aria-label={label}
-      className="size-11 text-muted-foreground motion-reduce:transition-none"
+      className="size-11 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive focus-visible:ring-destructive/30 motion-reduce:transition-none dark:hover:bg-destructive/20"
       onClick={onClick}
     >
       <Trash2 aria-hidden="true" />
@@ -104,53 +172,52 @@ function WeeklyTimeFields({
   const invalidEnd = attempted && time.endsAt === time.startsAt;
   return (
     <fieldset
-      className="min-w-0 space-y-3 border-t pt-4"
+      className="grid min-w-0 gap-3 border-t pt-4 xl:grid-cols-[1fr_1fr_auto] xl:items-start"
       aria-label={`Weekly time ${index + 1}`}
       id={`weekly-time-${time.id}`}
       tabIndex={-1}
     >
-      <div className="flex min-h-7 items-center justify-between gap-2">
-        <p className="text-sm font-medium">Weekly time {index + 1}</p>
-        {onRemove && <RemoveButton label={`Remove weekly time ${index + 1}`} onClick={onRemove} />}
+      <div className="min-w-0 space-y-2">
+        <p className="text-sm font-medium">Meeting days</p>
+        <fieldset
+          className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap"
+          aria-label="Meeting days"
+          aria-describedby={missingDays ? `${id}-days-error` : undefined}
+          aria-invalid={missingDays}
+          tabIndex={-1}
+        >
+          {days.map(([day, full, short]) => (
+            <label
+              key={day}
+              className="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border bg-background px-1.5 text-sm font-medium has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2"
+            >
+              <input
+                type="checkbox"
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                aria-label={full}
+                checked={time.days.includes(day)}
+                onChange={(event) =>
+                  onChange({
+                    ...time,
+                    days: event.target.checked
+                      ? [...time.days, day]
+                      : time.days.filter((value) => value !== day),
+                  })
+                }
+              />
+              {short}
+            </label>
+          ))}
+        </fieldset>
+        {missingDays && (
+          <p id={`${id}-days-error`} className="text-sm text-destructive">
+            Choose at least one day.
+          </p>
+        )}
       </div>
-      <fieldset
-        className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap"
-        aria-label="Meeting days"
-        aria-describedby={missingDays ? `${id}-days-error` : undefined}
-        aria-invalid={missingDays}
-        tabIndex={-1}
-      >
-        {days.map(([day, full, short]) => (
-          <label
-            key={day}
-            className="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border bg-background px-1.5 text-sm font-medium has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2"
-          >
-            <input
-              type="checkbox"
-              className="absolute inset-0 size-full cursor-pointer opacity-0"
-              aria-label={full}
-              checked={time.days.includes(day)}
-              onChange={(event) =>
-                onChange({
-                  ...time,
-                  days: event.target.checked
-                    ? [...time.days, day]
-                    : time.days.filter((value) => value !== day),
-                })
-              }
-            />
-            {short}
-          </label>
-        ))}
-      </fieldset>
-      {missingDays && (
-        <p id={`${id}-days-error`} className="text-sm text-destructive">
-          Choose at least one day.
-        </p>
-      )}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid items-start gap-3 min-[360px]:grid-cols-2">
         <label htmlFor={`${id}-start-time`} className={fieldStyle}>
-          Start time
+          Start time (ET)
           <Input
             id={`${id}-start-time`}
             type="time"
@@ -161,7 +228,7 @@ function WeeklyTimeFields({
           />
         </label>
         <label htmlFor={`${id}-end-time`} className={fieldStyle}>
-          End time
+          End time (ET)
           <Input
             id={`${id}-end-time`}
             type="time"
@@ -180,6 +247,11 @@ function WeeklyTimeFields({
           )}
         </label>
       </div>
+      {onRemove && (
+        <div className="justify-self-end xl:mt-7">
+          <RemoveButton label={`Remove weekly time ${index + 1}`} onClick={onRemove} />
+        </div>
+      )}
     </fieldset>
   );
 }
@@ -202,9 +274,10 @@ export function MeetingScheduleForm({
   function suggestedStart(item: Season) {
     return today >= item.startsOn && today <= item.endsOn ? today : item.startsOn;
   }
-  const [periods, setPeriods] = useState<Period[]>([
-    { id: 0, startsOn: suggestedStart(season), endsOn: '', times: [blankTime(1)] },
-  ]);
+  const [periods, setPeriods] = useState<Period[]>([blankPeriod(0, suggestedStart(season), 1)]);
+  const [removedPeriod, setRemovedPeriod] = useState<{ period: Period; index: number } | null>(
+    null,
+  );
   const [breaks, setBreaks] = useState<Break[]>([]);
   const [preview, setPreview] = useState<MeetingPreview | null>(null);
   const [published, setPublished] = useState<{
@@ -229,7 +302,7 @@ export function MeetingScheduleForm({
     setPeriods((current) => current.map((item) => (item.id === period.id ? period : item)));
   }
 
-  function focusGroup(id: string) {
+  function focusById(id: string) {
     requestAnimationFrame(() => document.getElementById(id)?.focus());
   }
 
@@ -240,16 +313,36 @@ export function MeetingScheduleForm({
       priorEnd && priorEnd < season.endsOn
         ? new Date(Date.parse(priorEnd) + 86_400_000).toISOString().slice(0, 10)
         : '';
+    const newPeriod = blankPeriod(id, nextDate, nextId.current++);
     setPeriods([
-      ...periods,
-      {
-        id,
-        startsOn: nextDate,
-        endsOn: '',
-        times: [blankTime(nextId.current++)],
-      },
+      ...periods.map((period) => ({ ...period, collapsed: isCompletePeriod(period, season) })),
+      newPeriod,
     ]);
-    focusGroup(`schedule-period-${id}`);
+    if (periods.length + 1 === maxPeriods) setRemovedPeriod(null);
+    focusById(`schedule-period-${id}`);
+  }
+
+  function removePeriod(period: Period, index: number) {
+    setPeriods((current) => current.filter((item) => item.id !== period.id));
+    const populated =
+      period.startsOn !== period.initialStartsOn ||
+      period.endsOn !== '' ||
+      period.times.some((time) => time.days.length > 0 || time.startsAt || time.endsAt);
+    if (populated) {
+      setRemovedPeriod({ period, index });
+      focusById('undo-schedule-period');
+    } else {
+      focusById('add-schedule-period');
+    }
+  }
+
+  function restorePeriod() {
+    if (!removedPeriod) return;
+    const { period } = removedPeriod;
+    const restored = { ...period, collapsed: period.collapsed && isCompletePeriod(period, season) };
+    setPeriods((current) => [...current, restored].sort((a, b) => a.id - b.id));
+    setRemovedPeriod(null);
+    focusById(`schedule-period-${restored.id}`);
   }
 
   async function submit(mode: 'preview' | 'publish') {
@@ -310,7 +403,7 @@ export function MeetingScheduleForm({
     void submit('preview');
   }
 
-  if (published) return <SchedulePublished {...published} />;
+  if (published && preview) return <SchedulePublished {...published} preview={preview} />;
 
   const feedback = error && (
     <div ref={errorRef} tabIndex={-1}>
@@ -341,17 +434,20 @@ export function MeetingScheduleForm({
 
   return (
     <form ref={form} onSubmit={previewSchedule} className="space-y-8">
+      <header className="space-y-2">
+        <h1 ref={setupHeading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
+          Schedule recurring meetings
+        </h1>
+        <p className="max-w-prose text-muted-foreground">
+          Set your weekly meeting times, skip breaks, and review the dates before publishing.
+        </p>
+      </header>
       <fieldset disabled={!ready || pending} className="min-w-0 space-y-8">
         <section aria-labelledby="meeting-details" className={boxStyle}>
-          <h2
-            ref={setupHeading}
-            id="meeting-details"
-            tabIndex={-1}
-            className="text-lg font-semibold"
-          >
+          <h2 id="meeting-details" className="text-lg font-semibold">
             Meeting details
           </h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-3">
             <label htmlFor="schedule-name" className={fieldStyle}>
               Meeting name
               <Input
@@ -386,7 +482,16 @@ export function MeetingScheduleForm({
                     periods[0]?.startsOn === suggestedStart(season) &&
                     !periods[0].endsOn
                   ) {
-                    updatePeriod({ ...periods[0], startsOn: suggestedStart(selected) });
+                    const startsOn = suggestedStart(selected);
+                    updatePeriod({ ...periods[0], startsOn, initialStartsOn: startsOn });
+                  } else {
+                    setPeriods((current) =>
+                      current.map((period) =>
+                        period.collapsed && !isCompletePeriod(period, selected)
+                          ? { ...period, collapsed: false }
+                          : period,
+                      ),
+                    );
                   }
                 }}
               >
@@ -406,73 +511,154 @@ export function MeetingScheduleForm({
               Weekly schedule
             </h2>
             <p className="text-sm text-muted-foreground">
-              Add another period when hours change, such as at the start of build season. Use
-              Eastern time.
+              All times are Eastern. Add a period when hours change, such as at the start of build
+              season.
             </p>
           </div>
-          {periods.map((period, index) => (
-            <fieldset
-              key={period.id}
-              className={boxStyle}
-              aria-label={`Schedule period ${index + 1}`}
-              id={`schedule-period-${period.id}`}
-              tabIndex={-1}
+          {periods.map((period, index) => {
+            const label = `Schedule period ${index + 1}`;
+            const complete = isCompletePeriod(period, season);
+            const collapsed = period.collapsed && complete;
+            const groupId = `schedule-period-${period.id}`;
+            return (
+              <fieldset
+                key={period.id}
+                className={boxStyle}
+                aria-label={label}
+                id={groupId}
+                tabIndex={-1}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0 self-center">
+                    <h3 className="font-semibold">
+                      {collapsed
+                        ? dateFormat.formatRange(new Date(period.startsOn), new Date(period.endsOn))
+                        : label}
+                    </h3>
+                    {collapsed && <p className="mt-1 text-sm text-muted-foreground">{label}</p>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {collapsed && (
+                      <Button
+                        id={`${groupId}-edit`}
+                        type="button"
+                        variant="outline"
+                        className={buttonStyle}
+                        aria-label={`Edit schedule period ${index + 1}`}
+                        aria-expanded={false}
+                        aria-controls={`${groupId}-fields`}
+                        onClick={() => {
+                          updatePeriod({ ...period, collapsed: false });
+                          focusById(groupId);
+                        }}
+                      >
+                        <Pencil aria-hidden="true" /> Edit
+                      </Button>
+                    )}
+                    {periods.length > 1 && (
+                      <RemoveButton
+                        label={`Remove schedule period ${index + 1}`}
+                        onClick={() => removePeriod(period, index)}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div id={`${groupId}-fields`} className="space-y-4">
+                  {collapsed ? (
+                    <PeriodWeeklySummary times={period.times} />
+                  ) : (
+                    <>
+                      <DateRangeFields
+                        range={period}
+                        season={season}
+                        onChange={(range) => updatePeriod({ ...period, ...range })}
+                      />
+                      {period.times.map((time, timeIndex) => (
+                        <WeeklyTimeFields
+                          key={time.id}
+                          time={time}
+                          index={timeIndex}
+                          attempted={attempted}
+                          onChange={(changed) =>
+                            updatePeriod({
+                              ...period,
+                              times: period.times.map((item) =>
+                                item.id === time.id ? changed : item,
+                              ),
+                            })
+                          }
+                          onRemove={
+                            period.times.length > 1
+                              ? () =>
+                                  updatePeriod({
+                                    ...period,
+                                    times: period.times.filter((item) => item.id !== time.id),
+                                  })
+                              : undefined
+                          }
+                        />
+                      ))}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        {period.times.length < 14 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className={buttonStyle}
+                            onClick={() => {
+                              const id = nextId.current++;
+                              updatePeriod({ ...period, times: [...period.times, blankTime(id)] });
+                              focusById(`weekly-time-${id}`);
+                            }}
+                          >
+                            <Plus aria-hidden="true" /> Add weekly time
+                          </Button>
+                        )}
+                        {complete && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className={`${buttonStyle} ms-auto`}
+                            aria-label={`Done editing schedule period ${index + 1}`}
+                            onClick={() => {
+                              updatePeriod({ ...period, collapsed: true });
+                              focusById(`${groupId}-edit`);
+                            }}
+                          >
+                            <Check aria-hidden="true" /> Done
+                          </Button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </fieldset>
+            );
+          })}
+          {removedPeriod && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border bg-muted/40 px-4 py-2 text-sm">
+              <p id="removed-schedule-period" role="status">
+                Schedule period {removedPeriod.index + 1} removed.
+              </p>
+              <Button
+                id="undo-schedule-period"
+                type="button"
+                variant="ghost"
+                className={buttonStyle}
+                aria-describedby="removed-schedule-period"
+                onClick={restorePeriod}
+              >
+                <Undo2 aria-hidden="true" /> Undo
+              </Button>
+            </div>
+          )}
+          {periods.length < maxPeriods && (
+            <Button
+              id="add-schedule-period"
+              type="button"
+              variant="outline"
+              className={buttonStyle}
+              onClick={addPeriod}
             >
-              <div className="flex min-h-7 items-center justify-between gap-2">
-                <h3 className="font-medium">Schedule period {index + 1}</h3>
-                {periods.length > 1 && (
-                  <RemoveButton
-                    label={`Remove schedule period ${index + 1}`}
-                    onClick={() => setPeriods(periods.filter((item) => item.id !== period.id))}
-                  />
-                )}
-              </div>
-              <DateRangeFields
-                range={period}
-                season={season}
-                onChange={(range) => updatePeriod({ ...period, ...range })}
-              />
-              {period.times.map((time, timeIndex) => (
-                <WeeklyTimeFields
-                  key={time.id}
-                  time={time}
-                  index={timeIndex}
-                  attempted={attempted}
-                  onChange={(changed) =>
-                    updatePeriod({
-                      ...period,
-                      times: period.times.map((item) => (item.id === time.id ? changed : item)),
-                    })
-                  }
-                  onRemove={
-                    period.times.length > 1
-                      ? () =>
-                          updatePeriod({
-                            ...period,
-                            times: period.times.filter((item) => item.id !== time.id),
-                          })
-                      : undefined
-                  }
-                />
-              ))}
-              {period.times.length < 14 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={buttonStyle}
-                  onClick={() => {
-                    const id = nextId.current++;
-                    updatePeriod({ ...period, times: [...period.times, blankTime(id)] });
-                    focusGroup(`weekly-time-${id}`);
-                  }}
-                >
-                  <Plus aria-hidden="true" /> Add weekly time
-                </Button>
-              )}
-            </fieldset>
-          ))}
-          {periods.length < 12 && (
-            <Button type="button" variant="outline" className={buttonStyle} onClick={addPeriod}>
               <Plus aria-hidden="true" /> Add schedule period
             </Button>
           )}
@@ -540,7 +726,7 @@ export function MeetingScheduleForm({
               onClick={() => {
                 const id = nextId.current++;
                 setBreaks([...breaks, { id, name: '', startsOn: '', endsOn: '' }]);
-                focusGroup(`schedule-break-${id}`);
+                focusById(`schedule-break-${id}`);
               }}
             >
               <Plus aria-hidden="true" /> Add break

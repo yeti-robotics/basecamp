@@ -109,12 +109,15 @@ export function expandMeetingSchedule(input: Partial<MeetingSchedule>, season: D
       }
     }
 
+    const priorMeetingCount = meetings.length;
+    let hasMatchingDay = false;
     for (let day = Date.parse(period.startsOn); day <= Date.parse(period.endsOn); day += dayMs) {
       const date = new Date(day);
-      const dateKey = date.toISOString().slice(0, 10);
-      if (breaks.some((item) => item.startsOn <= dateKey && dateKey <= item.endsOn)) continue;
       const times = period.times.filter((time) => time.days.includes(date.getUTCDay()));
       if (!times.length) continue;
+      hasMatchingDay = true;
+      const dateKey = date.toISOString().slice(0, 10);
+      if (breaks.some((item) => item.startsOn <= dateKey && dateKey <= item.endsOn)) continue;
       const midnight = localMidnightInTimeZone(dateKey, teamTimeZone);
       for (const time of times) {
         meetings.push({
@@ -127,6 +130,16 @@ export function expandMeetingSchedule(input: Partial<MeetingSchedule>, season: D
           throw new BadRequestException('Publish up to 750 meetings at a time');
         }
       }
+    }
+    if (!hasMatchingDay) {
+      throw new BadRequestException(
+        `None of the selected days occur in ${label}. Change the period dates or choose different days.`,
+      );
+    }
+    if (meetings.length === priorMeetingCount) {
+      throw new BadRequestException(
+        `All meeting dates in ${label} fall during breaks. Adjust the break or schedule period.`,
+      );
     }
   }
   meetings.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());

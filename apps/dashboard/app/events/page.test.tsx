@@ -60,6 +60,10 @@ const seasonView = {
   },
 };
 
+function loadEventsPage(date?: string | string[]) {
+  return EventsPage({ searchParams: Promise.resolve({ date }) });
+}
+
 // Reset mock data before each test to keep tests independent.
 beforeEach(() => {
   jest.clearAllMocks();
@@ -78,7 +82,7 @@ beforeEach(() => {
 it('redirects to sign-in without a session', async () => {
   (getSession as jest.Mock).mockResolvedValue(null);
 
-  await expect(EventsPage()).rejects.toThrow('NEXT_REDIRECT');
+  await expect(loadEventsPage()).rejects.toThrow('NEXT_REDIRECT');
 
   expect(redirect).toHaveBeenCalledWith('/auth');
   expect(getMemberProfile).not.toHaveBeenCalled();
@@ -88,7 +92,7 @@ it('redirects to sign-in without a session', async () => {
 it('sends members without a preferred name to onboarding', async () => {
   (getMemberProfile as jest.Mock).mockResolvedValue(null);
 
-  await expect(EventsPage()).rejects.toThrow('NEXT_REDIRECT');
+  await expect(loadEventsPage()).rejects.toThrow('NEXT_REDIRECT');
 
   expect(redirect).toHaveBeenCalledWith('/profile');
   expect(getEvents).not.toHaveBeenCalled();
@@ -96,7 +100,7 @@ it('sends members without a preferred name to onboarding', async () => {
 
 // The calendar should be the first view members see.
 it('displays the calendar by default', async () => {
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   expect(screen.getByRole('heading', { name: 'Events' })).toBeInTheDocument();
 
@@ -110,9 +114,51 @@ it('displays the calendar by default', async () => {
   );
 });
 
+describe('linked calendar dates', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-12-01T02:00:00.000Z') });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('opens on the linked date and lets Today return to the current Eastern date', async () => {
+    render(await loadEventsPage('2099-11-10'));
+
+    expect(screen.getByRole('heading', { name: 'November 2099' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'November 2099 day 10' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('article')).toHaveTextContent('Weekly build meeting');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+
+    expect(screen.getByRole('heading', { name: 'November 2026' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'November 2026 day 30' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it.each([['2026-02-29'], ['2099-11-1'], ['0099-11-10'], [['2099-11-10', '2099-12-10']]])(
+    'uses the current Eastern date for an invalid or ambiguous date %p',
+    async (date) => {
+      render(await loadEventsPage(date));
+
+      expect(screen.getByRole('heading', { name: 'November 2026' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'November 2026 day 30' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    },
+  );
+});
+
 // Users should be able to switch between both event views.
 it('switches between calendar and event list views', async () => {
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
 
@@ -133,9 +179,13 @@ it('switches between calendar and event list views', async () => {
 });
 
 it('lets Team Admins open the event form from the default calendar', async () => {
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Schedule recurring meetings' })).toHaveAttribute(
+    'href',
+    '/events/schedule',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
   expect(screen.getByLabelText('Name', { exact: true })).toBeVisible();
 
@@ -152,7 +202,7 @@ it('hides management controls for non-admin members', async () => {
     canManage: false,
   });
 
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
 
@@ -169,7 +219,7 @@ it('hides management controls for non-admin members', async () => {
 it('hides management controls when the season view is unavailable', async () => {
   (getSeasons as jest.Mock).mockResolvedValue(null);
 
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
 
@@ -182,7 +232,7 @@ it('hides management controls when the season view is unavailable', async () => 
 it('explains when events could not be loaded', async () => {
   (getEvents as jest.Mock).mockResolvedValue(null);
 
-  render(await EventsPage());
+  render(await loadEventsPage());
 
   expect(screen.getByText('Events could not be loaded')).toBeInTheDocument();
 

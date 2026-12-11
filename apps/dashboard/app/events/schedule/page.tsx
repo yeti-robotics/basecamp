@@ -19,14 +19,8 @@ export default async function SchedulePage() {
         href="/events"
         className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <ArrowLeft className="size-4" aria-hidden="true" /> Calendar
+        <ArrowLeft className="size-4" aria-hidden="true" /> Events
       </Link>
-      <header className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Schedule recurring meetings</h1>
-        <p className="max-w-prose text-muted-foreground">
-          Set your weekly meeting times, skip breaks, and review the dates before publishing.
-        </p>
-      </header>
       {view?.canManage && view.seasons.length > 0 ? (
         <MeetingScheduleForm
           seasons={view.seasons}
@@ -34,15 +28,18 @@ export default async function SchedulePage() {
           today={getTeamDateKey(new Date().toISOString())}
         />
       ) : (
-        <Alert>
-          <AlertDescription>
-            {!view
-              ? 'Season information could not be loaded. Reload the page to try again.'
-              : view.canManage
-                ? 'Create a season before scheduling meetings.'
-                : 'A Team Admin can schedule recurring meetings.'}
-          </AlertDescription>
-        </Alert>
+        <div className="space-y-4">
+          <h1 className="text-3xl font-semibold tracking-tight">Schedule recurring meetings</h1>
+          <Alert>
+            <AlertDescription>
+              {!view
+                ? 'Season information could not be loaded. Reload the page to try again.'
+                : view.canManage
+                  ? 'Create a season before scheduling meetings.'
+                  : 'A Team Admin can schedule recurring meetings.'}
+            </AlertDescription>
+          </Alert>
+        </div>
       )}
     </main>
   );

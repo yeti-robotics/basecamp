@@ -266,10 +266,13 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
     .toISOString()
     .slice(0, 10);
   for (const field of ['Start', 'End']) {
-    await page.getByRole('button', { name: `${field} date`, exact: true }).click();
+    const trigger = page.getByRole('button', { name: `${field} date`, exact: true });
+    await trigger.click();
     const dialog = page.getByRole('dialog', { name: `${field} date calendar` });
     await dialog.getByRole('button', { name: 'Go to the Next Month' }).click();
     await dialog.locator(`[data-day="${date}"]:not([data-outside]) button`).click();
+    // Finish the closing animation and focus restoration before opening the next picker.
+    await expect(trigger).toBeFocused();
   }
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
@@ -296,7 +299,9 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
 }) => {
   await signIn(page, 'admin', { returnTo: '/events' });
   const first = new Date();
-  first.setUTCDate(first.getUTCDate() + ((9 - first.getUTCDay()) % 7 || 7) + 7);
+  // Start on a Tuesday near the end of next month, so the calendar has to navigate.
+  first.setUTCMonth(first.getUTCMonth() + 2, 0);
+  first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 5) % 7) - 7);
   const day = (offset: number) => {
     const date = new Date(first);
     date.setUTCDate(date.getUTCDate() + offset);
@@ -311,21 +316,21 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   const tuesday = fall.getByRole('checkbox', { name: 'Tuesday' });
   await tuesday.press('Space');
   await expect(tuesday).toBeChecked();
-  await fall.getByLabel('Start time').fill('18:00');
-  await fall.getByLabel('End time').fill('21:00');
+  await fall.getByLabel('Start time (ET)').fill('18:00');
+  await fall.getByLabel('End time (ET)').fill('21:00');
   await fall.getByRole('button', { name: 'Add weekly time' }).click();
   const saturday = fall.getByRole('group', { name: 'Weekly time 2' });
   await saturday.getByRole('checkbox', { name: 'Saturday' }).check();
-  await saturday.getByLabel('Start time').fill('10:00');
-  await saturday.getByLabel('End time').fill('14:00');
+  await saturday.getByLabel('Start time (ET)').fill('10:00');
+  await saturday.getByLabel('End time (ET)').fill('14:00');
 
   await page.getByRole('button', { name: 'Add schedule period' }).click();
   const build = page.getByRole('group', { name: 'Schedule period 2', exact: true });
   await build.getByLabel('First date').fill(day(9));
-  await build.getByLabel('Last date').fill(day(16));
+  await build.getByLabel('Last date').fill(day(15));
   await build.getByRole('checkbox', { name: 'Thursday' }).check();
-  await build.getByLabel('Start time').fill('17:00');
-  await build.getByLabel('End time').fill('20:00');
+  await build.getByLabel('Start time (ET)').fill('17:00');
+  await build.getByLabel('End time (ET)').fill('20:00');
 
   await page.getByRole('button', { name: 'Add break' }).click();
   const skip = page.getByRole('group', { name: 'Break 1', exact: true });
@@ -336,6 +341,10 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1280, height: 800 });
 
+  await page.getByRole('button', { name: 'Preview schedule' }).click();
+  // The only Thursday in the second period falls inside the break.
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(/period 2.*break/i);
+  await build.getByLabel('Last date').fill(day(16));
   await page.getByRole('button', { name: 'Preview schedule' }).click();
   await expect(page.getByRole('heading', { name: 'Review meeting dates' })).toBeFocused();
   await expect(page.getByText('Winter break', { exact: true })).toBeVisible();
@@ -374,6 +383,14 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
     await mentor.close();
   }
   await page.getByRole('link', { name: 'View calendar' }).click();
+  const month = first.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  await expect(
+    page.getByRole('button', { name: `${month} day ${first.getUTCDate()}`, exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Event list' }).click();
   const upcoming = page.getByRole('region', { name: 'Upcoming events' });
   await expect(upcoming.getByText('Team practice', { exact: true })).toHaveCount(3);

@@ -146,9 +146,8 @@ export class EventsService {
     if (!season) throw new NotFoundException('Season not found');
 
     const plan = expandMeetingSchedule(details, season);
-    const first = plan.meetings[0];
-    const last = plan.meetings.at(-1);
-    if (!first || !last) throw new BadRequestException('This schedule has no meeting dates');
+    const first = plan.meetings[0]!;
+    const last = plan.meetings.at(-1)!;
 
     const existing = await db
       .select({ startsAt: events.starts_at, endsAt: events.ends_at })

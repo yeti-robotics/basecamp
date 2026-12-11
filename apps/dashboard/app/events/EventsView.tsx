@@ -12,6 +12,7 @@ import { EventCalendar } from './EventCalendar';
 interface EventsViewProps {
   events: TeamEvent[];
   now: string;
+  initialDate?: string;
   canManage: boolean;
   seasons: Season[];
 }
@@ -19,7 +20,7 @@ interface EventsViewProps {
 // Restrict the available views to these two values.
 type ViewMode = 'calendar' | 'list';
 
-export function EventsView({ events, now, canManage, seasons }: EventsViewProps) {
+export function EventsView({ events, now, initialDate, canManage, seasons }: EventsViewProps) {
   // Start with the calendar as the default view.
   const [view, setView] = useState<ViewMode>('calendar');
 
@@ -59,7 +60,7 @@ export function EventsView({ events, now, canManage, seasons }: EventsViewProps)
 
       {/* Hide inactive views without destroying their state. */}
       <div hidden={view !== 'calendar'}>
-        <EventCalendar events={events} now={now} />
+        <EventCalendar events={events} now={now} initialDate={initialDate} />
       </div>
     </div>
   );
