@@ -18,7 +18,7 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   title: 'Basecamp',
-  description: 'YETI Robotics 3506 Basecamp system.',
+  description: 'Team operations for YETI Robotics.',
 };
 
 export default async function RootLayout({
@@ -32,9 +32,9 @@ export default async function RootLayout({
     user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
 
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" data-scroll-behavior="smooth">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        {user && (
+        {user ? (
           <DashboardNav
             user={user}
             seasonAccess={
@@ -45,9 +45,12 @@ export default async function RootLayout({
               }
             }
             hasOwnRosterMembership={Boolean(ownMembership)}
-          />
+          >
+            {children}
+          </DashboardNav>
+        ) : (
+          children
         )}
-        {children}
         <Toaster />
       </body>
     </html>

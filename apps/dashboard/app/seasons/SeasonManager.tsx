@@ -79,8 +79,7 @@ export function SeasonManager({
       className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
     >
       <header>
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-yeti-blue">Team setup</p>
-        <h1 className="mt-2 text-3xl font-semibold">Seasons</h1>
+        <h1 className="text-3xl font-semibold">Seasons</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           Manage the date range for each team year. Roster assignments are recorded separately for
           every season.

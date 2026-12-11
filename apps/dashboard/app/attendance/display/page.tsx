@@ -103,9 +103,6 @@ export default function DisplayPage() {
       />
       <header className="relative flex items-center justify-between border-b border-white/10 px-6 py-5 sm:px-10">
         <div className="flex items-center gap-4">
-          <span className="grid size-12 place-items-center rounded-xl border border-amber-300/30 bg-amber-300/10 font-mono text-lg font-bold text-amber-200">
-            3506
-          </span>
           <div>
             <p className="text-lg font-semibold tracking-tight">YETI Basecamp</p>
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/45">

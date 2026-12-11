@@ -15,9 +15,6 @@ export default async function BotSettingsPage() {
       >
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Discord bot settings</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Manage the interactive bot connection for this Basecamp installation.
-          </p>
         </div>
         {status ? (
           <BotSettings initialStatus={status} />

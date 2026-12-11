@@ -149,23 +149,18 @@ html {
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
+  --sidebar: var(--card);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
 
-nav a[aria-current="page"] {
-  color: var(--yeti-blue);
-  border-bottom: 2px solid var(--yeti-blue);
-}
-
-html:has([data-slot="dashboard-nav"]) {
-  @apply scroll-pt-36 sm:scroll-pt-28;
+html:has([data-slot="dashboard-shell"]) {
+  @apply scroll-pt-14;
 }
 
 @layer base {

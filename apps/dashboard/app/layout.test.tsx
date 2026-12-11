@@ -15,7 +15,7 @@ const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const originalFetch = globalThis.fetch;
 const fetchApi = jest.fn();
 const baseLinks = ['Overview', 'Events', 'Outreach'];
-const mentorLinks = [...baseLinks, 'Attendance', 'Seasons', 'Roster'];
+const mentorLinks = [...baseLinks, 'Attendance', 'Roster', 'Seasons'];
 
 beforeEach(() => {
   globalThis.fetch = fetchApi;
@@ -52,7 +52,7 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Settings'],
+    links: [...mentorLinks, 'Discord bot'],
   },
   {
     role: 'member without a season assignment',
@@ -69,7 +69,7 @@ it.each([
   {
     role: 'first-admin bootstrap user',
     access: { canView: true, canManageAttendance: false, canManage: false, canBootstrap: true },
-    links: [...baseLinks, 'Seasons', 'Roster'],
+    links: [...baseLinks, 'Roster', 'Seasons'],
   },
 ])('shows only the authorized links for a $role', async ({ membership, access, links }) => {
   fetchApi.mockImplementation((url: string) => {
@@ -91,6 +91,19 @@ it.each([
 
   const nav = within(screen.getByRole('navigation', { name: 'Dashboard' }));
   expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(links);
+  const expectedCategories = ['Member'];
+  if (links.includes('Attendance') || links.includes('Seasons') || links.includes('Roster')) {
+    expectedCategories.push('Team');
+  }
+  if (links.includes('Discord bot')) expectedCategories.push('Administration');
+  expect(nav.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
+    expectedCategories,
+  );
   expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  expect(
+    within(screen.getByRole('navigation', { name: 'Account' })).getByRole('link', {
+      name: 'Profile',
+    }),
+  ).toHaveAttribute('href', '/profile');
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
 });

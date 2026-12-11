@@ -15,6 +15,17 @@ Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   value: () => {},
 });
 
+// jsdom has no viewport media queries. Component tests use the desktop sidebar.
+Object.defineProperty(window, 'matchMedia', {
+  configurable: true,
+  value: (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }),
+});
+
 // cmdk uses ResizeObserver to size its list. jsdom does not perform layout.
 if (typeof ResizeObserver === 'undefined') {
   Object.defineProperty(globalThis, 'ResizeObserver', {

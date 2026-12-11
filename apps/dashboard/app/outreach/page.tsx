@@ -29,10 +29,7 @@ export default async function OutreachPage() {
       className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
     >
       <header>
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-          YETI Robotics
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">Outreach</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Outreach</h1>
       </header>
       {outreach ? (
         <OutreachDashboard view={outreach} overview={overview} now={new Date().toISOString()} />

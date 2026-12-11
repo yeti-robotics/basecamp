@@ -45,17 +45,16 @@ test('saves onboarding and edited names across reloads after a slow initial load
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Welcome back, Sam.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit name' }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit preferred name' });
-  const editedName = editor.getByRole('textbox', { name: 'Preferred name' });
-  await expect(editedName).toHaveValue('Sam Rivers');
-  await editedName.fill('Alex Rivers');
-  await editor.getByRole('button', { name: 'Save changes' }).click();
-  await expect(editor).toBeHidden();
+  const profile = page.getByRole('link', { name: 'Profile' });
+  await profile.click();
+  await expect(profile).toHaveAttribute('aria-current', 'page');
+  await expect(name).toHaveValue('Sam Rivers');
+  await name.fill('Alex Rivers');
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome back, Alex.' })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Welcome back, Alex.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit name' }).click();
-  await expect(editedName).toHaveValue('Alex Rivers');
+  await profile.click();
+  await expect(name).toHaveValue('Alex Rivers');
 });

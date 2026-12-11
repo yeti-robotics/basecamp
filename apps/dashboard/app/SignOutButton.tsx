@@ -1,5 +1,6 @@
 'use client';
 
+import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,13 @@ import { authClient } from '@/lib/auth-client';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
 import { cn } from '@/lib/utils';
 
-export function SignOutButton({ className }: { className?: string }) {
+export function SignOutButton({
+  className,
+  iconOnly = false,
+}: {
+  className?: string;
+  iconOnly?: boolean;
+}) {
   const [error, setError] = useState<string>();
   const [isPending, setIsPending] = useState(false);
 
@@ -39,6 +46,8 @@ export function SignOutButton({ className }: { className?: string }) {
     <div className={cn('mt-6', className)}>
       <Button
         className="w-full"
+        aria-label={iconOnly ? (isPending ? 'Signing out…' : 'Sign out') : undefined}
+        title={iconOnly ? 'Sign out' : undefined}
         disabled={isPending}
         onClick={signOut}
         type="button"
@@ -47,8 +56,10 @@ export function SignOutButton({ className }: { className?: string }) {
         {isPending ? (
           <>
             <Spinner aria-hidden="true" />
-            Signing out…
+            {!iconOnly && 'Signing out…'}
           </>
+        ) : iconOnly ? (
+          <LogOut aria-hidden="true" />
         ) : (
           'Sign out'
         )}
@@ -57,7 +68,7 @@ export function SignOutButton({ className }: { className?: string }) {
         <p
           className={typographyVariants({
             variant: 'p',
-            className: 'mt-3 text-sm text-destructive',
+            className: iconOnly ? 'sr-only' : 'mt-3 text-sm text-destructive',
           })}
           role="alert"
         >

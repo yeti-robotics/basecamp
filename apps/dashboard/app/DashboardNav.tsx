@@ -1,124 +1,442 @@
 'use client';
 
+import {
+  CalendarDays,
+  CalendarRange,
+  ChevronRight,
+  ClipboardCheck,
+  GalleryVerticalEnd,
+  HandHeart,
+  LayoutDashboard,
+  Search,
+  Settings,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef } from 'react';
-import { Brand } from '@/components/Brand';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Collapsible } from 'radix-ui';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Input } from '@/components/ui/input';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from '@/components/ui/sidebar';
 import type { SessionUser } from '@/lib/auth';
 import type { SeasonView } from '@/lib/seasons';
-import { cn } from '@/lib/utils';
 import { SignOutButton } from './SignOutButton';
 
-const links = [
-  { href: '/', label: 'Overview' },
-  { href: '/events', label: 'Events' },
-  { href: '/outreach', label: 'Outreach' },
-  { href: '/attendance', label: 'Attendance', permission: 'canManageAttendance' },
-  { href: '/seasons', label: 'Seasons', permission: 'canView' },
-  { href: '/roster', label: 'Roster', permission: 'canViewRoster' },
-  { href: '/settings/bot', label: 'Settings', permission: 'canManage' },
-] as const;
-
 type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'>;
+type Permission = keyof SeasonAccess | 'canViewRoster';
+
+type NavLink = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  permission?: Permission;
+};
+type NavGroup = {
+  label: string;
+  icon: typeof LayoutDashboard;
+  children: readonly NavLink[];
+  permission?: Permission;
+};
+type NavItem = NavLink | NavGroup;
+type NavSection = { label: string; items: readonly NavItem[]; permission?: Permission };
+
+const sections: readonly NavSection[] = [
+  {
+    label: 'Member',
+    items: [
+      { href: '/', label: 'Overview', icon: LayoutDashboard },
+      {
+        label: 'Team activities',
+        icon: CalendarDays,
+        children: [
+          { href: '/events', label: 'Events', icon: CalendarDays },
+          { href: '/outreach', label: 'Outreach', icon: HandHeart },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Team',
+    items: [
+      {
+        href: '/attendance',
+        label: 'Attendance',
+        icon: ClipboardCheck,
+        permission: 'canManageAttendance',
+      },
+      {
+        label: 'Membership',
+        icon: Users,
+        children: [
+          { href: '/roster', label: 'Roster', icon: Users, permission: 'canViewRoster' },
+          { href: '/seasons', label: 'Seasons', icon: CalendarRange, permission: 'canView' },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Administration',
+    permission: 'canManage',
+    items: [{ href: '/settings/bot', label: 'Discord bot', icon: Settings }],
+  },
+];
+
+const account: NavSection = {
+  label: 'Account',
+  items: [{ href: '/profile', label: 'Profile', icon: UserRound }],
+};
+
+function linksIn(items: readonly NavItem[]) {
+  return items.flatMap((item) => ('children' in item ? item.children : [item]));
+}
+
+const dashboardLinks = [...sections, account].flatMap(({ items }) => linksIn(items));
+
+function isCurrent(pathname: string, href: string) {
+  return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
+}
+
+function NavigationLink({
+  link,
+  pathname,
+  nested = false,
+}: {
+  link: NavLink;
+  pathname: string;
+  nested?: boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  const { href, label, icon: Icon } = link;
+  const current = isCurrent(pathname, href);
+  const Button = nested ? SidebarMenuSubButton : SidebarMenuButton;
+
+  return (
+    <Button asChild isActive={current}>
+      <Link
+        href={href}
+        aria-current={current ? 'page' : undefined}
+        title={nested ? undefined : label}
+        onNavigate={() => setOpenMobile(false)}
+      >
+        {!nested && <Icon aria-hidden="true" />}
+        <span className={nested ? undefined : 'group-data-[state=collapsed]/sidebar:sr-only'}>
+          {label}
+        </span>
+      </Link>
+    </Button>
+  );
+}
+
+function NavigationSection({
+  section,
+  pathname,
+  closedGroups,
+  setGroupOpen,
+}: {
+  section: NavSection;
+  pathname: string;
+  closedGroups: string[];
+  setGroupOpen: (label: string, open: boolean) => void;
+}) {
+  const { ready, open, setOpen, isMobile } = useSidebar();
+  const iconOnly = !isMobile && !open;
+
+  return (
+    <SidebarGroup role="group" aria-label={section.label}>
+      <SidebarGroupLabel className="group-data-[state=collapsed]/sidebar:hidden">
+        {section.label}
+      </SidebarGroupLabel>
+      <SidebarMenu>
+        {section.items.map((item) => {
+          if (!('children' in item)) {
+            return (
+              <SidebarMenuItem key={item.href}>
+                <NavigationLink link={item} pathname={pathname} />
+              </SidebarMenuItem>
+            );
+          }
+
+          const expanded = !iconOnly && !closedGroups.includes(item.label);
+          const hasActiveChild = item.children.some(({ href }) => isCurrent(pathname, href));
+          const Icon = item.icon;
+
+          return (
+            <Collapsible.Root
+              key={item.label}
+              open={expanded}
+              onOpenChange={(nextOpen) => {
+                if (iconOnly) setOpen(true);
+                setGroupOpen(item.label, nextOpen);
+              }}
+              asChild
+            >
+              <SidebarMenuItem>
+                <Collapsible.Trigger asChild>
+                  <SidebarMenuButton
+                    disabled={!ready}
+                    isActive={!expanded && hasActiveChild}
+                    title={item.label}
+                    className="group/submenu"
+                  >
+                    <Icon aria-hidden="true" />
+                    <span className="group-data-[state=collapsed]/sidebar:sr-only">
+                      {item.label}
+                    </span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="ml-auto motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out group-data-[state=open]/submenu:rotate-90 group-data-[state=collapsed]/sidebar:hidden"
+                    />
+                  </SidebarMenuButton>
+                </Collapsible.Trigger>
+                <Collapsible.Content>
+                  <SidebarMenuSub>
+                    {item.children.map((child) => (
+                      <li key={child.href}>
+                        <NavigationLink link={child} pathname={pathname} nested />
+                      </li>
+                    ))}
+                  </SidebarMenuSub>
+                </Collapsible.Content>
+              </SidebarMenuItem>
+            </Collapsible.Root>
+          );
+        })}
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
 
 export function DashboardNav({
   user,
   seasonAccess,
   hasOwnRosterMembership,
+  children,
 }: {
   user?: SessionUser;
   seasonAccess: SeasonAccess | null;
   hasOwnRosterMembership: boolean;
+  children: ReactNode;
 }) {
   const pathname = usePathname();
-  const navRef = useRef<HTMLElement>(null);
-
-  // On narrow screens the links scroll sideways; keep the current page's link in view.
-  useEffect(() => {
-    if (!pathname) return;
-    navRef.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [pathname]);
 
   if (
+    !user ||
     !pathname ||
-    pathname === '/attendance/display' ||
-    (pathname !== '/profile' &&
-      !links.some(
-        ({ href }) => pathname === href || (href !== '/' && pathname.startsWith(`${href}/`)),
-      ))
+    isCurrent(pathname, '/attendance/display') ||
+    !dashboardLinks.some(({ href }) => isCurrent(pathname, href))
   ) {
-    return null;
+    return children;
   }
 
-  const initials =
-    user?.name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((name) => name[0])
-      .join('') || 'TM';
+  return (
+    <SidebarProvider className="relative" data-slot="dashboard-shell">
+      <DashboardShell
+        user={user}
+        pathname={pathname}
+        seasonAccess={seasonAccess}
+        hasOwnRosterMembership={hasOwnRosterMembership}
+      >
+        {children}
+      </DashboardShell>
+    </SidebarProvider>
+  );
+}
+
+function DashboardShell({
+  user,
+  pathname,
+  seasonAccess,
+  hasOwnRosterMembership,
+  children,
+}: {
+  user: SessionUser;
+  pathname: string;
+  seasonAccess: SeasonAccess | null;
+  hasOwnRosterMembership: boolean;
+  children: ReactNode;
+}) {
+  const { open, isMobile, setOpenMobile } = useSidebar();
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset navigation search and dismiss the drawer on route changes.
+  useEffect(() => {
+    setOpenMobile(false);
+    setSearch('');
+  }, [pathname, setOpenMobile]);
+
+  useEffect(() => {
+    if (!open && !isMobile) setSearch('');
+  }, [open, isMobile]);
 
   const permissions = {
     ...seasonAccess,
     canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
   };
-  const visibleLinks = links.filter(
-    (link) => !('permission' in link) || permissions[link.permission],
+  const canSee = (permission?: Permission) => !permission || Boolean(permissions[permission]);
+
+  function visibleSection(section: NavSection) {
+    const items = canSee(section.permission)
+      ? section.items
+          .filter((item) => canSee(item.permission))
+          .flatMap((item): NavItem[] => {
+            if (!('children' in item)) return [item];
+            const children = item.children.filter(({ permission }) => canSee(permission));
+            return children.length ? [{ ...item, children }] : [];
+          })
+      : [];
+    return { ...section, items };
+  }
+
+  const mainSections = sections.map(visibleSection).filter(({ items }) => items.length > 0);
+  const accountSection = visibleSection(account);
+  const visibleSections = [...mainSections, accountSection];
+  const currentSection = visibleSections.find(({ items }) =>
+    linksIn(items).some(({ href }) => isCurrent(pathname, href)),
   );
+  const currentPage =
+    currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
+  const query = search.trim().toLowerCase();
+  const results = query
+    ? visibleSections
+        .flatMap(({ items }) => linksIn(items))
+        .filter(({ label }) => label.toLowerCase().includes(query))
+    : [];
+
+  function setGroupOpen(label: string, expanded: boolean) {
+    setClosedGroups((closed) =>
+      expanded ? closed.filter((item) => item !== label) : [...closed, label],
+    );
+  }
 
   return (
-    <header data-slot="dashboard-nav" className="sticky top-0 z-40 border-b bg-card">
+    <>
       <a
         href="#main-content"
-        className="sr-only z-50 rounded-lg bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-28"
       >
         Skip to content
       </a>
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
-        <div className="flex items-center gap-3">
-          <Brand />
-          <span className="hidden text-sm text-muted-foreground sm:inline">YETI Robotics</span>
-        </div>
-        {user && (
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar className="hidden border sm:flex">
-              <AvatarFallback className="font-mono text-xs">{initials}</AvatarFallback>
-            </Avatar>
-            <div className="hidden min-w-0 sm:block">
-              <p className="max-w-40 truncate text-xs font-medium">{user.name || 'Team member'}</p>
-              <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground">
-                {user.email}
-              </p>
-            </div>
-            <SignOutButton className="mt-0 shrink-0" />
+      <Sidebar>
+        <SidebarHeader>
+          <Link
+            href="/"
+            aria-label="Basecamp home"
+            title="Basecamp"
+            onNavigate={() => setOpenMobile(false)}
+            className="mr-12 flex h-12 items-center gap-2.5 rounded-md px-2 hover:bg-sidebar-accent md:mr-0 group-data-[state=collapsed]/sidebar:h-8 group-data-[state=collapsed]/sidebar:justify-center group-data-[state=collapsed]/sidebar:px-0"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <GalleryVerticalEnd aria-hidden="true" className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-col gap-1 leading-none group-data-[state=collapsed]/sidebar:hidden">
+              <span className="text-sm font-medium">Basecamp</span>
+              <span className="truncate text-xs text-muted-foreground">YETI Robotics</span>
+            </span>
+          </Link>
+          <div className="relative group-data-[state=collapsed]/sidebar:hidden">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label="Find a page"
+              placeholder="Find a page"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="h-10 pl-8 md:h-8"
+            />
           </div>
+        </SidebarHeader>
+        <SidebarContent>
+          <nav aria-label="Dashboard">
+            {query ? (
+              <SidebarGroup>
+                {results.length ? (
+                  <SidebarMenu>
+                    {results.map((link) => (
+                      <SidebarMenuItem key={link.href}>
+                        <NavigationLink link={link} pathname={pathname} />
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                ) : (
+                  <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
+                    No matching pages
+                  </p>
+                )}
+              </SidebarGroup>
+            ) : (
+              mainSections.map((section) => (
+                <NavigationSection
+                  key={section.label}
+                  section={section}
+                  pathname={pathname}
+                  closedGroups={closedGroups}
+                  setGroupOpen={setGroupOpen}
+                />
+              ))
+            )}
+          </nav>
+        </SidebarContent>
+        {!query && accountSection.items.length > 0 && (
+          <SidebarFooter className="border-t border-sidebar-border p-0">
+            <nav aria-label="Account">
+              <NavigationSection
+                section={accountSection}
+                pathname={pathname}
+                closedGroups={closedGroups}
+                setGroupOpen={setGroupOpen}
+              />
+            </nav>
+            <div className="flex flex-col gap-2 px-2 pb-2">
+              <p className="truncate px-2 text-xs text-muted-foreground group-data-[state=collapsed]/sidebar:hidden">
+                {user.name || 'Team member'}
+              </p>
+              <SignOutButton
+                iconOnly={!open && !isMobile}
+                className="mt-0 [&>button]:h-11 md:[&>button]:h-8"
+              />
+            </div>
+          </SidebarFooter>
         )}
+      </Sidebar>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
+          <SidebarTrigger className="size-11 shrink-0 md:size-8" />
+          <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
+          {currentPage && currentSection ? (
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
+              <span className="hidden text-muted-foreground sm:inline">{currentSection.label}</span>
+              <ChevronRight
+                aria-hidden="true"
+                className="hidden size-3 text-muted-foreground sm:block"
+              />
+              <span aria-current="page">{currentPage.label}</span>
+            </nav>
+          ) : (
+            <span className="text-sm font-medium">Basecamp</span>
+          )}
+        </header>
+        {children}
       </div>
-      <nav
-        ref={navRef}
-        aria-label="Dashboard"
-        className="mx-auto flex max-w-7xl gap-x-4 overflow-x-auto px-5 text-sm [scrollbar-width:none] sm:gap-x-6 sm:px-8 [&::-webkit-scrollbar]:hidden"
-      >
-        {visibleLinks.map(({ href, label }) => {
-          const current = pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={current ? 'page' : undefined}
-              className={cn(
-                'shrink-0 border-b-2 border-transparent py-2.5 font-medium transition-colors',
-                !current && 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
-    </header>
+    </>
   );
 }

@@ -1,23 +1,13 @@
 'use client';
 
-import { Pencil } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
 
-function PreferredNameForm({
-  initialName,
-  onSaved,
-}: {
-  initialName: string;
-  onSaved?: () => void;
-}) {
-  const router = useRouter();
+function PreferredNameForm({ initialName }: { initialName: string }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -47,13 +37,8 @@ function PreferredNameForm({
         setError('Could not save your name.');
         return;
       }
-      if (onSaved) {
-        onSaved();
-        router.refresh();
-      } else {
-        // Re-run the member gate with the saved profile in a fresh document.
-        navigateAfterAuth('/', 'replace');
-      }
+      // Re-run the member gate with the saved profile in a fresh document.
+      navigateAfterAuth('/', 'replace');
     } catch {
       setError('Could not save your name. Check your connection and try again.');
     } finally {
@@ -83,7 +68,7 @@ function PreferredNameForm({
       <Button type="submit" disabled={!ready || pending}>
         {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
       </Button>
-      {initialName && !onSaved && (
+      {initialName && (
         <a href="/" className="text-center text-sm text-muted-foreground underline">
           Back to dashboard
         </a>
@@ -103,7 +88,7 @@ export function ProfileSetup({ initialName }: { initialName: string }) {
         <Card>
           <CardHeader>
             <CardTitle>
-              {initialName ? 'Your preferred name' : 'What should we call you?'}
+              <h1>{initialName ? 'Your preferred name' : 'What should we call you?'}</h1>
             </CardTitle>
             <CardDescription>
               Share the name you use with the team so admins can identify you on the roster.
@@ -115,23 +100,5 @@ export function ProfileSetup({ initialName }: { initialName: string }) {
         </Card>
       </div>
     </main>
-  );
-}
-
-export function EditPreferredName({ initialName }: { initialName: string }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button type="button">
-          <Pencil aria-hidden="true" />
-          Edit name
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Edit preferred name">
-        <PreferredNameForm initialName={initialName} onSaved={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
   );
 }

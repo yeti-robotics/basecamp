@@ -154,35 +154,7 @@ export function OutreachDashboard({
   }
 
   return (
-    <div className="mt-8 space-y-8 [--primary:#228CBF] [@media(hover:hover)]:[&_[data-slot=button][data-variant=default]:hover]:bg-[#3898c5]">
-      {view.canRegister && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Season outreach progress</CardTitle>
-            <CardDescription>{overview?.season?.name ?? 'Current season'}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            {credited === undefined ? (
-              <p>Progress could not be loaded.</p>
-            ) : (
-              <>
-                <p>
-                  {required
-                    ? `${credited} of ${required} hours credited`
-                    : `${credited} hours credited`}
-                </p>
-                {required && (
-                  <Progress
-                    value={Math.min(100, (credited / required) * 100)}
-                    aria-label="Season outreach progress"
-                    aria-valuetext={`${credited} of ${required} hours`}
-                  />
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-      )}
+    <div className="mt-8 space-y-8">
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -219,6 +191,34 @@ export function OutreachDashboard({
           <p className="text-sm text-muted-foreground">No upcoming opportunities.</p>
         )}
       </section>
+      {view.canRegister && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Season outreach progress</CardTitle>
+            <CardDescription>{overview?.season?.name ?? 'Current season'}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {credited === undefined ? (
+              <p>Progress could not be loaded.</p>
+            ) : (
+              <>
+                <p>
+                  {required
+                    ? `${credited} of ${required} hours credited`
+                    : `${credited} hours credited`}
+                </p>
+                {required && (
+                  <Progress
+                    value={Math.min(100, (credited / required) * 100)}
+                    aria-label="Season outreach progress"
+                    aria-valuetext={`${credited} of ${required} hours`}
+                  />
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
       <section className="space-y-4" aria-labelledby="outreach-history">
         <h2 id="outreach-history" className="text-xl font-semibold">
           {view.canManage ? 'Past opportunities' : 'Participation history'}

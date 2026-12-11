@@ -402,7 +402,7 @@ export function AttendanceManager({
         method="get"
         action="/attendance"
         aria-label="Filter attendance records"
-        className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end"
+        className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_auto] xl:items-end"
       >
         <div className="space-y-2">
           <Label htmlFor="attendance-search">Member</Label>

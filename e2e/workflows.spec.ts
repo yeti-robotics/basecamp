@@ -27,11 +27,26 @@ async function signIn(
   await expect(page).toHaveURL(landingPage);
 }
 
+async function openDashboardPage(page: Page, name: string) {
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
+  await page
+    .getByRole('navigation', { name: 'Dashboard' })
+    .getByRole('link', { name, exact: true })
+    .click();
+}
+
+async function openMobileNavigation(page: Page) {
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  await expect(toggle).toHaveAttribute('aria-haspopup', 'dialog');
+  await toggle.click();
+  return page.getByRole('dialog', { name: 'Basecamp navigation' });
+}
+
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
   page,
 }) => {
   await signIn(page, 'mentor');
-  await page.getByRole('link', { name: 'Attendance', exact: true }).click();
+  await openDashboardPage(page, 'Attendance');
   const filters = page.getByRole('form', { name: 'Filter attendance records' });
   await filters.getByLabel('Member').fill('Export Student');
   await filters.getByRole('combobox', { name: 'Status' }).click();
@@ -81,7 +96,7 @@ test('a mentor corrects attendance and can read the reason and change after relo
   page,
 }) => {
   await signIn(page, 'mentor');
-  await page.getByRole('link', { name: 'Attendance', exact: true }).click();
+  await openDashboardPage(page, 'Attendance');
   const row = page.getByRole('row', { name: /Correction Student/ });
   await row.getByRole('button', { name: 'Edit record for Correction Student' }).click();
   await page.getByLabel('End time').fill('21:00');
@@ -117,7 +132,7 @@ test('first sign-in adds an active Rookie Student to the mentor’s roster', asy
   }
 
   await signIn(page, 'mentor');
-  await page.getByRole('link', { name: 'Roster', exact: true }).click();
+  await openDashboardPage(page, 'Roster');
   const member = page
     .getByRole('row')
     .filter({ has: page.getByText('New Student', { exact: true }) });
@@ -144,7 +159,9 @@ test('a student completes onboarding and facility attendance on a phone', async 
   });
   try {
     await signIn(student, 'mobile-student', { landingPage: '/profile' });
-    await student.getByLabel('Preferred name').fill('Mobile Rookie');
+    const preferredName = student.getByRole('textbox', { name: 'Preferred name' });
+    await expect(preferredName).toBeEditable();
+    await preferredName.fill('Mobile Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
     expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -169,7 +186,9 @@ test('a student completes onboarding and facility attendance on a phone', async 
         { name: 'e2e-fail-attendance-overview', value: '1', url: 'http://127.0.0.1:43170' },
       ]);
     await student.reload();
-    await expect(student.getByText(/Your hours are temporarily unavailable/)).toBeVisible();
+    await expect(
+      student.getByRole('main').getByText(/Your hours are temporarily unavailable/),
+    ).toBeVisible();
     for (const [action, confirmation] of [
       ['Check in', 'You checked in.'],
       ['Check out', 'You checked out.'],
@@ -196,7 +215,8 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
 }) => {
   await page.setViewportSize(devices['iPhone 13'].viewport);
   await signIn(page, 'admin');
-  await page.getByRole('link', { name: 'Events', exact: true }).click();
+  const drawer = await openMobileNavigation(page);
+  await drawer.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Team calendar' })).toBeVisible();
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser test meeting');
@@ -358,7 +378,7 @@ test('students use the Outreach page on mobile and staff export an approved part
   page,
 }) => {
   await signIn(page, 'mentor');
-  await page.getByRole('link', { name: 'Outreach', exact: true }).click();
+  await openDashboardPage(page, 'Outreach');
   await page.getByRole('button', { name: 'Create opportunity' }).click();
   const time = Date.now();
   const local = (offset: number) => new Date(time + offset * 3_600_000).toISOString().slice(0, 16);
@@ -380,7 +400,8 @@ test('students use the Outreach page on mobile and staff export an approved part
   });
   try {
     await signIn(phone, 'credit-student');
-    await phone.getByRole('link', { name: 'Outreach', exact: true }).click();
+    const drawer = await openMobileNavigation(phone);
+    await drawer.getByRole('link', { name: 'Outreach', exact: true }).click();
     const opportunity = phone
       .locator('[data-slot=card]')
       .filter({ hasText: 'Outreach UI opportunity' });
@@ -434,4 +455,59 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
   await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
   connection = 'connected';
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+});
+
+test('a mentor can use nested navigation, the icon rail, and the mobile drawer', async ({
+  page,
+}) => {
+  await signIn(page, 'mentor');
+
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  const nav = page.getByRole('navigation', { name: 'Dashboard' });
+  await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible();
+  await expect(nav.getByRole('group', { name: 'Administration' })).toHaveCount(0);
+
+  const membership = nav.getByRole('button', { name: 'Membership', exact: true });
+  await membership.click();
+  await expect(membership).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('link', { name: 'Roster' })).toHaveCount(0);
+  await expect(nav.getByRole('group', { name: 'Team', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Events', exact: true })).toBeVisible();
+
+  const search = page.getByRole('searchbox', { name: 'Find a page' });
+  await search.fill('Discord');
+  await expect(nav.getByRole('status')).toHaveText('No matching pages');
+  await search.fill('Outreach');
+  await expect(nav.getByRole('link', { name: 'Outreach' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toHaveCount(0);
+  await search.clear();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(search).toBeHidden();
+  await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Events', exact: true })).toHaveCount(0);
+  await membership.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Roster' })).toBeVisible();
+
+  await membership.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  let drawer = await openMobileNavigation(page);
+  const mobileMembership = drawer.getByRole('button', { name: 'Membership', exact: true });
+  await expect(mobileMembership).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(toggle).toBeFocused();
+
+  drawer = await openMobileNavigation(page);
+  await drawer.getByRole('link', { name: 'Events', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Events', exact: true })).toBeVisible();
+  await expect(drawer).toBeHidden();
+  drawer = await openMobileNavigation(page);
+  await expect(drawer.getByRole('link', { name: 'Events', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 });

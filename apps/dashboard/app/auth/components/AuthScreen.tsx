@@ -1,6 +1,5 @@
 import { ErrorToast } from '@/components/ErrorToast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Separator } from '@/components/ui/separator';
 import { SignInForm } from './SignInForm';
 
 type AuthScreenProps = {
@@ -23,7 +22,7 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
             Basecamp
           </h1>
           <p className="mt-2 font-mono text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-            Yeti Robotics <span aria-hidden="true">·</span> 3506
+            YETI Robotics
           </p>
         </header>
 
@@ -32,7 +31,6 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
             <h2 id="sign-in-heading" className="text-lg font-medium">
               Sign in to your account
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">Continue to Basecamp</p>
           </div>
 
           {authError && (
@@ -50,12 +48,6 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
 
           <SignInForm redirectUrl={redirectUrl} />
         </div>
-
-        <footer className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground/50">
-          <Separator className="data-horizontal:w-8" />
-          <p>YETI Robotics Platform</p>
-          <Separator className="data-horizontal:w-8" />
-        </footer>
       </section>
     </main>
   );
