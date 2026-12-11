@@ -43,6 +43,7 @@ import {
 import { typographyVariants } from '@/components/ui/typography';
 import { downloadCsv } from '@/lib/csv';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { ImpersonationButton } from '../ImpersonationButton';
 import {
   createRosterCsv,
   defaultRosterFilters,
@@ -57,6 +58,7 @@ type RosterTableProps = {
   ownMember: RosterMember | null;
   seasons?: RosterSeason[];
   selectedSeasonId?: number;
+  impersonatorId?: string;
   canManage: boolean;
 };
 
@@ -99,12 +101,14 @@ function MemberRow({
   member,
   canManage,
   readOnly,
+  impersonatorId,
   seasonId,
   hidden,
 }: {
   member: RosterMember;
   canManage: boolean;
   readOnly: boolean;
+  impersonatorId?: string;
   seasonId: number;
   hidden: boolean;
 }) {
@@ -156,6 +160,8 @@ function MemberRow({
     ? `/api/roster/seasons/${seasonId}/members/${member.id}`
     : `/api/roster/members/${member.id}`;
   const canEditAssignment = canManage && member.state === 'active';
+  const canViewAs =
+    impersonatorId && impersonatorId !== member.userId && !member.suspended && !readOnly;
 
   return (
     <tr hidden={hidden} className="border-b last:border-0 hover:bg-muted/20">
@@ -173,14 +179,21 @@ function MemberRow({
                 .toUpperCase()}
             </AvatarFallback>
           </Avatar>
-          <span className="min-w-32 break-words">
-            {member.preferredName || member.name}
+          <div className="min-w-32 break-words">
+            <span>{member.preferredName || member.name}</span>
             {member.preferredName && member.preferredName !== member.name && (
               <span className="mt-1 block font-normal text-xs text-muted-foreground">
                 Discord: {member.name}
               </span>
             )}
-          </span>
+            {canViewAs && (
+              <div className="mt-2">
+                <ImpersonationButton
+                  target={{ id: member.userId, name: member.preferredName || member.name }}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </td>
       <td className="px-4 py-4">
@@ -353,6 +366,7 @@ export function RosterTable({
   ownMember,
   seasons = [],
   selectedSeasonId,
+  impersonatorId,
   canManage,
 }: RosterTableProps) {
   // Keep filters in one object so they can be updated independently or reset together.
@@ -624,6 +638,7 @@ export function RosterTable({
                         hidden={!matchingMemberIds.has(member.id)}
                         member={member}
                         canManage={canManage}
+                        impersonatorId={impersonatorId}
                         readOnly={Boolean(season.readOnly)}
                         seasonId={season.id}
                       />

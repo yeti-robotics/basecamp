@@ -5,11 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   admin: vi.fn(),
   betterAuth: vi.fn(),
+  customSession: vi.fn(),
   drizzleAdapter: vi.fn(),
 }));
 
 vi.mock('better-auth', () => ({ betterAuth: mocks.betterAuth }));
-vi.mock('better-auth/plugins', () => ({ admin: mocks.admin }));
+vi.mock('better-auth/plugins', () => ({
+  admin: mocks.admin,
+  customSession: mocks.customSession,
+}));
 vi.mock('@better-auth/drizzle-adapter', () => ({ drizzleAdapter: mocks.drizzleAdapter }));
 vi.mock('../seasons/ensure-season-membership.js', () => ({
   ensureSeasonMembership: vi.fn(),
@@ -45,6 +49,7 @@ describe('AuthModule', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   async function makeModule(settings: Record<string, string>) {
@@ -74,6 +79,49 @@ describe('AuthModule', () => {
       expect.any(Date),
       'America/New_York',
     );
+  });
+
+  it('skips sign-in enrollment when creating an impersonated session', async () => {
+    await makeModule(validSettings);
+    const options = mocks.betterAuth.mock.calls[0][0];
+    await options.databaseHooks.session.create.after({
+      userId: 'target',
+      impersonatedBy: 'maintainer',
+    });
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('exposes local impersonation only to the approved account outside a switched session', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    await makeModule({ ...validSettings, BASECAMP_LOCAL_IMPERSONATION: 'true' });
+    const addCapability = mocks.customSession.mock.calls[0][0];
+    const user = { role: 'local_maintainer' };
+    await expect(addCapability({ user, session: {} })).resolves.toMatchObject({
+      canImpersonate: true,
+    });
+    await expect(
+      addCapability({ user, session: { impersonatedBy: 'operator' } }),
+    ).resolves.toMatchObject({ canImpersonate: false });
+    await expect(addCapability({ user: { role: 'admin' }, session: {} })).resolves.toMatchObject({
+      canImpersonate: false,
+    });
+    const { roles } = mocks.admin.mock.calls[0][0];
+    expect(roles.local_maintainer.statements).toEqual({ user: ['impersonate'] });
+    expect(roles.admin.statements.user).not.toContain('impersonate');
+  });
+
+  it.each([
+    { nodeEnv: 'production', url: 'http://localhost:3000' },
+    { nodeEnv: 'development', url: 'https://basecamp.example.test' },
+  ])('does not grant impersonation under $nodeEnv at $url', async ({ nodeEnv, url }) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
+    await makeModule({
+      ...validSettings,
+      BETTER_AUTH_URL: url,
+      BASECAMP_LOCAL_IMPERSONATION: 'true',
+    });
+    expect(mocks.admin.mock.calls[0][0].roles.local_maintainer).toBeUndefined();
+    expect(mocks.customSession).not.toHaveBeenCalled();
   });
 
   it('builds Better Auth with the injected Drizzle client and auth schema', async () => {

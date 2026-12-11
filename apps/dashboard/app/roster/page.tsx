@@ -44,5 +44,11 @@ export default async function RosterPage({
   const ownMember = view.ownMember
     ? { ...view.ownMember, name: session.user.name, image: session.user.image ?? null }
     : null;
-  return <RosterTable {...view} ownMember={ownMember} />;
+  return (
+    <RosterTable
+      {...view}
+      ownMember={ownMember}
+      impersonatorId={session.canImpersonate ? session.user.id : undefined}
+    />
+  );
 }

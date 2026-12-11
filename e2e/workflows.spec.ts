@@ -42,6 +42,46 @@ async function openMobileNavigation(page: Page) {
   return page.getByRole('dialog', { name: 'Basecamp navigation' });
 }
 
+test('an approved maintainer can view the dashboard as a student and switch back', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const unapproved = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(unapproved, 'admin', { returnTo: '/roster' });
+    await expect(unapproved.getByRole('button', { name: /View as user/ })).toHaveCount(0);
+    const denied = await unapproved.request.post('/api/auth/admin/impersonate-user', {
+      headers: { origin: baseURL! },
+      data: { userId: 'credit-student' },
+    });
+    expect(denied.status()).toBe(403);
+  } finally {
+    await unapproved.close();
+  }
+
+  await signIn(page, 'mentor', { returnTo: '/roster' });
+  const target = page.getByRole('row', { name: /Credit Student/ });
+  await target.getByRole('button', { name: 'View as user: Credit Student' }).click();
+  await expect(page).toHaveURL('/');
+  const banner = page.getByRole('region', { name: 'Impersonation' });
+  await expect(banner).toContainText('Viewing as Credit Student');
+  await expect(page.getByRole('heading', { name: 'Welcome back, Credit' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Attendance', exact: true })).toHaveCount(0);
+
+  await page.goto('/roster');
+  await expect(page.getByText('Your current membership')).toBeVisible();
+  await expect(banner).toContainText('Viewing as Credit Student');
+  await page.reload();
+  await expect(banner).toBeVisible();
+
+  await banner.getByRole('button', { name: 'Stop impersonating' }).click();
+  await expect(page).toHaveURL('/roster');
+  await expect(banner).toHaveCount(0);
+  await expect(page.locator('[data-slot=sidebar-footer]')).toContainText('Fixture Mentor');
+  await expect(target.getByRole('button', { name: 'View as user: Credit Student' })).toBeVisible();
+});
+
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
   page,
 }) => {

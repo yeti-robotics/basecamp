@@ -62,6 +62,7 @@ export const envSchema = z.object({
   BOT_SETTINGS_ENCRYPTION_KEY: optionalEncryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_TIME_ZONE: ianaTimeZone,
+  BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),
   DISCORD_DEVELOPMENT_GUILD_ID: optionalDiscordSnowflake,
   PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });

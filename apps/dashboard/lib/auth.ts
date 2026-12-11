@@ -9,9 +9,11 @@ export type SessionUser = {
 
 export type AuthSession = {
   user: SessionUser;
+  canImpersonate?: boolean;
   session: {
     id: string;
     expiresAt: string;
+    impersonatedBy?: string | null;
   };
 };
 

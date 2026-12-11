@@ -226,11 +226,13 @@ export function DashboardNav({
   user,
   seasonAccess,
   hasOwnRosterMembership,
+  impersonationBanner,
   children,
 }: {
   user?: SessionUser;
   seasonAccess: SeasonAccess | null;
   hasOwnRosterMembership: boolean;
+  impersonationBanner?: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -241,7 +243,12 @@ export function DashboardNav({
     isCurrent(pathname, '/attendance/display') ||
     !dashboardLinks.some(({ href }) => isCurrent(pathname, href))
   ) {
-    return children;
+    return (
+      <>
+        {impersonationBanner}
+        {children}
+      </>
+    );
   }
 
   return (
@@ -251,6 +258,7 @@ export function DashboardNav({
         pathname={pathname}
         seasonAccess={seasonAccess}
         hasOwnRosterMembership={hasOwnRosterMembership}
+        impersonationBanner={impersonationBanner}
       >
         {children}
       </DashboardShell>
@@ -263,12 +271,14 @@ function DashboardShell({
   pathname,
   seasonAccess,
   hasOwnRosterMembership,
+  impersonationBanner,
   children,
 }: {
   user: SessionUser;
   pathname: string;
   seasonAccess: SeasonAccess | null;
   hasOwnRosterMembership: boolean;
+  impersonationBanner?: ReactNode;
   children: ReactNode;
 }) {
   const { open, isMobile, setOpenMobile } = useSidebar();
@@ -419,22 +429,27 @@ function DashboardShell({
         )}
       </Sidebar>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
-          <SidebarTrigger className="size-11 shrink-0 md:size-8" />
-          <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
-          {currentPage && currentSection ? (
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
-              <span className="hidden text-muted-foreground sm:inline">{currentSection.label}</span>
-              <ChevronRight
-                aria-hidden="true"
-                className="hidden size-3 text-muted-foreground sm:block"
-              />
-              <span aria-current="page">{currentPage.label}</span>
-            </nav>
-          ) : (
-            <span className="text-sm font-medium">Basecamp</span>
-          )}
-        </header>
+        <div className="sticky top-0 z-30">
+          {impersonationBanner}
+          <header className="flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
+            <SidebarTrigger className="size-11 shrink-0 md:size-8" />
+            <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
+            {currentPage && currentSection ? (
+              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
+                <span className="hidden text-muted-foreground sm:inline">
+                  {currentSection.label}
+                </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="hidden size-3 text-muted-foreground sm:block"
+                />
+                <span aria-current="page">{currentPage.label}</span>
+              </nav>
+            ) : (
+              <span className="text-sm font-medium">Basecamp</span>
+            )}
+          </header>
+        </div>
         {children}
       </div>
     </>

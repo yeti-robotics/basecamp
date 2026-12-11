@@ -18,7 +18,9 @@ export class MemberContextService {
     const session = await this.auth.api.getSession({ headers: fromNodeHeaders(headers) });
     if (!session) throw new UnauthorizedException();
     if (await this.access.isSuspended(session.user.id)) throw new UnauthorizedException();
-    await this.roster.ensureCurrentMembership(session.user.id, new Date());
+    if (!('impersonatedBy' in session.session && session.session.impersonatedBy)) {
+      await this.roster.ensureCurrentMembership(session.user.id, new Date());
+    }
     return session.user.id;
   }
 }

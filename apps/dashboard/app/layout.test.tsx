@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { getSession } from '../lib/auth';
 import RootLayout from './layout';
 
+jest.mock('../lib/auth-client', () => ({ switchAuthUser: jest.fn() }));
 jest.mock('next/headers', () => ({ headers: jest.fn() }));
 jest.mock('next/navigation', () => ({ usePathname: () => '/' }));
 jest.mock('../lib/auth', () => ({ getSession: jest.fn() }));
