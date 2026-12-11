@@ -30,7 +30,13 @@ function updateQuery(rows: unknown[] = []) {
   return builder;
 }
 
-const database = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
+const database = {
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  transaction: vi.fn(),
+  execute: vi.fn(),
+};
 const authorization = { allows: vi.fn() };
 
 const input = {
@@ -88,6 +94,86 @@ describe('EventsService', () => {
     await expect(makeService().list()).resolves.toEqual([event]);
     expect(query.innerJoin).toHaveBeenCalledOnce();
     expect(query.orderBy).toHaveBeenCalledOnce();
+  });
+
+  describe('recurring meetings', () => {
+    const season = { startsOn: '2027-01-01', endsOn: '2027-05-31' };
+    const schedule = {
+      seasonId: 4,
+      name: '  Build meeting ',
+      location: ' Workshop ',
+      periods: [
+        {
+          startsOn: '2027-01-05',
+          endsOn: '2027-01-12',
+          times: [{ days: [2], startsAt: '18:00', endsAt: '21:00' }],
+        },
+      ],
+      breaks: [],
+    };
+    const first = {
+      startsAt: new Date('2027-01-05T23:00:00Z'),
+      endsAt: new Date('2027-01-06T02:00:00Z'),
+    };
+
+    function returnMeetings(existing: unknown[]) {
+      const matchingMeetings = selectQuery([]);
+      matchingMeetings.where.mockReturnValueOnce(Promise.resolve(existing) as never);
+      database.select
+        .mockReturnValueOnce(selectQuery([season]))
+        .mockReturnValueOnce(matchingMeetings);
+    }
+
+    it('shows which dates are already scheduled without inserting events', async () => {
+      returnMeetings([first]);
+      await expect(makeService().previewRecurring(schedule, 'admin')).resolves.toMatchObject({
+        name: 'Build meeting',
+        location: 'Workshop',
+        meetings: [
+          { ...first, alreadyScheduled: true },
+          { date: '2027-01-12', alreadyScheduled: false },
+        ],
+      });
+      expect(database.transaction).not.toHaveBeenCalled();
+      expect(database.insert).not.toHaveBeenCalled();
+    });
+
+    it('publishes only missing meetings under the creating admin', async () => {
+      returnMeetings([first]);
+      database.transaction.mockImplementationOnce((work) => work(database));
+      const values = vi.fn().mockResolvedValue(undefined);
+      database.insert.mockReturnValueOnce({ values });
+      await expect(makeService().publishRecurring(schedule, 'admin')).resolves.toEqual({
+        published: 1,
+        alreadyScheduled: 1,
+      });
+      expect(values).toHaveBeenCalledWith([
+        {
+          season_id: 4,
+          name: 'Build meeting',
+          location: 'Workshop',
+          starts_at: new Date('2027-01-12T23:00:00Z'),
+          ends_at: new Date('2027-01-13T02:00:00Z'),
+          event_type: 'meeting',
+          hour_category: 'meeting',
+          created_by: 'admin',
+        },
+      ]);
+    });
+
+    it('rejects a schedule whose break skips every meeting', async () => {
+      database.select.mockReturnValueOnce(selectQuery([season]));
+      await expect(
+        makeService().previewRecurring(
+          {
+            ...schedule,
+            breaks: [{ name: 'Winter break', startsOn: '2027-01-05', endsOn: '2027-01-12' }],
+          },
+          'admin',
+        ),
+      ).rejects.toThrow('This schedule has no meeting dates');
+      expect(database.insert).not.toHaveBeenCalled();
+    });
   });
 
   describe('create', () => {

@@ -32,6 +32,18 @@ export class EventsController {
     return this.events.create(input, this.actorId(request));
   }
 
+  @Post('recurring/preview')
+  @Header('Cache-Control', 'private, no-store')
+  async previewRecurring(@Req() request: Request, @Body() input: unknown) {
+    return this.events.previewRecurring(input, this.actorId(request));
+  }
+
+  @Post('recurring')
+  @Header('Cache-Control', 'private, no-store')
+  async publishRecurring(@Req() request: Request, @Body() input: unknown) {
+    return this.events.publishRecurring(input, this.actorId(request));
+  }
+
   @Patch(':id')
   @Header('Cache-Control', 'private, no-store')
   async update(

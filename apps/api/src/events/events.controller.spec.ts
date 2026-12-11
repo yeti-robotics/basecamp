@@ -5,6 +5,8 @@ import { EventsController } from './events.controller.js';
 const events = {
   list: vi.fn(),
   create: vi.fn(),
+  previewRecurring: vi.fn(),
+  publishRecurring: vi.fn(),
   update: vi.fn(),
   cancel: vi.fn(),
 };
@@ -47,6 +49,14 @@ describe('EventsController', () => {
     expect(events.create).toHaveBeenCalledWith(input, 'user-1');
     expect(events.update).toHaveBeenCalledWith(7, { name: 'Renamed' }, 'user-1');
     expect(events.cancel).toHaveBeenCalledWith(7, 'user-1');
+  });
+
+  it('uses the session identity to preview and publish recurring meetings', async () => {
+    const schedule = { seasonId: 4 };
+    await makeController().previewRecurring(request, schedule);
+    await makeController().publishRecurring(request, schedule);
+    expect(events.previewRecurring).toHaveBeenCalledWith(schedule, 'user-1');
+    expect(events.publishRecurring).toHaveBeenCalledWith(schedule, 'user-1');
   });
 
   it('rejects write actions when the session guard did not attach a user', async () => {

@@ -302,9 +302,23 @@ export function EventsList({
             <p className="text-sm text-muted-foreground">
               As a Team Admin, you can add, edit, and cancel events.
             </p>
-            <Button onClick={startCreate} disabled={pending || seasons.length === 0}>
-              <Plus aria-hidden="true" /> Add event
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {seasons.length > 0 && !showForm && (
+                <Button asChild className="min-h-11 motion-reduce:transition-none">
+                  <Link href="/events/schedule">
+                    <CalendarDays aria-hidden="true" /> Schedule recurring meetings
+                  </Link>
+                </Button>
+              )}
+              <Button
+                className="min-h-11 motion-reduce:transition-none"
+                variant="outline"
+                onClick={startCreate}
+                disabled={pending || seasons.length === 0}
+              >
+                <Plus aria-hidden="true" /> Add event
+              </Button>
+            </div>
           </div>
           {seasons.length === 0 && (
             <Alert>

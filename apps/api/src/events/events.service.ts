@@ -4,12 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { DatabaseService } from '../database/database.service.js';
+import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { eventHourCategory, eventType } from '../database/schema/enums.js';
 import { events } from '../database/schema/events.js';
 import { seasons } from '../database/schema/seasons.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
+import { expandMeetingSchedule, type MeetingSchedule } from './recurring-meetings.js';
 
 type EventType = (typeof eventType.enumValues)[number];
 type EventHourCategory = (typeof eventHourCategory.enumValues)[number];
@@ -90,6 +91,92 @@ export class EventsService {
       .returning({ id: events.id });
     if (!created) throw new Error('Event insert did not return a row');
     return this.findById(created.id);
+  }
+
+  async previewRecurring(input: unknown, actorId: string) {
+    await this.requireTeamAdmin(actorId);
+    return this.planRecurring(input, this.database.db);
+  }
+
+  async publishRecurring(input: unknown, actorId: string) {
+    await this.requireTeamAdmin(actorId);
+    return this.database.db.transaction(async (tx) => {
+      const seasonId = this.scheduleSeasonId(input);
+      // Serialize publishes for this season so a retry can recognize its existing meetings.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('recurring-meetings'), ${seasonId})`,
+      );
+      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext('basecamp-season-dates'))`);
+      const plan = await this.planRecurring(input, tx);
+      const pending = plan.meetings.filter((meeting) => !meeting.alreadyScheduled);
+      if (pending.length) {
+        await tx.insert(events).values(
+          pending.map((meeting) => ({
+            season_id: seasonId,
+            name: plan.name,
+            location: plan.location,
+            starts_at: meeting.startsAt,
+            ends_at: meeting.endsAt,
+            event_type: 'meeting' as const,
+            hour_category: 'meeting' as const,
+            created_by: actorId,
+          })),
+        );
+      }
+      return { published: pending.length, alreadyScheduled: plan.meetings.length - pending.length };
+    });
+  }
+
+  private scheduleSeasonId(input: unknown) {
+    const seasonId = this.validateSeasonId((input as { seasonId?: unknown } | null)?.seasonId);
+    if (seasonId > 2_147_483_647) throw new BadRequestException('Choose a valid season');
+    return seasonId;
+  }
+
+  private async planRecurring(input: unknown, db: Pick<AppDatabase, 'select'>) {
+    const seasonId = this.scheduleSeasonId(input);
+    const details = input as Partial<MeetingSchedule>;
+    const name = this.requiredText(details.name, 'Meeting name');
+    const location = this.requiredText(details.location, 'Location');
+    const [season] = await db
+      .select({ startsOn: seasons.starts_on, endsOn: seasons.ends_on })
+      .from(seasons)
+      .where(eq(seasons.id, seasonId))
+      .limit(1);
+    if (!season) throw new NotFoundException('Season not found');
+
+    const plan = expandMeetingSchedule(details, season);
+    const first = plan.meetings[0];
+    const last = plan.meetings.at(-1);
+    if (!first || !last) throw new BadRequestException('This schedule has no meeting dates');
+
+    const existing = await db
+      .select({ startsAt: events.starts_at, endsAt: events.ends_at })
+      .from(events)
+      .where(
+        and(
+          eq(events.season_id, seasonId),
+          eq(events.name, name),
+          eq(events.location, location),
+          eq(events.event_type, 'meeting'),
+          eq(events.hour_category, 'meeting'),
+          eq(events.status, 'scheduled'),
+          gte(events.starts_at, first.startsAt),
+          lte(events.starts_at, last.startsAt),
+        ),
+      );
+    const datePair = (meeting: { startsAt: Date; endsAt: Date }) =>
+      `${meeting.startsAt.getTime()}:${meeting.endsAt.getTime()}`;
+    const saved = new Set(existing.map(datePair));
+    return {
+      name,
+      location,
+      breaks: plan.breaks,
+      meetings: plan.meetings.map((meeting) => ({
+        ...meeting,
+        alreadyScheduled: saved.has(datePair(meeting)),
+      })),
+    };
   }
 
   async update(id: number, input: EventUpdate, actorId: string) {
