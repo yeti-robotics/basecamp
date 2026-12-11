@@ -216,15 +216,19 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
             </Badge>
           </div>
         </section>
-        {!attendance ? (
-          <AttendanceError />
-        ) : !attendance.season ? (
+        {attendance && !attendance.season ? (
           <Alert className="mb-6">
             <AlertDescription>No active season is configured yet.</AlertDescription>
           </Alert>
-        ) : null}
-        {attendance?.season ? <WebAttendance /> : null}
+        ) : (
+          <WebAttendance />
+        )}
         <section className="grid gap-4 md:grid-cols-3" aria-label="Hours overview">
+          {!attendance ? (
+            <div className="md:col-span-3">
+              <AttendanceError />
+            </div>
+          ) : null}
           {metrics.map(({ label, value, icon: Icon, detail }) => (
             <Card key={label} className="min-w-0 gap-0 transition-colors hover:ring-foreground/20">
               <CardHeader className="flex flex-row items-center justify-between">

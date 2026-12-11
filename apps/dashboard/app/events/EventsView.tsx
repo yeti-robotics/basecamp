@@ -49,13 +49,17 @@ export function EventsView({ events, now, canManage, seasons }: EventsViewProps)
         </Button>
       </fieldset>
 
+      <EventsList
+        events={events}
+        now={now}
+        canManage={canManage}
+        seasons={seasons}
+        listHidden={view !== 'list'}
+      />
+
       {/* Hide inactive views without destroying their state. */}
       <div hidden={view !== 'calendar'}>
         <EventCalendar events={events} now={now} />
-      </div>
-
-      <div hidden={view !== 'list'}>
-        <EventsList events={events} now={now} canManage={canManage} seasons={seasons} />
       </div>
     </div>
   );

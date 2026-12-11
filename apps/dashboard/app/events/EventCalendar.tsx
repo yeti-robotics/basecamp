@@ -46,6 +46,14 @@ const eventColors: Record<TeamEvent['eventType'], string> = {
   other: 'bg-muted text-muted-foreground',
 };
 
+// Solid versions of the event colors, used for the compact phone markers.
+const eventDotColors: Record<TeamEvent['eventType'], string> = {
+  meeting: 'bg-yeti-blue',
+  extra_meeting: 'bg-purple-500',
+  outreach: 'bg-emerald-500',
+  other: 'bg-muted-foreground',
+};
+
 // Include the date and time so overnight events are displayed correctly.
 const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -206,13 +214,13 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
         </div>
       </div>
 
-      {/* Keep the calendar horizontally scrollable on small screens. */}
-      <div className="overflow-x-auto rounded-lg border">
-        <div className="min-w-[560px]">
+      {/* All seven days fit on phones; cells show compact markers until there is room for names. */}
+      <div className="overflow-hidden rounded-lg border">
+        <div>
           {/* Seven columns, one for each weekday. */}
           <div className="grid grid-cols-7 border-b bg-muted/40">
             {weekdays.map((weekday) => (
-              <div key={weekday} className="p-3 text-center text-xs text-muted-foreground">
+              <div key={weekday} className="p-2 text-center text-xs text-muted-foreground sm:p-3">
                 {weekday}
               </div>
             ))}
@@ -224,8 +232,11 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
               // Empty cells fill space outside the current month.
               if (day === null) {
                 return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: Stateless calendar placeholder.
-                  <div key={`empty-${index}`} className="min-h-24 border-b border-r bg-muted/20" />
+                  <div
+                    // biome-ignore lint/suspicious/noArrayIndexKey: Stateless calendar placeholder.
+                    key={`empty-${index}`}
+                    className="min-h-14 border-b border-r bg-muted/20 sm:min-h-24"
+                  />
                 );
               }
 
@@ -244,7 +255,7 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
                   aria-pressed={isSelected}
                   aria-current={isToday ? 'date' : undefined}
                   onClick={() => setSelectedDay(day)}
-                  className={`min-h-24 min-w-0 border-b border-r p-2 text-left transition-colors ${
+                  className={`min-h-14 min-w-0 border-b border-r p-1 text-left transition-colors sm:min-h-24 sm:p-2 ${
                     isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
                   }`}
                 >
@@ -256,8 +267,24 @@ export function EventCalendar({ events, now }: EventCalendarProps) {
                     {day}
                   </span>
 
-                  {/* Display up to two events inside each cell. */}
-                  <span className="mt-1 block space-y-1">
+                  {/* Phones: one marker per event, up to three. */}
+                  {dayEvents.length > 0 && (
+                    <span aria-hidden="true" className="mt-1 flex gap-0.5 px-0.5 sm:hidden">
+                      {dayEvents.slice(0, 3).map((event) => (
+                        <span
+                          key={event.id}
+                          className={`size-1.5 shrink-0 rounded-full ${
+                            event.status === 'cancelled'
+                              ? 'bg-muted-foreground/40'
+                              : eventDotColors[event.eventType]
+                          }`}
+                        />
+                      ))}
+                    </span>
+                  )}
+
+                  {/* Larger screens: display up to two events inside each cell. */}
+                  <span className="mt-1 hidden space-y-1 sm:block">
                     {dayEvents.slice(0, 2).map((event) => (
                       <span
                         key={event.id}

@@ -5,7 +5,7 @@ import { err, errAsync, fromThrowable, ok, okAsync, type Result, ResultAsync } f
 
 import { AccessService } from '../access/access.service.js';
 import { DatabaseService } from '../database/database.service.js';
-import { attendance, hour_requirements } from '../database/schema/attendance.js';
+import { attendance, attendanceAudit, hour_requirements } from '../database/schema/attendance.js';
 import { user } from '../database/schema/auth.js';
 import { events } from '../database/schema/events.js';
 import { season_memberships, seasons } from '../database/schema/seasons.js';
@@ -74,8 +74,9 @@ export class AttendanceService {
   }
 
   public signOutWithCode(discordId: string, code: string): ResultAsync<void, Error> {
+    // same forgotten signout credit as web checkout, so a stale session earns 1.5 hours
     return this.verifyCode(code).andThen(() =>
-      this.updateAttendance(discordId, { checkedOutAt: new Date() }),
+      this.updateAttendance(discordId, { checkedOutAt: new Date() }, true),
     );
   }
 
@@ -119,8 +120,11 @@ export class AttendanceService {
     actorDiscordId: string,
     targetDiscordId: string,
   ): ResultAsync<void, Error> {
-    return this.authorizeAttendanceManager(actorDiscordId).andThen(() =>
-      this.recordAttendance(targetDiscordId, 'meeting', null, new Date(), false),
+    const now = new Date();
+    return this.authorizeAttendanceManager(actorDiscordId).andThen((actorUserId) =>
+      this.resolveEligibleMember(targetDiscordId, now, false).andThen((targetUserId) =>
+        this.recordAttendanceForUserId(targetUserId, 'meeting', null, now, actorUserId),
+      ),
     );
   }
 
@@ -128,12 +132,22 @@ export class AttendanceService {
     actorDiscordId: string,
     targetDiscordId: string,
   ): ResultAsync<void, Error> {
-    return this.authorizeAttendanceManager(actorDiscordId).andThen(() =>
-      this.updateAttendance(targetDiscordId, { checkedOutAt: new Date() }),
+    // A mentor vouches for the member, so their sign-out always records the real time.
+    const now = new Date();
+    return this.authorizeAttendanceManager(actorDiscordId).andThen((actorUserId) =>
+      this.resolveEligibleMember(targetDiscordId, now, false).andThen((targetUserId) =>
+        this.updateAttendanceForUserId(
+          targetUserId,
+          { checkedOutAt: now },
+          now,
+          false,
+          actorUserId,
+        ),
+      ),
     );
   }
 
-  private authorizeAttendanceManager(actorDiscordId: string): ResultAsync<void, Error> {
+  private authorizeAttendanceManager(actorDiscordId: string): ResultAsync<string, Error> {
     return this.attendanceRepository.getUserIdByDiscordId(actorDiscordId).andThen((actorUserId) =>
       ResultAsync.fromPromise(
         Promise.all([
@@ -143,6 +157,7 @@ export class AttendanceService {
           if (isSuspended || !canManageAttendance) {
             throw new Error('Not authorized to manage attendance');
           }
+          return actorUserId;
         }),
         (error) => (error instanceof Error ? error : new Error(String(error))),
       ),
@@ -166,6 +181,7 @@ export class AttendanceService {
     category: 'meeting' | 'outreach',
     eventId: number | null,
     checkedInAt: Date,
+    actorUserId?: string,
   ): ResultAsync<void, Error> {
     return this.attendanceRepository.withUserTransition(userId, async (tx) => {
       await this.assertEligibleUserId(tx, userId, checkedInAt);
@@ -174,27 +190,37 @@ export class AttendanceService {
         const stale = this.isStaleSession(new Date(last.checkedInAt), checkedInAt);
         if (stale.isErr()) throw stale.error;
         if (!stale.value) throw new Error('User is already signed in');
-        await this.attendanceRepository.updateRecordInTransaction(
+        const credited = await this.attendanceRepository.updateRecordInTransaction(
           tx,
           last.id,
           userId,
           { checkedOutAt: missedCheckoutTime(last.checkedInAt) },
           true,
         );
+        if (actorUserId) {
+          await this.auditMentorAction(tx, actorUserId, 'stale_session_credited', last, credited);
+        }
       }
-      await this.attendanceRepository.createRecordInTransaction(tx, {
+      const created = await this.attendanceRepository.createRecordInTransaction(tx, {
         userId,
         category,
         eventId,
         checkedInAt,
       });
+      if (actorUserId) {
+        await this.auditMentorAction(tx, actorUserId, 'mentor_signed_in', null, created);
+      }
     });
   }
 
-  public updateAttendance(discordId: string, updates: AttendanceUpdate): ResultAsync<void, Error> {
+  public updateAttendance(
+    discordId: string,
+    updates: AttendanceUpdate,
+    applyMissedCheckoutCredit = false,
+  ): ResultAsync<void, Error> {
     const now = new Date();
     return this.resolveEligibleMember(discordId, now, false).andThen((userId) =>
-      this.updateAttendanceForUserId(userId, updates, now),
+      this.updateAttendanceForUserId(userId, updates, now, applyMissedCheckoutCredit),
     );
   }
 
@@ -203,6 +229,7 @@ export class AttendanceService {
     updates: AttendanceUpdate,
     now: Date,
     applyMissedCheckoutCredit = false,
+    actorUserId?: string,
   ): ResultAsync<void, Error> {
     return this.attendanceRepository
       .withUserTransition(userId, async (tx) => {
@@ -221,15 +248,36 @@ export class AttendanceService {
             appliedUpdates = { ...updates, checkedOutAt: missedCheckoutTime(last.checkedInAt) };
           }
         }
-        await this.attendanceRepository.updateRecordInTransaction(
+        const updated = await this.attendanceRepository.updateRecordInTransaction(
           tx,
           last.id,
           userId,
           appliedUpdates,
           closing,
         );
+        if (actorUserId) {
+          await this.auditMentorAction(tx, actorUserId, 'mentor_signed_out', last, updated);
+        }
       })
       .map(() => undefined);
+  }
+
+  private async auditMentorAction(
+    tx: AttendanceTransaction,
+    actorUserId: string,
+    action: 'mentor_signed_in' | 'mentor_signed_out' | 'stale_session_credited',
+    before: Attendance | null,
+    after: Attendance,
+  ): Promise<void> {
+    await tx.insert(attendanceAudit).values({
+      attendance_id: after.id,
+      actor_user_id: actorUserId,
+      subject_user_id: after.userId,
+      action,
+      before,
+      after,
+      reason: 'Mentor-assisted Discord attendance',
+    });
   }
 
   private resolveEligibleMember(

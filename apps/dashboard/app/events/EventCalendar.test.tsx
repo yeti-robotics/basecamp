@@ -228,4 +228,20 @@ describe('EventCalendar', () => {
 
     expect(screen.getAllByRole('article')).toHaveLength(3);
   });
+
+  // Phones show colored markers instead of names so all seven days fit.
+  it('shows one compact marker per event, up to three, for small screens', () => {
+    const cancelled: TeamEvent = { ...meeting, id: 4, status: 'cancelled' };
+    const extra: TeamEvent = { ...meeting, id: 5, eventType: 'extra_meeting' };
+    render(<EventCalendar events={[meeting, outreach, cancelled, extra]} now={now} />);
+
+    const day = screen.getByRole('button', { name: 'December 2026 day 5' });
+    const markers = Array.from(day.querySelectorAll('[aria-hidden="true"] > span'));
+
+    expect(markers.map((marker) => marker.className)).toEqual([
+      expect.stringContaining('bg-yeti-blue'),
+      expect.stringContaining('bg-emerald-500'),
+      expect.stringContaining('bg-muted-foreground/40'),
+    ]);
+  });
 });

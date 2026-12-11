@@ -173,8 +173,26 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await student.reload();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
 
+    await student
+      .context()
+      .addCookies([
+        { name: 'e2e-fail-attendance-overview', value: '1', url: 'http://127.0.0.1:43170' },
+      ]);
+    await student.reload();
+    await expect(student.getByText(/Your hours are temporarily unavailable/)).toBeVisible();
+    for (const [action, confirmation] of [
+      ['Check in', 'You checked in.'],
+      ['Check out', 'You checked out.'],
+    ]) {
+      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+      await student.getByLabel('Attendance code').fill(await displayedCode.innerText());
+      await student.getByRole('button', { name: action, exact: true }).click();
+      await expect(student.getByText(confirmation)).toBeVisible();
+    }
+
     await student.goto('/events');
     await expect(student.getByRole('button', { name: 'Calendar' })).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
     await student.getByRole('button', { name: 'Event list' }).click();
     await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
     expect((await student.request.get('/api/attendance/records/export')).status()).toBe(403);
@@ -183,10 +201,13 @@ test('a student completes onboarding and facility attendance on a phone', async 
   }
 });
 
-test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) => {
+test('a Team Admin can schedule from the mobile calendar, then edit and cancel a meeting', async ({
+  page,
+}) => {
+  await page.setViewportSize(devices['iPhone 13'].viewport);
   await signIn(page, 'admin');
   await page.getByRole('link', { name: 'Events', exact: true }).click();
-  await page.getByRole('button', { name: 'Event list' }).click();
+  await expect(page.getByRole('region', { name: 'Team calendar' })).toBeVisible();
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser test meeting');
   await page.getByLabel('Location').fill('Practice room');
@@ -203,6 +224,8 @@ test('a Team Admin can schedule, edit, and cancel a meeting', async ({ page }) =
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
+  await expect(page.getByRole('button', { name: 'Create event' })).toBeHidden();
+  await page.getByRole('button', { name: 'Event list' }).click();
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
   const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
   await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -400,4 +423,25 @@ test('students use the Outreach page on mobile and staff export an approved part
   const csv = await readFile(await (await downloading).path(), 'utf8');
   expect(csv).toContain('Outreach credit UI rehearsal');
   expect(csv).toContain('Credit Student');
+});
+
+test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
+  let connection: 'connected' | 'connecting' = 'connected';
+  await signIn(page, 'admin', '/settings/bot');
+  await page.route('**/api/settings/bot', (route) =>
+    route.fulfill({
+      json: {
+        desiredEnabled: true,
+        tokenConfigured: true,
+        connection,
+        statusMessage: 'Fixture bot',
+      },
+    }),
+  );
+
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  connection = 'connecting';
+  await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
+  connection = 'connected';
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });

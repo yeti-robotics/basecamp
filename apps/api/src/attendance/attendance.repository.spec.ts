@@ -138,6 +138,43 @@ describe('AttendanceRepository', () => {
       expect(result._unsafeUnwrap()).toEqual(null);
     });
 
+    it.each([
+      ['a user id that is not 32 characters', 'local-roster-seed-01'],
+      ['a row with no user', null],
+    ])('accepts %s', async (_case, userId) => {
+      mockDb.limit.mockResolvedValueOnce([
+        {
+          id: 2,
+          user_id: userId,
+          checked_in_at: new Date('2026-10-31T14:00:00Z'),
+          checked_out_at: null,
+          category: 'meeting',
+          event_id: null,
+        },
+      ]);
+
+      const result = await repository.getLast('local-roster-seed-01');
+
+      expect(result._unsafeUnwrap()).toMatchObject({ id: 2, userId });
+    });
+
+    it('rejects an empty user id', async () => {
+      mockDb.limit.mockResolvedValueOnce([
+        {
+          id: 3,
+          user_id: '',
+          checked_in_at: new Date('2026-10-31T14:00:00Z'),
+          checked_out_at: null,
+          category: 'meeting',
+          event_id: null,
+        },
+      ]);
+
+      const result = await repository.getLast('');
+
+      expect(result.isErr()).toBe(true);
+    });
+
     it('returns an error when the row fails schema validation', async () => {
       mockDb.limit.mockResolvedValueOnce([
         {
