@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
@@ -61,7 +61,9 @@ export class AccessService {
         .update(user)
         .set({ banned: true, banReason: normalizedReason, banExpires: null })
         .where(eq(user.id, userId));
-      await tx.delete(session).where(eq(session.userId, userId));
+      await tx
+        .delete(session)
+        .where(or(eq(session.userId, userId), eq(session.impersonatedBy, userId)));
       await this.assertEffectiveAdminRemains(tx, new Date());
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,

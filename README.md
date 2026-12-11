@@ -49,6 +49,17 @@ If the migration runs before Postgres is ready, check with `docker compose exec 
 
 Open [the dashboard](http://localhost:3000) and sign in with Discord. For Team Admin access on a fresh database, copy the test mentor's Discord user ID into `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and restart the API if it's running. Sign in as that mentor, open **Seasons**, and create a season that includes today. After the Team Admin membership appears in the roster, remove the bootstrap setting and restart the API.
 
+### View as a roster member locally
+
+Sign in with the maintainer’s Discord account so Basecamp creates the user. In your **local** database, approve that account by its Basecamp user ID. The maintainer also needs current Mentor or Team Admin access to open the roster.
+
+```sql
+UPDATE "user" SET role = 'local_maintainer'
+WHERE id = '<Basecamp user ID>' AND (role IS NULL OR role = 'user');
+```
+
+Set `BASECAMP_LOCAL_IMPERSONATION=true` in `apps/api/.env.local` and restart the API. The feature requires a loopback `BETTER_AUTH_URL` and is disabled under `NODE_ENV=production`. Use **View as user** in the current roster, then **Stop impersonating** in the banner to return to your account. To remove a maintainer’s approval, reset their `local_maintainer` role to `user` in the local database. Sessions already started last until stopped or expired. Better Auth expires them after one hour.
+
 ## Develop and deploy
 
 - Run `pnpm lint`, `pnpm check-types`, and `pnpm test` before opening a PR. Use `pnpm build` to build the apps and `pnpm format` to apply Biome formatting.

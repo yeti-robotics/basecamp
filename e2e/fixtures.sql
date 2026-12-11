@@ -7,6 +7,7 @@ INSERT INTO "user" (id, name, preferred_name, email) VALUES
   ('mentor', 'Fixture Mentor', 'Fixture Mentor', 'mentor@example.invalid'),
   ('export', 'Export Student', 'Export Student', 'export@example.invalid'),
   ('edit', 'Correction Student', 'Correction Student', 'edit@example.invalid');
+UPDATE "user" SET role = 'local_maintainer' WHERE id = 'mentor';
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('admin-discord', '100000000000000005', 'discord', 'admin', now()),
        ('mentor-discord', '100000000000000002', 'discord', 'mentor', now());

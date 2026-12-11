@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from './access.service.js';
 
@@ -66,6 +67,7 @@ describe('AccessService', () => {
 
   it('suspends an account, records the reason, and revokes sessions transactionally', async () => {
     const insertedAudit = vi.fn().mockResolvedValue(undefined);
+    const revokeSessions = vi.fn().mockResolvedValue(undefined);
     const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) });
     const tx = {
       execute: vi.fn().mockResolvedValue(undefined),
@@ -82,7 +84,7 @@ describe('AccessService', () => {
       update: vi.fn(() => ({
         set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       })),
-      delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      delete: vi.fn(() => ({ where: revokeSessions })),
       insert: vi.fn(() => ({ values: insertedAudit.mockImplementation(values) })),
     };
     database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
@@ -95,6 +97,9 @@ describe('AccessService', () => {
     expect(tx.execute).toHaveBeenCalledOnce();
     expect(tx.update).toHaveBeenCalledOnce();
     expect(tx.delete).toHaveBeenCalledOnce();
+    const { sql, params } = new PgDialect().sqlToQuery(revokeSessions.mock.calls[0][0]);
+    expect(sql).toContain('"session"."user_id" = $1 or "session"."impersonated_by" = $2');
+    expect(params).toEqual(['member-2', 'member-2']);
     expect(insertedAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         actor_user_id: 'admin-1',

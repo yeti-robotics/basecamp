@@ -5,6 +5,7 @@ import { downloadCsv } from '../../lib/csv';
 import { RosterTable } from './RosterTable';
 
 const mockRefresh = jest.fn();
+jest.mock('../../lib/auth-client', () => ({ switchAuthUser: jest.fn() }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
 jest.mock('../../lib/csv', () => ({

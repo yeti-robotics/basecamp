@@ -2,7 +2,9 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Auth as BetterAuthInstance, type BetterAuthOptions, betterAuth } from 'better-auth';
-import { admin } from 'better-auth/plugins';
+import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
+import { admin, customSession } from 'better-auth/plugins';
+import { adminAc, defaultAc, userAc } from 'better-auth/plugins/admin/access';
 import type { DiscordProfile } from 'better-auth/social-providers';
 import { AccessService } from './access/access.service.js';
 import type {
@@ -13,6 +15,23 @@ import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js
 import type { AppDatabase } from './database/database.service.js';
 import * as schema from './database/schema/auth.js';
 import { ensureSeasonMembership } from './seasons/ensure-season-membership.js';
+
+const localMaintainerRole = 'local_maintainer';
+const basecampAdmin = defaultAc.newRole({
+  ...adminAc.statements,
+  user: adminAc.statements.user.filter((action) => action !== 'impersonate'),
+});
+const localMaintainer = defaultAc.newRole({ user: ['impersonate'] });
+
+function canStartImpersonating({ user, session }: { user: object; session: object }): boolean {
+  return (
+    'role' in user &&
+    typeof user.role === 'string' &&
+    user.role.split(',').includes(localMaintainerRole) &&
+    !('banned' in user && user.banned === true) &&
+    !('impersonatedBy' in session && session.impersonatedBy)
+  );
+}
 
 function requiredSetting(config: ConfigService, key: string): string {
   const value = config.get<string>(key);
@@ -49,7 +68,11 @@ export function createAuth(
   }
 
   const baseURL = requiredSetting(config, 'BETTER_AUTH_URL');
-  requiredHttpUrl(config, 'BETTER_AUTH_URL');
+  const authUrl = requiredHttpUrl(config, 'BETTER_AUTH_URL');
+  const localImpersonationEnabled =
+    config.get<string>('BASECAMP_LOCAL_IMPERSONATION') === 'true' &&
+    process.env.NODE_ENV !== 'production' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(authUrl.hostname);
   const clientId = requiredSetting(config, 'DISCORD_CLIENT_ID');
   const clientSecret = requiredSetting(config, 'DISCORD_CLIENT_SECRET');
   const mapDiscordProfileToUser = (profile: DiscordProfile) => {
@@ -71,6 +94,7 @@ export function createAuth(
       session: {
         create: {
           after: async (session) => {
+            if (session.impersonatedBy) return;
             try {
               await ensureSeasonMembership(
                 database,
@@ -202,7 +226,36 @@ export function createAuth(
         };
       },
     },
-    plugins: [admin()],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/admin/impersonate-user') return;
+        if (!localImpersonationEnabled) throw APIError.fromStatus('FORBIDDEN');
+        const session = await getAuthoritativeSessionFromCtx(ctx);
+        if (!session) throw APIError.fromStatus('UNAUTHORIZED');
+        if (!canStartImpersonating(session)) throw APIError.fromStatus('FORBIDDEN');
+      }),
+    },
+    plugins: [
+      admin({
+        roles: {
+          admin: basecampAdmin,
+          user: userAc,
+          ...(localImpersonationEnabled ? { [localMaintainerRole]: localMaintainer } : {}),
+        },
+        adminRoles: localImpersonationEnabled ? ['admin', localMaintainerRole] : ['admin'],
+      }),
+      ...(localImpersonationEnabled
+        ? [
+            customSession(({ user, session }) =>
+              Promise.resolve({
+                user,
+                session,
+                canImpersonate: canStartImpersonating({ user, session }),
+              }),
+            ),
+          ]
+        : []),
+    ],
   };
   const auth = betterAuth(options);
   return auth;

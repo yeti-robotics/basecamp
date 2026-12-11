@@ -13,7 +13,7 @@ function makeService() {
 describe('MemberContextService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.api.getSession.mockResolvedValue({ user: { id: 'member-1' } });
+    auth.api.getSession.mockResolvedValue({ user: { id: 'member-1' }, session: {} });
     roster.ensureCurrentMembership.mockResolvedValue(null);
     access.isSuspended.mockResolvedValue(false);
   });
@@ -27,6 +27,15 @@ describe('MemberContextService', () => {
   it('still authenticates a member when no season is current', async () => {
     roster.ensureCurrentMembership.mockResolvedValue(null);
     await expect(makeService().authenticate({})).resolves.toBe('member-1');
+  });
+
+  it('uses the target identity without enrolling them during impersonation', async () => {
+    auth.api.getSession.mockResolvedValue({
+      user: { id: 'target' },
+      session: { impersonatedBy: 'maintainer' },
+    });
+    await expect(makeService().authenticate({})).resolves.toBe('target');
+    expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
   });
 
   it('rejects missing sessions before attempting enrollment', async () => {

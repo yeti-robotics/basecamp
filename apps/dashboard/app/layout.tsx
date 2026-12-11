@@ -5,6 +5,7 @@ import { getSession } from '@/lib/auth';
 import { getOwnRosterMembership } from '@/lib/roster';
 import { getSeasons } from '@/lib/seasons';
 import { DashboardNav } from './DashboardNav';
+import { ImpersonationBanner } from './ImpersonationBanner';
 import './globals.css';
 
 const geistSans = localFont({
@@ -26,7 +27,8 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const user = (await getSession().catch(() => null))?.user;
+  const auth = await getSession().catch(() => null);
+  const user = auth?.user;
   const seasonAccess = user ? await getSeasons() : null;
   const ownMembership =
     user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
@@ -37,6 +39,9 @@ export default async function RootLayout({
         {user ? (
           <DashboardNav
             user={user}
+            impersonationBanner={
+              auth.session.impersonatedBy && <ImpersonationBanner name={user.name} />
+            }
             seasonAccess={
               seasonAccess && {
                 canView: seasonAccess.canView,
