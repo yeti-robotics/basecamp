@@ -418,9 +418,6 @@ importers:
       '@types/node':
         specifier: ^24.13.3
         version: 24.13.3
-      tsx:
-        specifier: 4.23.13
-        version: 4.23.13
 
   packages/attendance-code:
     devDependencies:

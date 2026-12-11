@@ -19,7 +19,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'pnpm exec tsx fixtures/browser-api.ts',
+      command: 'node dist/browser-api.js',
       url: 'http://127.0.0.1:43171/health',
       reuseExistingServer: false,
     },
