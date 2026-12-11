@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { navigateAfterAuth } from '@/lib/auth-navigation';
 
 function PreferredNameForm({
   initialName,
@@ -46,9 +47,13 @@ function PreferredNameForm({
         setError('Could not save your name.');
         return;
       }
-      if (onSaved) onSaved();
-      else router.replace('/');
-      router.refresh();
+      if (onSaved) {
+        onSaved();
+        router.refresh();
+      } else {
+        // Re-run the member gate with the saved profile in a fresh document.
+        navigateAfterAuth('/', 'replace');
+      }
     } catch {
       setError('Could not save your name. Check your connection and try again.');
     } finally {
