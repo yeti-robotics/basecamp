@@ -4,7 +4,7 @@ import { devices, expect, type Page, test } from '@playwright/test';
 async function signIn(
   page: Page,
   identity: 'mentor' | 'new-student' | 'mobile-student' | 'admin' | 'credit-student',
-  returnTo = '/',
+  { returnTo = '/', landingPage = returnTo }: { returnTo?: string; landingPage?: string } = {},
 ) {
   // Only the external consent screen is simulated. Better Auth supplies the state
   // and redirect URI and handles the real callback through the dashboard proxy.
@@ -24,7 +24,7 @@ async function signIn(
   });
   await page.goto(`/auth?redirect=${encodeURIComponent(returnTo)}`);
   await page.getByRole('button', { name: 'Sign in with Discord' }).click();
-  await expect(page).toHaveURL(returnTo);
+  await expect(page).toHaveURL(landingPage);
 }
 
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
@@ -108,7 +108,7 @@ test('first sign-in adds an active Rookie Student to the mentor’s roster', asy
   try {
     // The dashboard profile and roster reads can also enroll a member. Return
     // directly to the protected report to observe just the sign-in enrollment.
-    await signIn(newcomer, 'new-student', '/api/attendance/records/export');
+    await signIn(newcomer, 'new-student', { returnTo: '/api/attendance/records/export' });
     await expect(newcomer.locator('body')).toContainText(
       'Only active mentors and Team Admins can manage attendance',
     );
@@ -143,7 +143,7 @@ test('a student completes onboarding and facility attendance on a phone', async 
     serviceWorkers: 'block',
   });
   try {
-    await signIn(student, 'mobile-student');
+    await signIn(student, 'mobile-student', { landingPage: '/profile' });
     await student.getByLabel('Preferred name').fill('Mobile Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
@@ -252,8 +252,8 @@ test('outreach signups enforce permissions and serialize the last available spot
   const first = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   const second = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
-    await signIn(first, 'mobile-student');
-    await signIn(second, 'new-student');
+    await signIn(first, 'mobile-student', { returnTo: '/profile' });
+    await signIn(second, 'new-student', { returnTo: '/profile' });
     expect((await first.request.post('/api/outreach', { data: opportunity })).status()).toBe(403);
     expect((await first.request.get(`/api/outreach/${id}/participants`)).status()).toBe(403);
     const results = await Promise.all(
@@ -417,7 +417,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
   let connection: 'connected' | 'connecting' = 'connected';
-  await signIn(page, 'admin', '/settings/bot');
+  await signIn(page, 'admin', { returnTo: '/settings/bot' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
       json: {
