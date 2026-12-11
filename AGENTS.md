@@ -6,3 +6,8 @@
 - Run `pnpm test` and `pnpm check-types` from the repository root. Do not stop another worktree's servers or run destructive database commands against a shared database.
 
 For a new user workflow, start with a Chromium scenario that exercises the dashboard and API together. Keep focused tests for domain rules and edge cases. See the [browser workflow guide](docs/development/browser-tests.md).
+
+## Commits and pull requests
+
+- Use Conventional Commits for commit subjects and PR titles. Write `type: summary` or `type(scope): summary`, for example `fix(auth): prevent dashboard flash`.
+- To check a title locally, run `printf '%s\n' 'fix(auth): prevent dashboard flash' | pnpm exec commitlint`. To check branch commits, run `pnpm exec commitlint --from origin/main --to HEAD --git-log-args=--no-merges`.
