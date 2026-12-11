@@ -1,8 +1,8 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { toast } from 'sonner';
+import DashboardLoading from '../app/DashboardLoading';
 import DashboardError from '../app/error';
-import DashboardLoading from '../app/loading';
 import { ErrorToast } from '../components/ErrorToast';
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), dismiss: jest.fn() } }));

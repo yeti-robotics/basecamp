@@ -10,11 +10,13 @@ createServer(async (request, response) => {
   }
 
   if (request.url === '/health') return json(200, 'ok');
-  if (request.headers.cookie !== 'browser-session=member') return json(401, null);
+  const hasSession = request.headers.cookie === 'better-auth.session_token=member';
+  if (request.url === '/api/auth/get-session') {
+    return json(200, hasSession ? { user, session: { id: 'test-session' } } : null);
+  }
+  if (!hasSession) return json(401, null);
 
   switch (request.url) {
-    case '/api/auth/get-session':
-      return json(200, { user, session: { id: 'test-session' } });
     case '/api/roster/profile': {
       if (request.method === 'PATCH') {
         const chunks = [];
