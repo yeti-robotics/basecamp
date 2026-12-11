@@ -6,11 +6,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
+import { authorizationLock } from './authorization-lock.js';
 
 type AccessTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
@@ -208,7 +209,7 @@ export class AccessService {
   }
 
   private rosterLock() {
-    return sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`;
+    return authorizationLock();
   }
 
   private timeZone(): string {

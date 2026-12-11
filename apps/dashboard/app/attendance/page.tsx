@@ -1,6 +1,4 @@
-import { Brand } from '@/components/Brand';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import {
   type AttendanceRecordSearch,
   getAttendanceRecords,
@@ -53,17 +51,11 @@ export default async function AttendancePage({
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Brand />
-
-          <Button asChild variant="ghost" size="sm">
-            <a href="/">Dashboard</a>
-          </Button>
-        </div>
-      </header>
-
-      <main className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
+      >
         <header>
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
             YETI Robotics

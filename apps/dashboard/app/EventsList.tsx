@@ -1,12 +1,14 @@
 'use client';
 
-import { CalendarDays, Pencil, Plus, X } from 'lucide-react';
+import { CalendarDays, MapPin, Pencil, Plus, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { DateTimePicker, isCompleteLocalDateTime } from '@/components/ui/date-time-picker';
 import {
   Empty,
   EmptyDescription,
@@ -15,7 +17,15 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
 import type { Season } from '@/lib/seasons';
 
@@ -118,7 +128,12 @@ function EventCard({
           {event.description && <p className="text-muted-foreground">{event.description}</p>}
           <p className="text-xs text-muted-foreground">{hourCategoryLabels[event.hourCategory]}</p>
         </div>
-        {canManage && (
+        {event.managedOutreach && (
+          <Link href="/outreach" className="text-sm font-medium text-primary underline">
+            View in Outreach
+          </Link>
+        )}
+        {canManage && !event.managedOutreach && (
           <div className="flex flex-wrap gap-2 border-t pt-3">
             <Button variant="outline" size="sm" disabled={pending} onClick={onEdit}>
               <Pencil aria-hidden="true" /> Edit
@@ -140,11 +155,13 @@ export function EventsList({
   canManage,
   seasons,
   now,
+  listHidden = false,
 }: {
   events: TeamEvent[];
   canManage: boolean;
   seasons: Season[];
   now: string;
+  listHidden?: boolean;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -201,6 +218,10 @@ export function EventsList({
 
   async function saveEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!isCompleteLocalDateTime(form.startsAt) || !isCompleteLocalDateTime(form.endsAt)) {
+      setError('Choose a start and end date and time.');
+      return;
+    }
     setPending(true);
     setError('');
     try {
@@ -274,9 +295,9 @@ export function EventsList({
   }
 
   return (
-    <div className="mt-8 max-w-3xl space-y-8">
+    <>
       {canManage && (
-        <section className="space-y-4" aria-label="Event management">
+        <section className="max-w-3xl space-y-4" aria-label="Event management">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
               As a Team Admin, you can add, edit, and cancel events.
@@ -311,84 +332,93 @@ export function EventsList({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-season">Season</Label>
-                    <select
-                      id="event-season"
-                      className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                      required
+                    <Select
                       value={form.seasonId}
-                      onChange={(event) => updateField('seasonId', event.target.value)}
+                      required
+                      onValueChange={(value) => updateField('seasonId', value)}
                     >
-                      <option value="" disabled>
-                        Select a season
-                      </option>
-                      {seasons.map((season) => (
-                        <option key={season.id} value={season.id}>
-                          {season.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id="event-season">
+                        <SelectValue placeholder="Select a season" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {seasons.map((season) => (
+                          <SelectItem key={season.id} value={String(season.id)}>
+                            {season.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-type">Type</Label>
-                    <select
-                      id="event-type"
-                      className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                    <Select
                       value={form.eventType}
-                      onChange={(event) =>
-                        updateField('eventType', event.target.value as TeamEvent['eventType'])
+                      onValueChange={(value) =>
+                        updateField('eventType', value as TeamEvent['eventType'])
                       }
                     >
-                      {Object.entries(eventTypeLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id="event-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(eventTypeLabels).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-hour-category">Hour contribution</Label>
-                    <select
-                      id="event-hour-category"
-                      className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                    <Select
                       value={form.hourCategory}
-                      onChange={(event) =>
-                        updateField('hourCategory', event.target.value as TeamEvent['hourCategory'])
+                      onValueChange={(value) =>
+                        updateField('hourCategory', value as TeamEvent['hourCategory'])
                       }
                     >
-                      {Object.entries(hourCategoryLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id="event-hour-category">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(hourCategoryLabels).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-location">Location</Label>
-                    <Input
-                      id="event-location"
-                      required
-                      value={form.location}
-                      onChange={(event) => updateField('location', event.target.value)}
-                    />
+                    <InputGroup>
+                      <InputGroupAddon aria-hidden="true">
+                        <MapPin />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="event-location"
+                        required
+                        value={form.location}
+                        onChange={(event) => updateField('location', event.target.value)}
+                      />
+                    </InputGroup>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="event-starts-at">Start time</Label>
-                    <Input
+                    <DateTimePicker
                       id="event-starts-at"
-                      type="datetime-local"
-                      required
+                      label="Start"
+                      required={true}
                       value={form.startsAt}
-                      onChange={(event) => updateField('startsAt', event.target.value)}
+                      onValueChange={(value) => updateField('startsAt', value)}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="event-ends-at">End time</Label>
-                    <Input
+                    <DateTimePicker
                       id="event-ends-at"
-                      type="datetime-local"
-                      required
+                      label="End"
+                      required={true}
                       value={form.endsAt}
-                      onChange={(event) => updateField('endsAt', event.target.value)}
+                      onValueChange={(value) => updateField('endsAt', value)}
                     />
                   </div>
                   <div className="space-y-2 sm:col-span-2">
@@ -424,36 +454,38 @@ export function EventsList({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {events.length === 0 ? (
-        <Empty className="min-h-64">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CalendarDays aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>No events scheduled</EmptyTitle>
-            <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
-          {upcoming.length > 0 && (
-            <section aria-labelledby="upcoming-events-heading" className="space-y-3">
-              <h2 id="upcoming-events-heading" className="text-lg font-medium">
-                Upcoming events
-              </h2>
-              {renderEvents(upcoming)}
-            </section>
-          )}
-          {previous.length > 0 && (
-            <section aria-labelledby="previous-events-heading" className="space-y-3">
-              <h2 id="previous-events-heading" className="text-lg font-medium">
-                Past and cancelled events
-              </h2>
-              {renderEvents(previous)}
-            </section>
-          )}
-        </>
-      )}
-    </div>
+      <div className="max-w-3xl space-y-8" hidden={listHidden}>
+        {events.length === 0 ? (
+          <Empty className="min-h-64">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <CalendarDays aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>No events scheduled</EmptyTitle>
+              <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            {upcoming.length > 0 && (
+              <section aria-labelledby="upcoming-events-heading" className="space-y-3">
+                <h2 id="upcoming-events-heading" className="text-lg font-medium">
+                  Upcoming events
+                </h2>
+                {renderEvents(upcoming)}
+              </section>
+            )}
+            {previous.length > 0 && (
+              <section aria-labelledby="previous-events-heading" className="space-y-3">
+                <h2 id="previous-events-heading" className="text-lg font-medium">
+                  Past and cancelled events
+                </h2>
+                {renderEvents(previous)}
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

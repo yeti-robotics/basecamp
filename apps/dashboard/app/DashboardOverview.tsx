@@ -8,9 +8,7 @@ import {
   Layers3,
   Radio,
 } from 'lucide-react';
-import { Brand } from '@/components/Brand';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -31,7 +29,8 @@ import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
 import type { SessionUser } from '@/lib/auth';
 import { AttendanceError } from './AttendanceError';
-import { SignOutButton } from './SignOutButton';
+import { EditPreferredName } from './profile/profile-setup';
+import { WebAttendance } from './WebAttendance';
 
 type DashboardOverviewProps = { user: SessionUser; attendance: AttendanceOverview | null };
 const activityDate = new Intl.DateTimeFormat('en-US', {
@@ -83,7 +82,7 @@ function ProgressRow({
             className="mt-4 h-1.5"
             value={percentage}
             aria-label={`${label} progress`}
-            getValueLabel={() => `${hours.toFixed(1)} of ${required} hours`}
+            aria-valuetext={`${hours.toFixed(1)} of ${required} hours`}
           />
           <p className="mt-2.5 text-xs text-muted-foreground">
             {complete
@@ -181,106 +180,13 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
     },
   ];
   const firstName = user.name.trim().split(/\s+/)[0] || 'there';
-  const initials =
-    user.name
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((name) => name[0])
-      .join('') || 'TM';
   return (
     <div className="min-h-svh bg-background">
-      <a
-        href="#main-content"
-        className="sr-only fixed left-4 top-4 z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only"
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
       >
-        Skip to content
-      </a>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <div className="flex items-center gap-5">
-            <Brand />
-            <span aria-hidden="true" className="hidden text-2xl font-light text-border sm:block">
-              /
-            </span>
-            <span className="hidden text-sm text-muted-foreground sm:block">YETI Robotics</span>
-          </div>
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar className="hidden border sm:flex">
-              <AvatarFallback className="font-mono text-xs">{initials}</AvatarFallback>
-            </Avatar>
-            <div className="hidden min-w-0 sm:block">
-              <p className="max-w-40 truncate text-xs font-medium">{user.name || 'Team member'}</p>
-              <p className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground">
-                {user.email}
-              </p>
-            </div>
-            <SignOutButton className="mt-0" />
-          </div>
-        </div>
-        <nav
-          aria-label="Dashboard"
-          className="mx-auto flex max-w-7xl gap-6 overflow-x-auto whitespace-nowrap px-5 text-sm sm:px-8"
-        >
-          <a
-            href="#main-content"
-            aria-current="page"
-            className="border-b-2 border-foreground py-3 font-medium"
-          >
-            Overview
-          </a>
-          <a
-            href="#progress"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Season progress
-          </a>
-          <a
-            href="#activity"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Activity
-          </a>
-          <a
-            href="/events"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Events
-          </a>
-          <a
-            href="/attendance"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Attendance
-          </a>
-          <a
-            href="/seasons"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Seasons
-          </a>
-          <a
-            href="/roster"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Roster
-          </a>
-          <a
-            href="/profile"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            My name
-          </a>
-          <a
-            href="/settings/bot"
-            className="py-3 text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Settings
-          </a>
-        </nav>
-      </header>
-      <main id="main-content" className="mx-auto max-w-7xl scroll-mt-6 px-5 py-9 sm:px-8 sm:py-12">
         <section
           aria-labelledby="dashboard-heading"
           className="mb-8 flex flex-wrap items-end justify-between gap-5"
@@ -300,21 +206,29 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
               Every hour moves the team forward. Here’s your season at a glance.
             </p>
           </div>
-          <Badge
-            variant="outline"
-            className="h-auto rounded-md px-3 py-2 font-normal text-muted-foreground"
-          >
-            {attendance?.season?.name ?? (attendance ? 'No active season' : 'Season unavailable')}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <EditPreferredName initialName={user.name} />
+            <Badge
+              variant="outline"
+              className="h-auto rounded-md px-3 py-2 font-normal text-muted-foreground"
+            >
+              {attendance?.season?.name ?? (attendance ? 'No active season' : 'Season unavailable')}
+            </Badge>
+          </div>
         </section>
-        {!attendance ? (
-          <AttendanceError />
-        ) : !attendance.season ? (
+        {attendance && !attendance.season ? (
           <Alert className="mb-6">
             <AlertDescription>No active season is configured yet.</AlertDescription>
           </Alert>
-        ) : null}
+        ) : (
+          <WebAttendance />
+        )}
         <section className="grid gap-4 md:grid-cols-3" aria-label="Hours overview">
+          {!attendance ? (
+            <div className="md:col-span-3">
+              <AttendanceError />
+            </div>
+          ) : null}
           {metrics.map(({ label, value, icon: Icon, detail }) => (
             <Card key={label} className="min-w-0 gap-0 transition-colors hover:ring-foreground/20">
               <CardHeader className="flex flex-row items-center justify-between">

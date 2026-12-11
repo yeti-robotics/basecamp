@@ -19,7 +19,11 @@ export default async function RosterPage({
 
   if (!view) {
     return (
-      <main className="mx-auto min-h-svh max-w-7xl px-5 py-12 sm:px-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto min-h-svh max-w-7xl px-5 py-12 sm:px-8"
+      >
         <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>
         <Alert className="mt-6">
           <AlertTitle>The roster could not be loaded</AlertTitle>

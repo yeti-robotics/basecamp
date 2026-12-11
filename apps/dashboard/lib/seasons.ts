@@ -14,6 +14,7 @@ export interface SeasonView {
   seasons: Season[];
   currentSeasonId: number | null;
   canManage: boolean;
+  canManageAttendance: boolean;
   canBootstrap: boolean;
   canView: boolean;
   suggestedDates: { startsOn: string; endsOn: string };

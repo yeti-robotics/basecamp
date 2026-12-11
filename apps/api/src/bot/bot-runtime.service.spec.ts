@@ -1,6 +1,6 @@
 import { BadRequestException, type INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ActivityType } from 'discord.js';
+import { ActivityType, Collection, Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotContextFactory } from './bot-context.factory.js';
 import { BotRuntimeService } from './bot-runtime.service.js';
@@ -11,7 +11,10 @@ const token = 'bot-token';
 const ciphertext = 'encrypted-bot-token';
 
 function makeContext() {
-  return { close: vi.fn().mockResolvedValue(undefined) } as unknown as INestApplicationContext;
+  return {
+    close: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn(() => ({ isReady: () => true, ws: { shards: new Collection() } })),
+  } as unknown as INestApplicationContext;
 }
 
 describe('BotRuntimeService', () => {
@@ -67,6 +70,38 @@ describe('BotRuntimeService', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports gateway readiness changes while the bot remains enabled', async () => {
+    settings.enabled = true;
+    settings.tokenCiphertext = ciphertext;
+    const shard = { status: Status.Ready };
+    const context = makeContext();
+    vi.mocked(context.get).mockReturnValue({
+      isReady: () => true,
+      ws: { shards: new Collection([[0, shard]]) },
+    });
+    factory.start.mockResolvedValue(context);
+    const service = makeService();
+    await service.onApplicationBootstrap();
+    await flushStartup();
+
+    await expect(service.status()).resolves.toMatchObject({ connection: 'connected' });
+    shard.status = Status.Connecting;
+    await expect(service.status()).resolves.toMatchObject({
+      connection: 'connecting',
+      desiredEnabled: true,
+    });
+    shard.status = Status.Ready;
+    await expect(service.status()).resolves.toMatchObject({ connection: 'connected' });
+    expect(factory.start).toHaveBeenCalledTimes(1);
+
+    shard.status = Status.Disconnected;
+    await expect(service.status()).resolves.toMatchObject({ connection: 'failed' });
+    factory.start.mockResolvedValue(makeContext());
+    await expect(service.setEnabled(true)).resolves.toMatchObject({ connection: 'connected' });
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(factory.start).toHaveBeenCalledTimes(2);
+  });
+
   it('does not connect on a new installation', async () => {
     const service = makeService();
     await service.onApplicationBootstrap();
@@ -85,7 +120,11 @@ describe('BotRuntimeService', () => {
     const setActivity = vi.fn();
     const context = {
       close: vi.fn().mockResolvedValue(undefined),
-      get: vi.fn(() => ({ user: { setActivity } })),
+      get: vi.fn(() => ({
+        isReady: () => true,
+        ws: { shards: new Collection() },
+        user: { setActivity },
+      })),
     } as unknown as INestApplicationContext;
     factory.start.mockResolvedValue(context);
     const service = makeService();

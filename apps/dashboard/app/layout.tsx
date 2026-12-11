@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
+import { getSession } from '@/lib/auth';
+import { getOwnRosterMembership } from '@/lib/roster';
+import { getSeasons } from '@/lib/seasons';
+import { DashboardNav } from './DashboardNav';
 import './globals.css';
 
 const geistSans = localFont({
@@ -17,14 +21,30 @@ export const metadata: Metadata = {
   description: 'YETI Robotics 3506 Basecamp system.',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const user = (await getSession().catch(() => null))?.user;
+  const seasonAccess = user ? await getSeasons() : null;
+  const ownMembership =
+    user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
+
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <DashboardNav
+          user={user}
+          seasonAccess={
+            seasonAccess && {
+              canView: seasonAccess.canView,
+              canManage: seasonAccess.canManage,
+              canManageAttendance: seasonAccess.canManageAttendance,
+            }
+          }
+          hasOwnRosterMembership={Boolean(ownMembership)}
+        />
         {children}
         <Toaster />
       </body>

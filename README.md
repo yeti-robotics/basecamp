@@ -92,10 +92,13 @@ This repository uses **Turborepo** to orchestrate builds, development servers, a
 
 The workspace contains a Next.js dashboard and NestJS API. Local PostgreSQL is defined in `docker-compose.yaml`. For development in Codex-managed Git worktrees, see [the worktree guide](docs/development/worktrees.md).
 
+New user workflows start with a Playwright browser test. See the [browser workflow guide](docs/development/browser-tests.md) for setup and the local command.
+
 ---
 
+## Self-hosting
 
----
+See the [deployment and MVP checklist](docs/development/self-hosting.md).
 
 ## Contributing
 

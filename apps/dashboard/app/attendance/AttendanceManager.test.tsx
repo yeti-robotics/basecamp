@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { format } from 'date-fns';
 import type { AttendanceRecord } from '../../lib/attendance-records';
 import { downloadCsv } from '../../lib/csv';
 import type { TeamEvent } from '../../lib/events';
@@ -101,6 +102,27 @@ function requestBody(call = 0) {
   return JSON.parse(request.body);
 }
 
+async function chooseSelect(label: string, option: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+async function chooseCombobox(label: string, option: string | RegExp) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+function enterDateTime(label: string, time: string) {
+  fireEvent.click(screen.getByRole('button', { name: `${label} date` }));
+  fireEvent.click(screen.getByLabelText(/^Today,/));
+  fireEvent.change(screen.getByLabelText(`${label} time`), { target: { value: time } });
+}
+
+function todayAt(time: string) {
+  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   global.fetch = jest.fn().mockResolvedValue(jsonResponse({})) as jest.Mock;
@@ -123,8 +145,8 @@ it('keeps the current filters in the search form and offers to clear them', () =
 
   const filters = within(screen.getByRole('form', { name: 'Filter attendance records' }));
   expect(filters.getByLabelText('Member')).toHaveValue('ada');
-  expect(filters.getByLabelText('From')).toHaveValue('2026-11-01');
-  expect(filters.getByLabelText('Status')).toHaveValue('excused');
+  expect(filters.getByRole('button', { name: 'From' })).toHaveTextContent('Nov 1');
+  expect(filters.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Excused');
   expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute('href', '/attendance');
   expect(screen.getByText('No records match these filters.')).toBeInTheDocument();
 });
@@ -148,11 +170,9 @@ it('adds an excused record from an event with a reason and refreshes', async () 
   renderManager();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
-  fireEvent.change(screen.getByLabelText('Member', { selector: 'select' }), {
-    target: { value: 'student-2' },
-  });
-  fireEvent.change(screen.getByLabelText('Event (optional)'), { target: { value: '3' } });
-  expect(screen.getByLabelText('Status', { selector: '#record-status' })).toHaveValue('excused');
+  await chooseCombobox('Member', 'Grace Hopper');
+  await chooseCombobox('Event (optional)', /Saturday build session/);
+  expect(screen.getByRole('combobox', { name: 'Record status' })).toHaveTextContent('Excused');
   fireEvent.change(screen.getByLabelText('Reason'), {
     target: { value: 'School band concert' },
   });
@@ -180,15 +200,11 @@ it('adds a missed sign-in with times entered by hand', async () => {
   renderManager();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
-  fireEvent.change(screen.getByLabelText('Member', { selector: 'select' }), {
-    target: { value: 'student-1' },
-  });
-  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '2026-11-12T16:30' } });
-  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '2026-11-12T19:00' } });
-  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'outreach' } });
-  fireEvent.change(screen.getByLabelText('Status', { selector: '#record-status' }), {
-    target: { value: 'manual' },
-  });
+  await chooseCombobox('Member', 'Ada Lovelace');
+  enterDateTime('Start', '16:30');
+  enterDateTime('End', '19:00');
+  await chooseSelect('Category', 'Outreach');
+  await chooseSelect('Record status', 'Added by mentor');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Phone was dead' } });
   const form = screen.getByLabelText('Reason').closest('form') as HTMLFormElement;
   fireEvent.click(within(form).getByRole('button', { name: 'Add record' }));
@@ -197,8 +213,8 @@ it('adds a missed sign-in with times entered by hand', async () => {
   expect(requestBody()).toEqual({
     userId: 'student-1',
     eventId: null,
-    checkedInAt: new Date('2026-11-12T16:30').toISOString(),
-    checkedOutAt: new Date('2026-11-12T19:00').toISOString(),
+    checkedInAt: todayAt('16:30'),
+    checkedOutAt: todayAt('19:00'),
     category: 'outreach',
     status: 'manual',
     reason: 'Phone was dead',
@@ -210,8 +226,10 @@ it('fills in a forgotten sign-out and sends only the changed fields', async () =
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
   expect(screen.getByText('Edit Grace Hopper')).toBeInTheDocument();
-  expect(screen.getByLabelText('Status', { selector: '#record-status' })).toHaveValue('');
-  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '2026-11-05T19:30' } });
+  expect(screen.getByRole('combobox', { name: 'Record status' })).toHaveTextContent(
+    'Signed in (unchanged)',
+  );
+  enterDateTime('End', '19:30');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Forgot to sign out' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -220,7 +238,7 @@ it('fills in a forgotten sign-out and sends only the changed fields', async () =
   expect(url).toBe('/api/attendance/records/2');
   expect(request.method).toBe('PATCH');
   expect(JSON.parse(request.body)).toEqual({
-    checkedOutAt: new Date('2026-11-05T19:30').toISOString(),
+    checkedOutAt: todayAt('19:30'),
     reason: 'Forgot to sign out',
   });
 });
@@ -229,10 +247,8 @@ it('can excuse a signed-in record and change its event', async () => {
   renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /Edit/ }));
-  fireEvent.change(screen.getByLabelText('Status', { selector: '#record-status' }), {
-    target: { value: 'excused' },
-  });
-  fireEvent.change(screen.getByLabelText('Event (optional)'), { target: { value: '3' } });
+  await chooseSelect('Record status', 'Excused');
+  await chooseCombobox('Event (optional)', /Saturday build session/);
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Left for a game' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -258,7 +274,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
   renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
-  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '2026-11-05T15:00' } });
+  enterDateTime('End', '15:00');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Typo' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -273,7 +289,7 @@ it('shows a connection error when the save request fails', async () => {
   renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
-  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '2026-11-05T19:30' } });
+  enterDateTime('End', '19:30');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Forgot' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -347,6 +363,46 @@ it('shows the creation entry for a record a mentor added', async () => {
   expect(await screen.findByText('Reason: Missed sign-in')).toBeInTheDocument();
   expect(screen.getByText('Added', { selector: 'span' })).toBeInTheDocument();
   expect(screen.getByText(/by an unknown user/)).toBeInTheDocument();
+});
+
+it('labels mentor-assisted sign-out and stale credit in record history', async () => {
+  const before = {
+    userId: 'student-1',
+    checkedInAt: signedIn.checkedInAt,
+    checkedOutAt: null,
+    category: 'meeting',
+    eventId: null,
+    status: 'normal',
+  };
+  global.fetch = jest.fn().mockResolvedValue(
+    jsonResponse([
+      {
+        id: 3,
+        action: 'mentor_signed_out',
+        actorName: 'Mia Mentor',
+        before,
+        after: { ...before, checkedOutAt: signedIn.checkedOutAt },
+        reason: 'Mentor-assisted attendance command',
+        createdAt: '2026-11-08T15:00:00.000Z',
+      },
+      {
+        id: 4,
+        action: 'stale_session_credited',
+        actorName: 'Mia Mentor',
+        before,
+        after: { ...before, checkedOutAt: signedIn.checkedOutAt },
+        reason: 'Mentor-assisted attendance command',
+        createdAt: '2026-11-08T15:01:00.000Z',
+      },
+    ]),
+  );
+  renderManager();
+
+  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
+
+  expect(await screen.findByText('Signed out by mentor')).toBeInTheDocument();
+  expect(screen.getByText('Credited forgotten sign-out')).toBeInTheDocument();
+  expect(screen.getAllByText(/End: — →/)).toHaveLength(2);
 });
 
 it('explains when a record has no history or the history cannot load', async () => {

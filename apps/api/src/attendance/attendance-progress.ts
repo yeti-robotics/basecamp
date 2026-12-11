@@ -5,6 +5,8 @@ export interface ProgressMeeting {
   id: number;
   startsAt: Date;
   endsAt: Date;
+  /** Extra meetings are optional and do not increase a student's required meeting schedule. */
+  required: boolean;
 }
 
 export interface ProgressRecord {
@@ -13,6 +15,8 @@ export interface ProgressRecord {
   status: 'normal' | 'manual' | 'excused';
   checkedInAt: Date;
   checkedOutAt: Date | null;
+  /** A record attached to a cancelled event is not attendance credit. */
+  eventStatus?: 'scheduled' | 'cancelled' | null;
 }
 
 export interface MeetingRequirements {
@@ -47,7 +51,8 @@ function recordEnd(record: ProgressRecord): Date {
 }
 
 export function recordCoversMeeting(record: ProgressRecord, meeting: ProgressMeeting): boolean {
-  if (record.eventId === meeting.id) return true;
+  if (record.eventStatus === 'cancelled') return false;
+  if (record.eventId !== null) return record.eventId === meeting.id;
   return record.checkedInAt < meeting.endsAt && recordEnd(record) > meeting.startsAt;
 }
 
@@ -58,17 +63,74 @@ export function meetingOutcome(
   records: ProgressRecord[],
 ): MeetingOutcome {
   const covering = records.filter(
-    (record) => record.category === 'meeting' && recordCoversMeeting(record, meeting),
+    (record) =>
+      record.category === 'meeting' &&
+      record.status !== 'excused' &&
+      recordCoversMeeting(record, meeting),
   );
-  if (covering.some((record) => record.status !== 'excused')) return 'attended';
-  if (covering.length > 0) return 'excused';
+  if (covering.length > 0) return 'attended';
+  if (
+    records.some(
+      (record) =>
+        record.category === 'meeting' &&
+        record.status === 'excused' &&
+        recordCoversMeeting(record, meeting),
+    )
+  ) {
+    return 'excused';
+  }
   return 'missed';
 }
 
 /**
- * Compares a member's meeting attendance with the meetings completed so far this season.
- * Expected hours prorate each season requirement by the share of scheduled meeting hours
- * that have finished. Excused meetings are not counted as missed.
+ * Total completed, non-excused attendance time, unioning overlaps within each category.
+ * Open sessions remain uncredited until they are signed out or receive the existing
+ * forgotten-sign-out credit.
+ */
+export function calculateRecordedHours(
+  records: ProgressRecord[],
+  start: Date,
+  end: Date,
+): { meeting: number; outreach: number; total: number } {
+  const totalFor = (category: ProgressRecord['category']) => {
+    const intervals = records
+      .filter(
+        (record) =>
+          record.category === category &&
+          record.status !== 'excused' &&
+          record.eventStatus !== 'cancelled' &&
+          record.checkedOutAt !== null,
+      )
+      .map((record) => ({
+        start: Math.max(start.getTime(), record.checkedInAt.getTime()),
+        end: Math.min(end.getTime(), record.checkedOutAt!.getTime()),
+      }))
+      .filter((interval) => interval.end > interval.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    let milliseconds = 0;
+    let current: { start: number; end: number } | undefined;
+    for (const interval of intervals) {
+      if (!current || interval.start > current.end) {
+        if (current) milliseconds += current.end - current.start;
+        current = interval;
+      } else {
+        current.end = Math.max(current.end, interval.end);
+      }
+    }
+    if (current) milliseconds += current.end - current.start;
+    return round2(milliseconds / MS_PER_HOUR);
+  };
+
+  const meeting = totalFor('meeting');
+  const outreach = totalFor('outreach');
+  return { meeting, outreach, total: round2(meeting + outreach) };
+}
+
+/**
+ * Compares a member's meeting attendance with required meetings completed so far this season.
+ * Optional extra meetings add recorded hours but do not change required pace. Excused required
+ * meetings reduce the expected-hours target for the elapsed portion of the schedule.
  */
 export function calculateMeetingProgress(
   meetings: ProgressMeeting[],
@@ -76,8 +138,9 @@ export function calculateMeetingProgress(
   requirements: MeetingRequirements,
   now: Date,
 ): MeetingProgress {
-  const completed = meetings.filter((meeting) => meeting.endsAt <= now);
-  const scheduledMeetingHours = meetings.reduce(
+  const requiredMeetings = meetings.filter((meeting) => meeting.required);
+  const completed = requiredMeetings.filter((meeting) => meeting.endsAt <= now);
+  const scheduledMeetingHours = requiredMeetings.reduce(
     (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
     0,
   );
@@ -85,9 +148,20 @@ export function calculateMeetingProgress(
     (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
     0,
   );
-  const share = scheduledMeetingHours > 0 ? completedMeetingHours / scheduledMeetingHours : 0;
+  const excusedHours = completed.reduce(
+    (total, meeting) =>
+      total +
+      (meetingOutcome(meeting, records) === 'excused'
+        ? hoursBetween(meeting.startsAt, meeting.endsAt)
+        : 0),
+    0,
+  );
+  const eligibleShare =
+    scheduledMeetingHours > 0
+      ? Math.max(0, completedMeetingHours - excusedHours) / scheduledMeetingHours
+      : 0;
   const expected = (required: number | null) =>
-    required === null ? null : round2(Math.min(required, required * share));
+    required === null ? null : round2(Math.min(required, required * eligibleShare));
 
   const outcomes = completed.map((meeting) => meetingOutcome(meeting, records));
   return {

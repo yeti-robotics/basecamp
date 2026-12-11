@@ -85,6 +85,27 @@
       "when": 1795201358186,
       "tag": "0011_sad_millenium_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796001335771,
+      "tag": "0012_outreach_registration",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796001713366,
+      "tag": "0013_outreach_credit",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796083610359,
+      "tag": "0014_outreach_credit_integrity",
+      "breakpoints": true
     }
   ]
 }

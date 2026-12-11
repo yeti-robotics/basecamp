@@ -1,0 +1,79 @@
+// Only the browser suite launches this loopback server. The normal app owns OAuth,
+// its signing key, session creation hooks, storage, authorization and HTTP routes.
+import { NestFactory } from '@nestjs/core';
+
+if (
+  !/^postgresql:\/\/e2e:[a-f0-9]{64}@127\.0\.0\.1:\d+\/basecamp_e2e_[a-f0-9]{16}$/.test(
+    process.env.DATABASE_URL ?? '',
+  )
+) {
+  throw new Error('Start the browser suite with pnpm test:e2e.');
+}
+
+const profiles = new Map([
+  [
+    'credit-student',
+    { id: '100000000000000006', username: 'Credit Student', email: 'credit@example.invalid' },
+  ],
+  [
+    'mentor',
+    { id: '100000000000000002', username: 'Fixture Mentor', email: 'mentor@example.invalid' },
+  ],
+  [
+    'mobile-student',
+    { id: '100000000000000004', username: 'Mobile Student', email: 'mobile@example.invalid' },
+  ],
+  [
+    'admin',
+    { id: '100000000000000005', username: 'Fixture Admin', email: 'admin@example.invalid' },
+  ],
+  [
+    'new-student',
+    { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
+  ],
+]);
+
+globalThis.fetch = async (input, init) => {
+  const req = new Request(input, init);
+  const url = new URL(req.url);
+  if (url.origin !== 'https://discord.com') throw new Error(`Unexpected fetch to ${url.origin}`);
+  if (url.pathname === '/api/oauth2/token' && req.method === 'POST') {
+    const code = new URLSearchParams(await req.text()).get('code');
+    if (profiles.has(code)) {
+      return Response.json({
+        access_token: code,
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'identify email guilds.members.read',
+      });
+    }
+  }
+  const profile = profiles.get(req.headers.get('authorization')?.replace(/^Bearer /, ''));
+  if (profile && url.pathname === '/api/users/@me') {
+    return Response.json({ ...profile, verified: true, avatar: null, discriminator: '0' });
+  }
+  if (
+    profile &&
+    url.pathname === `/api/v10/users/@me/guilds/${process.env.DISCORD_GUILD_ID}/member`
+  ) {
+    return Response.json({ user: { id: profile.id } });
+  }
+  throw new Error(`Unexpected Discord request: ${req.method} ${url.pathname}`);
+};
+
+// Load the application after installing the provider fixture so even clients which
+// capture fetch at import time cannot contact Discord.
+const { AppModule } = await import('../dist/src/app.module.js');
+const { AUTH } = await import('../dist/src/auth/auth.module.js');
+const { configureHttp } = await import('../dist/src/configure-http.js');
+const app = await NestFactory.create(AppModule, { bodyParser: false });
+configureHttp(app, app.get(AUTH));
+app.use('/api/attendance/overview', (req, res, next) => {
+  // The dashboard fetches the overview server-side and forwards the browser's cookies.
+  if (req.headers.cookie?.split(/;\s*/).includes('e2e-fail-attendance-overview=1')) {
+    return res.sendStatus(503);
+  }
+  next();
+});
+app.enableShutdownHooks();
+await app.listen(43171, '127.0.0.1');

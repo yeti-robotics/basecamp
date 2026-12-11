@@ -2,6 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import type { Season } from '@/lib/seasons';
 
 type SeasonManagerProps = {
@@ -44,6 +49,10 @@ export function SeasonManager({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage('');
+    if (!startsOn || !endsOn) {
+      setMessage('Start and end dates are required.');
+      return;
+    }
     const editing = editingId !== null;
     const response = await fetch(editing ? `/api/seasons/${editingId}` : '/api/seasons', {
       method: editing ? 'PATCH' : 'POST',
@@ -64,128 +73,131 @@ export function SeasonManager({
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl px-6 py-12 text-white">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
+    >
       <header>
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-cyan-300">Team setup</p>
+        <p className="text-sm font-medium uppercase tracking-[0.18em] text-yeti-blue">Team setup</p>
         <h1 className="mt-2 text-3xl font-semibold">Seasons</h1>
-        <p className="mt-2 text-zinc-400">
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
           Manage the date range for each team year. Roster assignments are recorded separately for
           every season.
         </p>
       </header>
 
       {seasons.length === 0 && (
-        <p className="mt-8 rounded-lg border border-zinc-700 p-4 text-zinc-300">
+        <p className="mt-8 rounded-lg border bg-card p-4 text-sm text-muted-foreground">
           No season is active today.
         </p>
       )}
 
       <section aria-label="Season history" className="mt-8 space-y-3">
         {seasons.map((season) => (
-          <article key={season.id} className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-3">
-                  <h2 className="text-xl font-medium">{season.name}</h2>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs ${
-                      season.id === currentSeasonId
-                        ? 'bg-cyan-950 text-cyan-200'
-                        : 'bg-zinc-800 text-zinc-300'
-                    }`}
-                  >
-                    {season.period === 'past'
-                      ? 'Past season'
-                      : season.period === 'upcoming'
-                        ? 'Upcoming season'
-                        : 'Current season'}
-                  </span>
+          <Card key={season.id}>
+            <CardContent className="p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-xl font-medium">{season.name}</h2>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs ${
+                        season.id === currentSeasonId
+                          ? 'bg-yeti-blue/15 text-yeti-blue'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {season.period === 'past'
+                        ? 'Past season'
+                        : season.period === 'upcoming'
+                          ? 'Upcoming season'
+                          : 'Current season'}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {formatDate(season.startsOn)} – {formatDate(season.endsOn)}
+                  </p>
                 </div>
-                <p className="mt-2 text-sm text-zinc-400">
-                  {formatDate(season.startsOn)} – {formatDate(season.endsOn)}
-                </p>
+                {canManage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => beginEdit(season)}
+                  >
+                    Edit
+                  </Button>
+                )}
               </div>
-              {canManage && (
-                <button
-                  type="button"
-                  className="rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800"
-                  onClick={() => beginEdit(season)}
-                >
-                  Edit
-                </button>
-              )}
-            </div>
-          </article>
+            </CardContent>
+          </Card>
         ))}
       </section>
 
       {canCreate && (
-        <section className="mt-10 rounded-lg border border-zinc-800 bg-zinc-900/40 p-5">
-          <h2 className="text-xl font-medium">
-            {editingId === null ? 'Add a season' : 'Edit season'}
-          </h2>
-          <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="grid gap-2 text-sm text-zinc-300 sm:col-span-2">
-              Season name
-              <input
-                required
-                aria-label="Season name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-white"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-zinc-300">
-              Start date
-              <input
-                required
-                aria-label="Start date"
-                type="date"
-                value={startsOn}
-                onChange={(event) => setStartsOn(event.target.value)}
-                className="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-white"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-zinc-300">
-              End date
-              <input
-                required
-                aria-label="End date"
-                type="date"
-                value={endsOn}
-                onChange={(event) => setEndsOn(event.target.value)}
-                className="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-white"
-              />
-            </label>
-            {message && (
-              <p role="alert" className="text-sm text-rose-300 sm:col-span-2">
-                {message}
-              </p>
-            )}
-            <div className="flex gap-3 sm:col-span-2">
-              <button
-                type="submit"
-                className="rounded-md bg-cyan-700 px-4 py-2 font-medium hover:bg-cyan-600"
-              >
-                {editingId === null ? 'Create season' : 'Save season'}
-              </button>
-              {editingId !== null && (
-                <button
-                  type="button"
-                  className="rounded-md border border-zinc-700 px-4 py-2"
-                  onClick={() => {
-                    setEditingId(null);
-                    setName('');
-                    setStartsOn(suggestedDates.startsOn);
-                    setEndsOn(suggestedDates.endsOn);
-                  }}
-                >
-                  Cancel
-                </button>
+        <Card className="mt-10">
+          <CardHeader>
+            <CardTitle>{editingId === null ? 'Add a season' : 'Edit season'}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+              <Label className="grid gap-2 sm:col-span-2">
+                Season name
+                <Input
+                  required
+                  aria-label="Season name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Label>
+              <Label htmlFor="season-start-date" className="grid gap-2">
+                Start date
+                <DatePicker
+                  id="season-start-date"
+                  label="Start date"
+                  required
+                  value={startsOn}
+                  onValueChange={setStartsOn}
+                />
+              </Label>
+              <Label htmlFor="season-end-date" className="grid gap-2">
+                End date
+                <DatePicker
+                  id="season-end-date"
+                  label="End date"
+                  required
+                  value={endsOn}
+                  onValueChange={setEndsOn}
+                />
+              </Label>
+              {message && (
+                <p role="alert" className="text-sm text-destructive sm:col-span-2">
+                  {message}
+                </p>
               )}
-            </div>
-          </form>
-        </section>
+              <div className="flex gap-3 sm:col-span-2">
+                <Button type="submit">
+                  {editingId === null ? 'Create season' : 'Save season'}
+                </Button>
+                {editingId !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditingId(null);
+                      setName('');
+                      setStartsOn(suggestedDates.startsOn);
+                      setEndsOn(suggestedDates.endsOn);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </form>
+          </CardContent>
+        </Card>
       )}
     </main>
   );

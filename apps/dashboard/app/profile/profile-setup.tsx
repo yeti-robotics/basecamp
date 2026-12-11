@@ -1,21 +1,33 @@
 'use client';
 
+import { Pencil } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { Brand } from '@/components/Brand';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-export function ProfileSetup({ initialName }: { initialName: string }) {
+function PreferredNameForm({
+  initialName,
+  onSaved,
+}: {
+  initialName: string;
+  onSaved?: () => void;
+}) {
   const router = useRouter();
-  const [name, setName] = useState(initialName);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const saveLabel = initialName ? 'Save changes' : 'Save and continue';
+
+  // The server-rendered form can appear before React attaches its submit handler.
+  useEffect(() => setReady(true), []);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const name = new FormData(event.currentTarget).get('preferredName');
     setError('');
     setPending(true);
     try {
@@ -34,7 +46,8 @@ export function ProfileSetup({ initialName }: { initialName: string }) {
         setError('Could not save your name.');
         return;
       }
-      router.replace('/');
+      if (onSaved) onSaved();
+      else router.replace('/');
       router.refresh();
     } catch {
       setError('Could not save your name. Check your connection and try again.');
@@ -44,10 +57,45 @@ export function ProfileSetup({ initialName }: { initialName: string }) {
   }
 
   return (
-    <main className="grid min-h-svh place-items-center bg-background px-5 py-12">
+    <form className="grid gap-4" onSubmit={submit}>
+      <Label className="grid gap-2">
+        Preferred name
+        <Input
+          autoComplete="name"
+          autoFocus
+          name="preferredName"
+          maxLength={80}
+          required
+          defaultValue={initialName}
+          readOnly={!ready}
+        />
+      </Label>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <Button type="submit" disabled={!ready || pending}>
+        {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
+      </Button>
+      {initialName && !onSaved && (
+        <a href="/" className="text-center text-sm text-muted-foreground underline">
+          Back to dashboard
+        </a>
+      )}
+    </form>
+  );
+}
+
+export function ProfileSetup({ initialName }: { initialName: string }) {
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="grid place-items-center bg-background px-5 py-12"
+    >
       <div className="w-full max-w-md">
-        <Brand />
-        <Card className="mt-8">
+        <Card>
           <CardHeader>
             <CardTitle>
               {initialName ? 'Your preferred name' : 'What should we call you?'}
@@ -57,35 +105,28 @@ export function ProfileSetup({ initialName }: { initialName: string }) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form className="grid gap-4" onSubmit={submit}>
-              <Label className="grid gap-2">
-                Preferred name
-                <Input
-                  autoComplete="name"
-                  autoFocus
-                  maxLength={80}
-                  required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </Label>
-              {error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" disabled={pending}>
-                {pending ? 'Saving…' : initialName ? 'Save changes' : 'Save and continue'}
-              </Button>
-              {initialName && (
-                <a href="/" className="text-center text-sm text-muted-foreground underline">
-                  Back to dashboard
-                </a>
-              )}
-            </form>
+            <PreferredNameForm initialName={initialName} />
           </CardContent>
         </Card>
       </div>
     </main>
+  );
+}
+
+export function EditPreferredName({ initialName }: { initialName: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button">
+          <Pencil aria-hidden="true" />
+          Edit name
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="Edit preferred name">
+        <PreferredNameForm initialName={initialName} onSaved={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
   );
 }

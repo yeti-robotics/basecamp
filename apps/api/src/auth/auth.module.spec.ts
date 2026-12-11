@@ -11,10 +11,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('better-auth', () => ({ betterAuth: mocks.betterAuth }));
 vi.mock('better-auth/plugins', () => ({ admin: mocks.admin }));
 vi.mock('@better-auth/drizzle-adapter', () => ({ drizzleAdapter: mocks.drizzleAdapter }));
+vi.mock('../seasons/ensure-season-membership.js', () => ({
+  ensureSeasonMembership: vi.fn(),
+}));
 
 import { AccessService } from '../access/access.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import * as authSchema from '../database/schema/auth.js';
+import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { AUTH, AuthModule, DISCORD_ADMISSION } from './auth.module.js';
 
 const validSettings = {
@@ -57,6 +61,20 @@ describe('AuthModule', () => {
       .useValue(access)
       .compile();
   }
+
+  it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
+    await makeModule({ ...validSettings, BASECAMP_TIME_ZONE: 'America/New_York' });
+    const options = mocks.betterAuth.mock.calls[0][0];
+    await options.databaseHooks.session.create.after({ userId: 'returning-mentor' });
+
+    expect(ensureSeasonMembership).toHaveBeenCalledWith(
+      database.db,
+      { verifyLinked: expect.any(Function) },
+      'returning-mentor',
+      expect.any(Date),
+      'America/New_York',
+    );
+  });
 
   it('builds Better Auth with the injected Drizzle client and auth schema', async () => {
     const module = await makeModule(validSettings);

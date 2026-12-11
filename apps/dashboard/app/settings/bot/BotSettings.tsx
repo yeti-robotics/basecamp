@@ -55,6 +55,7 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
   useEffect(() => {
     if (!status.desiredEnabled) return;
     const controller = new AbortController();
+    let timeout: number;
     const poll = async () => {
       try {
         const response = await fetch('/api/settings/bot', {
@@ -63,22 +64,26 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
         });
         if (response.ok) {
           const next = safeBotStatus(await response.json());
-          if (next) setStatus(next);
+          if (next && !controller.signal.aborted && pendingRequests.current.size === 0) {
+            setStatus(next);
+          }
         }
       } catch {
         // A later poll can recover without exposing a server or Discord error.
+      } finally {
+        if (!controller.signal.aborted) timeout = window.setTimeout(poll, 1000);
       }
     };
-    void poll();
-    const interval = window.setInterval(
-      () => void poll(),
-      status.connection === 'connected' ? 5000 : 1000,
-    );
+    if (status.connection === 'connected' || status.connection === 'off') {
+      timeout = window.setTimeout(poll, 1000);
+    } else {
+      void poll();
+    }
     return () => {
       controller.abort();
-      window.clearInterval(interval);
+      window.clearTimeout(timeout);
     };
-  }, [status.connection, status.desiredEnabled]);
+  }, [status.connection]);
 
   async function updateEnabled(enabled: boolean) {
     const requestKey = `enabled:${enabled}`;

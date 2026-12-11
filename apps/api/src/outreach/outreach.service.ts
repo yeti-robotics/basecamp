@@ -1,0 +1,426 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { and, asc, count, eq, gt, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { authorizationLock } from '../access/authorization-lock.js';
+import { type AppDatabase, DatabaseService } from '../database/database.service.js';
+import {
+  attendance,
+  events,
+  outreachRegistrations,
+  season_memberships,
+  seasons,
+  user,
+} from '../database/schema/index.js';
+import { type EventInput, EventsService } from '../events/events.service.js';
+import { localDateInTimeZone } from '../seasons/season-timezone.js';
+import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
+
+const creditedHours = sql<number>`coalesce(round(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 2), 0)::float8`;
+
+export type OpportunityInput = Omit<EventInput, 'eventType' | 'hourCategory' | 'seasonId'> & {
+  capacity: number;
+  registrationClosesAt: string;
+  supervisorUserId: string;
+};
+
+type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
+
+const isStaff = (role?: string) => role === 'mentor' || role === 'team_admin';
+const isStudent = (role?: string) => role === 'student' || role === 'student_leader';
+
+@Injectable()
+export class OutreachService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly config: ConfigService,
+    private readonly eventService: EventsService,
+  ) {}
+
+  async list(actorId: string) {
+    const db = this.database.db;
+    const now = new Date();
+    const current = await this.currentSeason(db, now);
+    const role = current ? await this.role(db, actorId, current.id, now) : undefined;
+    const canManage = isStaff(role);
+    const available = db
+      .select({
+        id: events.id,
+        seasonId: seasons.id,
+        seasonName: seasons.name,
+        name: events.name,
+        description: events.description,
+        location: events.location,
+        startsAt: events.starts_at,
+        endsAt: events.ends_at,
+        status: events.status,
+        capacity: events.outreach_capacity,
+        registrationClosesAt: events.registration_closes_at,
+        supervisorUserId: events.supervisor_user_id,
+        supervisor: sql<string | null>`coalesce(${user.preferredName}, ${user.name})`,
+        registeredAt: outreachRegistrations.registered_at,
+        withdrawnAt: outreachRegistrations.withdrawn_at,
+        creditedHours,
+        registeredCount: sql<number>`(select count(*)::int from outreach_registrations r where r.event_id = ${events.id} and r.withdrawn_at is null)`,
+      })
+      .from(events)
+      .innerJoin(seasons, eq(events.season_id, seasons.id))
+      .leftJoin(user, eq(events.supervisor_user_id, user.id))
+      .leftJoin(
+        outreachRegistrations,
+        and(
+          eq(outreachRegistrations.event_id, events.id),
+          eq(outreachRegistrations.user_id, actorId),
+        ),
+      )
+      .leftJoin(attendance, eq(outreachRegistrations.attendance_id, attendance.id))
+      .where(
+        and(
+          isNotNull(events.outreach_capacity),
+          canManage
+            ? undefined
+            : or(
+                isNotNull(outreachRegistrations.registered_at),
+                current && isStudent(role)
+                  ? and(
+                      eq(events.season_id, current.id),
+                      eq(events.status, 'scheduled'),
+                      gt(events.starts_at, now),
+                    )
+                  : sql`false`,
+              ),
+        ),
+      )
+      .orderBy(asc(events.starts_at), asc(events.id));
+    const supervisors =
+      current && canManage
+        ? db
+            .select({
+              id: user.id,
+              name: sql<string>`coalesce(${user.preferredName}, ${user.name})`,
+            })
+            .from(season_memberships)
+            .innerJoin(user, eq(season_memberships.user_id, user.id))
+            .where(
+              and(
+                this.activeMembership(current.id, now),
+                sql`${user.banned} IS NOT TRUE`,
+                or(
+                  eq(season_memberships.role, 'mentor'),
+                  eq(season_memberships.role, 'team_admin'),
+                ),
+              ),
+            )
+            .orderBy(asc(user.name))
+        : [];
+    const [opportunities, eligibleSupervisors] = await Promise.all([available, supervisors]);
+    return {
+      seasonId: current?.id ?? null,
+      canManage,
+      canRegister: isStudent(role),
+      opportunities,
+      supervisors: eligibleSupervisors,
+    };
+  }
+
+  async save(actorId: string, input: OpportunityInput, id?: number) {
+    return this.transaction(async (tx, now) => {
+      const season = await this.requireStaff(tx, actorId, now);
+      if (!input || typeof input !== 'object')
+        throw new BadRequestException('Opportunity details are required');
+      const event = this.eventService.normalizeCreate({
+        ...input,
+        seasonId: season.id,
+        eventType: 'outreach',
+        hourCategory: 'outreach',
+      });
+      if (
+        event.startsAt <= now ||
+        localDateInTimeZone(event.startsAt, this.timeZone()) < season.starts_on ||
+        localDateInTimeZone(event.endsAt, this.timeZone()) > season.ends_on
+      ) {
+        throw new BadRequestException(
+          'Schedule the opportunity within the current season and in the future',
+        );
+      }
+      if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 10_000) {
+        throw new BadRequestException('Capacity must be between 1 and 10,000');
+      }
+      const deadline = new Date(input.registrationClosesAt);
+      if (
+        typeof input.registrationClosesAt !== 'string' ||
+        !Number.isFinite(+deadline) ||
+        deadline > event.startsAt
+      ) {
+        throw new BadRequestException('Registration deadline must be on or before the start time');
+      }
+      if (
+        typeof input.supervisorUserId !== 'string' ||
+        !isStaff(await this.role(tx, input.supervisorUserId, season.id, now))
+      ) {
+        throw new BadRequestException('Select an active mentor or Team Admin as supervisor');
+      }
+      const values = {
+        name: event.name,
+        description: event.description,
+        location: event.location,
+        starts_at: event.startsAt,
+        ends_at: event.endsAt,
+        outreach_capacity: input.capacity,
+        registration_closes_at: deadline,
+        supervisor_user_id: input.supervisorUserId,
+        updated_at: now,
+      };
+      if (id === undefined) {
+        const [created] = await tx
+          .insert(events)
+          .values({
+            ...values,
+            season_id: season.id,
+            event_type: 'outreach',
+            hour_category: 'outreach',
+            created_by: actorId,
+          })
+          .returning({ id: events.id });
+        return created;
+      }
+      const before = await this.opportunity(tx, id);
+      if (
+        before.season_id !== season.id ||
+        before.status !== 'scheduled' ||
+        before.starts_at <= now
+      ) {
+        throw new ConflictException(
+          'Only upcoming opportunities in the current season can be edited',
+        );
+      }
+      if (input.capacity < (await this.registeredCount(tx, id))) {
+        throw new ConflictException('Capacity cannot be lower than the number already registered');
+      }
+      await tx.update(events).set(values).where(eq(events.id, id));
+      return { id };
+    });
+  }
+
+  async cancel(actorId: string, id: number) {
+    return this.transaction(async (tx, now) => {
+      const season = await this.requireStaff(tx, actorId, now);
+      const event = await this.opportunity(tx, id);
+      if (event.season_id !== season.id || event.starts_at <= now) {
+        throw new ConflictException(
+          'Only upcoming opportunities in the current season can be cancelled',
+        );
+      }
+      await tx
+        .update(events)
+        .set({ status: 'cancelled', updated_at: now })
+        .where(eq(events.id, id));
+      return { id };
+    });
+  }
+
+  register(actorId: string, id: number) {
+    return this.changeRegistration(actorId, id, actorId, true, false);
+  }
+
+  withdraw(actorId: string, id: number) {
+    return this.changeRegistration(actorId, id, actorId, false, false);
+  }
+
+  manageParticipant(actorId: string, id: number, userId: string, registered: unknown) {
+    if (typeof registered !== 'boolean')
+      throw new BadRequestException('Registered must be a boolean');
+    return this.changeRegistration(actorId, id, userId, registered, true);
+  }
+
+  credit(actorId: string, id: number, userId: string, input: CreditInput, correction: boolean) {
+    return this.transaction(async (tx, now) => {
+      await this.requireStaff(tx, actorId, now);
+      const event = await this.opportunity(tx, id);
+      return writeOutreachCredit(tx, actorId, userId, event, now, input, correction);
+    });
+  }
+
+  async eligibleParticipants(actorId: string, id: number) {
+    const db = this.database.db;
+    const now = new Date();
+    const season = await this.requireStaff(db, actorId, now);
+    const event = await this.opportunity(db, id);
+    if (event.season_id !== season.id || event.starts_at <= now || event.status !== 'scheduled')
+      return [];
+    return db
+      .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
+      .from(season_memberships)
+      .innerJoin(user, eq(season_memberships.user_id, user.id))
+      .where(
+        and(
+          this.activeMembership(season.id, now),
+          sql`${user.banned} IS NOT TRUE`,
+          or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
+        ),
+      )
+      .orderBy(asc(user.name), asc(user.id));
+  }
+
+  async participants(actorId: string, id: number) {
+    const db = this.database.db;
+    await this.requireStaff(db, actorId, new Date());
+    await this.opportunity(db, id);
+    return db
+      .select({
+        userId: user.id,
+        name: sql<string>`coalesce(${user.preferredName}, ${user.name})`,
+        registeredAt: outreachRegistrations.registered_at,
+        withdrawnAt: outreachRegistrations.withdrawn_at,
+        attendanceId: outreachRegistrations.attendance_id,
+        checkedInAt: attendance.checked_in_at,
+        checkedOutAt: attendance.checked_out_at,
+        creditedHours,
+      })
+      .from(outreachRegistrations)
+      .innerJoin(user, eq(outreachRegistrations.user_id, user.id))
+      .leftJoin(attendance, eq(outreachRegistrations.attendance_id, attendance.id))
+      .where(eq(outreachRegistrations.event_id, id))
+      .orderBy(asc(user.name), asc(user.id));
+  }
+
+  private changeRegistration(
+    actorId: string,
+    id: number,
+    userId: string,
+    registered: boolean,
+    managed: boolean,
+  ) {
+    return this.transaction(async (tx, now) => {
+      const season = managed
+        ? await this.requireStaff(tx, actorId, now)
+        : await this.currentSeason(tx, now);
+      const event = await this.opportunity(tx, id);
+      if (
+        !season ||
+        event.season_id !== season.id ||
+        (!managed && !isStudent(await this.role(tx, userId, season.id, now)))
+      ) {
+        throw new ForbiddenException(
+          'An active student membership in the opportunity season is required',
+        );
+      }
+      if (event.status !== 'scheduled' || event.starts_at <= now) {
+        throw new ConflictException('This opportunity has already started or was cancelled');
+      }
+      const target = and(
+        eq(outreachRegistrations.event_id, id),
+        eq(outreachRegistrations.user_id, userId),
+      );
+      if (!registered) {
+        await tx
+          .update(outreachRegistrations)
+          .set({ withdrawn_at: now })
+          .where(and(target, isNull(outreachRegistrations.withdrawn_at)));
+        return { registered };
+      }
+      const [existing] = await tx.select().from(outreachRegistrations).where(target);
+      if (existing && existing.withdrawn_at === null) return { registered };
+      if (
+        (!managed && event.registration_closes_at && event.registration_closes_at <= now) ||
+        !isStudent(await this.role(tx, userId, season.id, now))
+      ) {
+        throw new ForbiddenException('Registration is closed or the member is ineligible');
+      }
+      if (
+        event.outreach_capacity === null ||
+        (await this.registeredCount(tx, id)) >= event.outreach_capacity
+      ) {
+        throw new ConflictException('This opportunity is full');
+      }
+      await tx
+        .insert(outreachRegistrations)
+        .values({ event_id: id, user_id: userId, registered_at: now })
+        .onConflictDoUpdate({
+          target: [outreachRegistrations.event_id, outreachRegistrations.user_id],
+          set: { registered_at: now, withdrawn_at: null },
+        });
+      return { registered };
+    });
+  }
+
+  private async registeredCount(tx: Transaction, id: number) {
+    const [result] = await tx
+      .select({ count: count() })
+      .from(outreachRegistrations)
+      .where(
+        and(eq(outreachRegistrations.event_id, id), isNull(outreachRegistrations.withdrawn_at)),
+      );
+    return result?.count ?? 0;
+  }
+
+  private async opportunity(tx: Transaction, id: number) {
+    const [event] = await tx
+      .select()
+      .from(events)
+      .where(and(eq(events.id, id), isNotNull(events.outreach_capacity)));
+    if (!event) throw new NotFoundException('Outreach opportunity not found');
+    return event;
+  }
+
+  private transaction<T>(operation: (tx: Transaction, now: Date) => Promise<T>) {
+    return this.database.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext('basecamp-season-dates'))`);
+      await tx.execute(authorizationLock());
+      return operation(tx, new Date());
+    });
+  }
+
+  private async requireStaff(tx: Transaction, actorId: string, now: Date) {
+    const season = await this.currentSeason(tx, now);
+    if (!season || !isStaff(await this.role(tx, actorId, season.id, now))) {
+      throw new ForbiddenException('Only active mentors and Team Admins can manage outreach');
+    }
+    return season;
+  }
+
+  private async currentSeason(tx: Transaction, now: Date) {
+    const date = localDateInTimeZone(now, this.timeZone());
+    const [season] = await tx
+      .select()
+      .from(seasons)
+      .where(and(lte(seasons.starts_on, date), gte(seasons.ends_on, date)))
+      .limit(1);
+    return season;
+  }
+
+  private async role(tx: Transaction, userId: string, seasonId: number, now: Date) {
+    const [membership] = await tx
+      .select({ role: season_memberships.role })
+      .from(season_memberships)
+      .innerJoin(user, eq(season_memberships.user_id, user.id))
+      .where(
+        and(
+          this.activeMembership(seasonId, now),
+          eq(user.id, userId),
+          sql`${user.banned} IS NOT TRUE`,
+        ),
+      )
+      .limit(1);
+    return membership?.role;
+  }
+
+  private activeMembership(seasonId: number, now: Date) {
+    return and(
+      eq(season_memberships.season_id, seasonId),
+      eq(season_memberships.state, 'active'),
+      lte(season_memberships.joined_at, now),
+      lte(season_memberships.started_at, now),
+      or(isNull(season_memberships.ended_at), gt(season_memberships.ended_at, now)),
+    );
+  }
+
+  private timeZone() {
+    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
+  }
+}
