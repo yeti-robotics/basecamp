@@ -4,7 +4,7 @@ import { AccessController } from './access.controller.js';
 
 const auth = { api: { getSession: vi.fn() } };
 const access = { isSuspended: vi.fn(), suspend: vi.fn(), restore: vi.fn() };
-const authorization = { accessFor: vi.fn() };
+const authorization = { allows: vi.fn() };
 const request = { headers: { cookie: 'session=test' } } as never;
 
 function makeController() {
@@ -16,11 +16,11 @@ describe('AccessController', () => {
     vi.clearAllMocks();
     auth.api.getSession.mockResolvedValue({ user: { id: 'admin-1' } });
     access.isSuspended.mockResolvedValue(false);
-    authorization.accessFor.mockResolvedValue({ canManage: true });
+    authorization.allows.mockResolvedValue(true);
   });
 
   it('requires an active Team Admin to suspend and restore accounts', async () => {
-    authorization.accessFor.mockResolvedValue({ canManage: false });
+    authorization.allows.mockResolvedValue(false);
     await expect(makeController().suspend(request, 'member-1', {})).rejects.toBeInstanceOf(
       ForbiddenException,
     );

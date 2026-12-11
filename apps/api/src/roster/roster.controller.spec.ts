@@ -38,11 +38,7 @@ describe('RosterController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     memberContext.authenticate.mockResolvedValue('member-1');
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     roster.currentRoster.mockResolvedValue(current);
     roster.listSeasons.mockResolvedValue([]);
     roster.seasonRoster.mockResolvedValue({ season: current.season, members: current.members });
@@ -67,17 +63,11 @@ describe('RosterController', () => {
   });
 
   it('allows only a Team Admin to read past rosters', async () => {
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(makeController().season(request, 2)).rejects.toBeInstanceOf(ForbiddenException);
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(
+      new Set(['roster.view', 'season.view', 'team.manage']),
+    );
     await expect(makeController().season(request, 2)).resolves.toEqual({
       season: current.season,
       members: current.members,
@@ -85,11 +75,7 @@ describe('RosterController', () => {
   });
 
   it('prevents Students and Student Leaders from enumerating the roster', async () => {
-    authorization.accessFor.mockResolvedValue({
-      canView: false,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set([]));
     await expect(makeController().current(request, 'false')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
@@ -133,19 +119,13 @@ describe('RosterController', () => {
   });
 
   it('does not include removed members unless a Team Admin explicitly requests them', async () => {
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(makeController().current(request, 'true')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(
+      new Set(['roster.view', 'season.view', 'team.manage']),
+    );
     await makeController().current(request, 'true');
     expect(roster.currentRoster).toHaveBeenLastCalledWith(true);
   });
@@ -159,19 +139,13 @@ describe('RosterController', () => {
 
   it('allows only Team Admins to correct current and explicitly selected past assignments', async () => {
     const input = { role: 'student_leader', studentExperience: 'veteran' };
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(makeController().updateCurrent(request, 5, input as never)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(
+      new Set(['roster.view', 'season.view', 'team.manage']),
+    );
     roster.updateCurrentMember.mockResolvedValue({ id: 5 });
     roster.updateSeasonMember.mockResolvedValue({ id: 5 });
     await expect(makeController().updateCurrent(request, 5, input as never)).resolves.toEqual({
@@ -185,17 +159,11 @@ describe('RosterController', () => {
   });
 
   it('requires Team Admin access for season removal and restoration', async () => {
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: false,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(makeController().remove(request, 5)).rejects.toBeInstanceOf(ForbiddenException);
-    authorization.accessFor.mockResolvedValue({
-      canView: true,
-      canManage: true,
-      canBootstrap: false,
-    });
+    authorization.accessFor.mockResolvedValue(
+      new Set(['roster.view', 'season.view', 'team.manage']),
+    );
     roster.removeCurrentMember.mockResolvedValue({ id: 5, state: 'removed' });
     roster.restoreCurrentMember.mockResolvedValue({ id: 5, state: 'active' });
     await expect(makeController().remove(request, 5)).resolves.toMatchObject({ state: 'removed' });

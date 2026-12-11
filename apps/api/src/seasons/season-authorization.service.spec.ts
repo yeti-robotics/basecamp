@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 
 const select = vi.fn();
@@ -28,32 +28,28 @@ function makeService() {
 describe('SeasonAuthorizationService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-01T12:00:00Z'));
     bootstrap.bootstrapDiscordIdForUser.mockResolvedValue(null);
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it('retains admin access for the prior admin while the new season membership is not created yet', async () => {
     select
       .mockReturnValueOnce(query([current, previous]))
       .mockReturnValueOnce(query([]))
       .mockReturnValueOnce(query([{ role: 'team_admin', state: 'active' }]));
-    await expect(makeService().accessFor('user-1')).resolves.toEqual({
-      canView: true,
-      canManage: true,
-      canManageAttendance: true,
-      canBootstrap: false,
-    });
+    await expect(makeService().accessFor('user-1')).resolves.toEqual(
+      new Set(['attendance.manage', 'roster.view', 'season.view', 'team.manage']),
+    );
   });
 
   it('does not fall back when the current season explicitly marks a user removed', async () => {
     select
       .mockReturnValueOnce(query([current, previous]))
       .mockReturnValueOnce(query([{ role: 'team_admin', state: 'removed' }]));
-    await expect(makeService().accessFor('user-1')).resolves.toEqual({
-      canView: false,
-      canManage: false,
-      canManageAttendance: false,
-      canBootstrap: false,
-    });
+    await expect(makeService().accessFor('user-1')).resolves.toEqual(new Set());
     expect(select).toHaveBeenCalledTimes(2);
   });
 
@@ -61,12 +57,16 @@ describe('SeasonAuthorizationService', () => {
     select
       .mockReturnValueOnce(query([previous]))
       .mockReturnValueOnce(query([{ role: 'mentor', state: 'active' }]));
-    await expect(makeService().accessFor('user-1')).resolves.toEqual({
-      canView: true,
-      canManage: false,
-      canManageAttendance: true,
-      canBootstrap: false,
-    });
+    await expect(makeService().accessFor('user-1')).resolves.toEqual(
+      new Set(['attendance.manage', 'roster.view', 'season.view']),
+    );
+  });
+
+  it.each(['student', 'student_leader'])('gives %s no staff permissions', async (role) => {
+    select
+      .mockReturnValueOnce(query([previous]))
+      .mockReturnValueOnce(query([{ role, state: 'active' }]));
+    await expect(makeService().accessFor('user-1')).resolves.toEqual(new Set());
   });
 
   it('does not give bootstrap-only users permission to manage attendance', async () => {
@@ -74,12 +74,9 @@ describe('SeasonAuthorizationService', () => {
     select.mockReturnValueOnce(query([])).mockReturnValueOnce(query([]));
     const service = makeService();
 
-    await expect(service.accessFor('user-1')).resolves.toEqual({
-      canView: true,
-      canManage: false,
-      canManageAttendance: false,
-      canBootstrap: true,
-    });
-    await expect(service.canManageAttendance('user-1')).resolves.toBe(false);
+    await expect(service.accessFor('user-1')).resolves.toEqual(
+      new Set(['roster.view', 'season.bootstrap', 'season.view']),
+    );
+    await expect(service.allows('user-1', 'attendance.manage')).resolves.toBe(false);
   });
 });

@@ -46,8 +46,8 @@ export class AccessController {
     if (!session || (await this.access.isSuspended(session.user.id))) {
       throw new UnauthorizedException();
     }
-    const permissions = await this.authorization.accessFor(session.user.id);
-    if (!permissions.canManage) throw new ForbiddenException('Team Admin access is required');
+    if (!(await this.authorization.allows(session.user.id, 'team.manage')))
+      throw new ForbiddenException('Team Admin access is required');
     return session.user.id;
   }
 }

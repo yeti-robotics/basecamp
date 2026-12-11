@@ -46,7 +46,7 @@ function updateQuery(rows: unknown[]) {
 
 const database = { select: vi.fn(), transaction: vi.fn() };
 const tx = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-const authorization = { canManageAttendance: vi.fn() };
+const authorization = { allows: vi.fn() };
 
 const storedRow = {
   id: 7,
@@ -88,7 +88,7 @@ function makeService() {
 describe('AttendanceRecordsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authorization.canManageAttendance.mockResolvedValue(true);
+    authorization.allows.mockResolvedValue(true);
     database.transaction.mockImplementation(async (callback: (t: typeof tx) => unknown) =>
       callback(tx),
     );
@@ -96,10 +96,10 @@ describe('AttendanceRecordsService', () => {
 
   describe('list', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().list('student-1')).rejects.toBeInstanceOf(ForbiddenException);
-      expect(authorization.canManageAttendance).toHaveBeenCalledWith('student-1');
+      expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
       expect(database.select).not.toHaveBeenCalled();
     });
 
@@ -145,12 +145,12 @@ describe('AttendanceRecordsService', () => {
 
   describe('exportRecords', () => {
     it('rejects unauthorized members before querying attendance', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().exportRecords('student-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(authorization.canManageAttendance).toHaveBeenCalledWith('student-1');
+      expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
       expect(database.select).not.toHaveBeenCalled();
     });
 
@@ -243,7 +243,7 @@ describe('AttendanceRecordsService', () => {
 
   describe('create', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().create('student-1', input)).rejects.toBeInstanceOf(
         ForbiddenException,
@@ -473,7 +473,7 @@ describe('AttendanceRecordsService', () => {
 
   describe('history', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().history('student-1', 7)).rejects.toBeInstanceOf(
         ForbiddenException,

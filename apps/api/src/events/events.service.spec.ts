@@ -31,7 +31,7 @@ function updateQuery(rows: unknown[] = []) {
 }
 
 const database = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-const authorization = { accessFor: vi.fn() };
+const authorization = { allows: vi.fn() };
 
 const input = {
   seasonId: 4,
@@ -78,7 +78,7 @@ function makeService() {
 describe('EventsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authorization.accessFor.mockResolvedValue({ canManage: true, canView: true });
+    authorization.allows.mockResolvedValue(true);
   });
 
   it('lists events with their season names in start order', async () => {
@@ -92,12 +92,12 @@ describe('EventsService', () => {
 
   describe('create', () => {
     it('rejects members without Team Admin access before touching the database', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().create(input, 'member')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(authorization.accessFor).toHaveBeenCalledWith('member');
+      expect(authorization.allows).toHaveBeenCalledWith('member', 'team.manage');
       expect(database.select).not.toHaveBeenCalled();
       expect(database.insert).not.toHaveBeenCalled();
     });
@@ -184,7 +184,7 @@ describe('EventsService', () => {
 
   describe('update', () => {
     it('rejects members without Team Admin access', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().update(7, { name: 'Renamed' }, 'member')).rejects.toBeInstanceOf(
         ForbiddenException,
@@ -283,7 +283,7 @@ describe('EventsService', () => {
 
   describe('cancel', () => {
     it('rejects members without Team Admin access', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().cancel(7, 'member')).rejects.toBeInstanceOf(ForbiddenException);
       expect(database.update).not.toHaveBeenCalled();

@@ -125,8 +125,8 @@ export class EventsService {
   }
 
   private async requireTeamAdmin(userId: string): Promise<void> {
-    const access = await this.authorization.accessFor(userId);
-    if (!access.canManage) throw new ForbiddenException('Team Admin access is required');
+    if (!(await this.authorization.allows(userId, 'team.manage')))
+      throw new ForbiddenException('Team Admin access is required');
   }
 
   private async requireSeason(seasonId: number): Promise<void> {

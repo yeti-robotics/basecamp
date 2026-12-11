@@ -15,8 +15,7 @@ export class TeamAdminGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const { authUserId } = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (!authUserId) throw new UnauthorizedException();
-    const permissions = await this.authorization.accessFor(authUserId);
-    if (!permissions.canManage) {
+    if (!(await this.authorization.allows(authUserId, 'team.manage'))) {
       throw new ForbiddenException('Team Admin access is required');
     }
     return true;
