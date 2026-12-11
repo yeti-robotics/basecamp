@@ -29,6 +29,9 @@ function safeBotStatus(value: unknown): BotStatus | null {
     tokenConfigured: status.tokenConfigured,
     connection: status.connection as BotStatus['connection'],
     statusMessage: status.statusMessage,
+    ...(typeof status.message === 'string' && status.message.length <= 256
+      ? { message: status.message }
+      : {}),
   };
 }
 
@@ -50,6 +53,7 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
   const pendingRequests = useRef(new Set<string>());
 
   useEffect(() => {
+    if (!status.desiredEnabled) return;
     const controller = new AbortController();
     let timeout: number;
     const poll = async () => {
@@ -222,7 +226,7 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
             <Alert variant="destructive">
               <AlertTitle>Discord could not connect</AlertTitle>
               <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                Check the saved bot token, then retry the connection.
+                {status.message ?? 'Check the saved bot token and configuration, then retry.'}
                 <Button
                   size="sm"
                   variant="outline"
