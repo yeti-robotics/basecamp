@@ -34,17 +34,19 @@ export default async function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        <DashboardNav
-          user={user}
-          seasonAccess={
-            seasonAccess && {
-              canView: seasonAccess.canView,
-              canManage: seasonAccess.canManage,
-              canManageAttendance: seasonAccess.canManageAttendance,
+        {user && (
+          <DashboardNav
+            user={user}
+            seasonAccess={
+              seasonAccess && {
+                canView: seasonAccess.canView,
+                canManage: seasonAccess.canManage,
+                canManageAttendance: seasonAccess.canManageAttendance,
+              }
             }
-          }
-          hasOwnRosterMembership={Boolean(ownMembership)}
-        />
+            hasOwnRosterMembership={Boolean(ownMembership)}
+          />
+        )}
         {children}
         <Toaster />
       </body>

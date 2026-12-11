@@ -5,7 +5,7 @@ test('saves onboarding and edited names across reloads after a slow initial load
   context,
 }) => {
   await context.addCookies([
-    { name: 'browser-session', value: 'member', domain: '127.0.0.1', path: '/' },
+    { name: 'better-auth.session_token', value: 'member', domain: '127.0.0.1', path: '/' },
   ]);
 
   let releaseScripts = () => {};
