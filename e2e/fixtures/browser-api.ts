@@ -1,6 +1,8 @@
 // Only the browser suite launches this loopback server. The normal app owns OAuth,
 // its signing key, session creation hooks, storage, authorization and HTTP routes.
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Request as ExpressRequest, Response as ExpressResponse, NextFunction } from 'express';
 
 if (
   !/^postgresql:\/\/e2e:[a-f0-9]{64}@127\.0\.0\.1:\d+\/basecamp_e2e_[a-f0-9]{16}$/.test(
@@ -39,7 +41,7 @@ globalThis.fetch = async (input, init) => {
   if (url.origin !== 'https://discord.com') throw new Error(`Unexpected fetch to ${url.origin}`);
   if (url.pathname === '/api/oauth2/token' && req.method === 'POST') {
     const code = new URLSearchParams(await req.text()).get('code');
-    if (profiles.has(code)) {
+    if (code && profiles.has(code)) {
       return Response.json({
         access_token: code,
         token_type: 'Bearer',
@@ -48,7 +50,8 @@ globalThis.fetch = async (input, init) => {
       });
     }
   }
-  const profile = profiles.get(req.headers.get('authorization')?.replace(/^Bearer /, ''));
+  const token = req.headers.get('authorization')?.replace(/^Bearer /, '');
+  const profile = token ? profiles.get(token) : undefined;
   if (profile && url.pathname === '/api/users/@me') {
     return Response.json({ ...profile, verified: true, avatar: null, discriminator: '0' });
   }
@@ -63,17 +66,20 @@ globalThis.fetch = async (input, init) => {
 
 // Load the application after installing the provider fixture so even clients which
 // capture fetch at import time cannot contact Discord.
-const { AppModule } = await import('../dist/src/app.module.js');
-const { AUTH } = await import('../dist/src/auth/auth.module.js');
-const { configureHttp } = await import('../dist/src/configure-http.js');
-const app = await NestFactory.create(AppModule, { bodyParser: false });
-configureHttp(app, app.get(AUTH));
-app.use('/api/attendance/overview', (req, res, next) => {
-  // The dashboard fetches the overview server-side and forwards the browser's cookies.
-  if (req.headers.cookie?.split(/;\s*/).includes('e2e-fail-attendance-overview=1')) {
-    return res.sendStatus(503);
-  }
-  next();
-});
+const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
+const { AUTH } = await import('../../apps/api/dist/src/auth/auth.module.js');
+const { configureHttp } = await import('../../apps/api/dist/src/configure-http.js');
+const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+configureHttp(app, app.get<Parameters<typeof configureHttp>[1]>(AUTH));
+app.use(
+  '/api/attendance/overview',
+  (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
+    // The dashboard fetches the overview server-side and forwards the browser's cookies.
+    if (req.headers.cookie?.split(/;\s*/).includes('e2e-fail-attendance-overview=1')) {
+      return res.sendStatus(503);
+    }
+    next();
+  },
+);
 app.enableShutdownHooks();
 await app.listen(43171, '127.0.0.1');

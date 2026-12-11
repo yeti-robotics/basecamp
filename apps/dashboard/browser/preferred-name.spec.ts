@@ -29,7 +29,18 @@ test('saves onboarding and edited names across reloads after a slow initial load
   }
 
   await name.fill('Sam Rivers');
+  const savedProfile = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/roster/profile' &&
+      response.request().method() === 'PATCH',
+  );
+  const dashboardDocument = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/' && response.request().isNavigationRequest(),
+  );
   await save.click();
+  expect((await savedProfile).status()).toBe(200);
+  expect((await dashboardDocument).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Welcome back, Sam.' })).toBeVisible();
 
   await page.reload();

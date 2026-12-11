@@ -1,0 +1,11 @@
+{
+  "extends": "../packages/typescript-config/base.json",
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "rootDir": "fixtures",
+    "outDir": "dist",
+    "types": ["node"]
+  },
+  "include": ["fixtures/**/*.ts"]
+}

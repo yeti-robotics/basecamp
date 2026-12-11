@@ -19,8 +19,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node test/browser-server.mjs',
-      cwd: '../apps/api',
+      command: 'node dist/browser-api.js',
       url: 'http://127.0.0.1:43171/health',
       reuseExistingServer: false,
     },

@@ -1,10 +1,10 @@
 import { createServer } from 'node:http';
 
 const user = { id: 'member', name: 'Discord Member', email: 'member@example.test' };
-let preferredName = null;
+let preferredName: string | null = null;
 
 createServer(async (request, response) => {
-  function json(status, body) {
+  function json(status: number, body: unknown) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(body));
   }
@@ -19,10 +19,16 @@ createServer(async (request, response) => {
   switch (request.url) {
     case '/api/roster/profile': {
       if (request.method === 'PATCH') {
-        const chunks = [];
+        const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(chunk);
-        const input = JSON.parse(Buffer.concat(chunks).toString());
-        const name = input.preferredName.trim().replace(/\s+/g, ' ');
+        const input: unknown = JSON.parse(Buffer.concat(chunks).toString());
+        const name =
+          input &&
+          typeof input === 'object' &&
+          'preferredName' in input &&
+          typeof input.preferredName === 'string'
+            ? input.preferredName.trim().replace(/\s+/g, ' ')
+            : '';
         if (!name || name.length > 80) {
           return json(400, { message: 'Enter a name between 1 and 80 characters' });
         }

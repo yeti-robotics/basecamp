@@ -26,6 +26,8 @@ pnpm --dir e2e exec playwright show-trace /absolute/path/to/trace.zip
 
 ## Dashboard against a fixture API
 
+Both browser suites compile their TypeScript API launchers before starting them. Find the launchers in [e2e/fixtures](../e2e/fixtures).
+
 Run these checks for regressions in initial page load, profile editing, and signed-out navigation. They use ports 43172 and 43173 and need no Docker database. The **Test** CI job also runs them. [Dashboard browser tests](../apps/dashboard/browser)
 
 ```sh

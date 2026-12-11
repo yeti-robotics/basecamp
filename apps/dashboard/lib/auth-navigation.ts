@@ -1,3 +1,3 @@
-export function navigateAfterAuth(url: string) {
-  window.location.assign(url);
+export function navigateAfterAuth(url: string, history: 'assign' | 'replace' = 'assign') {
+  window.location[history](url);
 }
