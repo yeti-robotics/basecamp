@@ -1,21 +1,18 @@
-import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUTH } from '../src/auth/auth.module.js';
+import { AuthHttpModule } from '../src/auth/auth-http.module.js';
 import { DiscordAdmissionService } from '../src/auth/discord-admission.service.js';
 import type { Auth } from '../src/auth.js';
 import { createAuth } from '../src/auth.js';
-import { configureHttp } from '../src/configure-http.js';
-import type { AppDatabase } from '../src/database/database.service.js';
+import { type AppDatabase, DatabaseService } from '../src/database/database.service.js';
 
 vi.mock('@better-auth/drizzle-adapter', () => ({
   drizzleAdapter: () => undefined,
 }));
-
-@Module({})
-class AuthE2eModule {}
 
 const settings = {
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
@@ -72,11 +69,16 @@ describe('Discord OAuth admission callback', () => {
     auth = createAuth({} as AppDatabase, config, admission, {
       isDiscordIdentitySuspended: async () => false,
     });
-    app = await NestFactory.create<NestExpressApplication>(AuthE2eModule, {
+    const module = await Test.createTestingModule({ imports: [AuthHttpModule] })
+      .overrideProvider(AUTH)
+      .useValue(auth)
+      .overrideProvider(DatabaseService)
+      .useValue({})
+      .compile();
+    app = module.createNestApplication<NestExpressApplication>({
       bodyParser: false,
       logger: false,
     });
-    configureHttp(app, auth);
     await app.init();
   });
 
@@ -97,9 +99,11 @@ describe('Discord OAuth admission callback', () => {
 
     const state = authorizationUrl.searchParams.get('state');
     expect(state).toBeTruthy();
-    const cookies = (start.headers['set-cookie'] ?? [])
-      .map((cookie: string) => cookie.split(';')[0])
-      .join('; ');
+    const stateCookies = start.headers['set-cookie'];
+    expect(stateCookies).toBeInstanceOf(Array);
+    const cookies = Array.isArray(stateCookies)
+      ? stateCookies.map((cookie: string) => cookie.split(';')[0]).join('; ')
+      : '';
     const callback = await request(app.getHttpServer())
       .get(`/api/auth/callback/discord?code=authorization-code&state=${encodeURIComponent(state!)}`)
       .set('Cookie', cookies);
@@ -114,7 +118,10 @@ describe('Discord OAuth admission callback', () => {
         ? headers.get('Authorization')
         : (headers as Record<string, string> | undefined)?.Authorization;
     expect(authorization).toBe('Bearer oauth-user-token');
-    expect((callback.headers['set-cookie'] ?? []).join(';')).not.toMatch(/session_token=/i);
+    const callbackCookies = callback.headers['set-cookie'];
+    expect(Array.isArray(callbackCookies) ? callbackCookies.join(';') : '').not.toMatch(
+      /session_token=/i,
+    );
 
     const context = await auth.$context;
     expect(await context.adapter.findMany({ model: 'user' })).toHaveLength(0);

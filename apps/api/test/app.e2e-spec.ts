@@ -1,12 +1,11 @@
-import { INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import { App } from 'supertest/types';
 import { BotSettingsStore } from '../src/bot/bot-settings.store.js';
 
 describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: INestApplication;
   const envKeys = [
     'DATABASE_URL',
     'BETTER_AUTH_SECRET',
@@ -60,7 +59,7 @@ describe('AppController (e2e)', () => {
       )
       .compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ bodyParser: false });
     await app.init();
   });
 

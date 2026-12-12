@@ -3,7 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
-import { AuthModule } from './auth/auth.module.js';
+import { AuthHttpModule } from './auth/auth-http.module.js';
 import { BotModule } from './bot/bot.module.js';
 import { configOptions } from './config.options.js';
 import { EventsModule } from './events/events.module.js';
@@ -21,7 +21,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
     BotModule,
     AttendanceModule,
     EventsModule,
-    AuthModule,
+    AuthHttpModule,
     LifecycleModule,
     HandbookModule,
     OutreachModule,

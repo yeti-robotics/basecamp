@@ -33,6 +33,10 @@ const profiles = new Map([
     'new-student',
     { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
   ],
+  [
+    'rollover-student',
+    { id: '100000000000000007', username: 'Rollover Student', email: 'rollover@example.invalid' },
+  ],
 ]);
 
 globalThis.fetch = async (input, init) => {
@@ -67,10 +71,7 @@ globalThis.fetch = async (input, init) => {
 // Load the application after installing the provider fixture so even clients which
 // capture fetch at import time cannot contact Discord.
 const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
-const { AUTH } = await import('../../apps/api/dist/src/auth/auth.module.js');
-const { configureHttp } = await import('../../apps/api/dist/src/configure-http.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
-configureHttp(app, app.get<Parameters<typeof configureHttp>[1]>(AUTH));
 app.use(
   '/api/attendance/overview',
   (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {

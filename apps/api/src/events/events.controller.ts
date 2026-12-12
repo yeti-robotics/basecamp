@@ -7,16 +7,14 @@ import {
   ParseIntPipe,
   Patch,
   Post,
-  Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
-import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { type EventInput, EventsService, type EventUpdate } from './events.service.js';
 
 @Controller('api/events')
-@UseGuards(SessionGuard)
+@UseGuards(ActiveAccountGuard)
 export class EventsController {
   constructor(private readonly events: EventsService) {}
 
@@ -28,41 +26,35 @@ export class EventsController {
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
-  async create(@Req() request: Request, @Body() input: EventInput) {
-    return this.events.create(input, this.actorId(request));
+  async create(@Session() session: UserSession, @Body() input: EventInput) {
+    return this.events.create(input, session.user.id);
   }
 
   @Post('recurring/preview')
   @Header('Cache-Control', 'private, no-store')
-  async previewRecurring(@Req() request: Request, @Body() input: unknown) {
-    return this.events.previewRecurring(input, this.actorId(request));
+  async previewRecurring(@Session() session: UserSession, @Body() input: unknown) {
+    return this.events.previewRecurring(input, session.user.id);
   }
 
   @Post('recurring')
   @Header('Cache-Control', 'private, no-store')
-  async publishRecurring(@Req() request: Request, @Body() input: unknown) {
-    return this.events.publishRecurring(input, this.actorId(request));
+  async publishRecurring(@Session() session: UserSession, @Body() input: unknown) {
+    return this.events.publishRecurring(input, session.user.id);
   }
 
   @Patch(':id')
   @Header('Cache-Control', 'private, no-store')
   async update(
-    @Req() request: Request,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Body() input: EventUpdate,
   ) {
-    return this.events.update(id, input, this.actorId(request));
+    return this.events.update(id, input, session.user.id);
   }
 
   @Post(':id/cancel')
   @Header('Cache-Control', 'private, no-store')
-  async cancel(@Req() request: Request, @Param('id', ParseIntPipe) id: number) {
-    return this.events.cancel(id, this.actorId(request));
-  }
-
-  private actorId(request: Request): string {
-    const userId = (request as AuthenticatedRequest).authUserId;
-    if (!userId) throw new UnauthorizedException();
-    return userId;
+  async cancel(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.events.cancel(id, session.user.id);
   }
 }

@@ -1,43 +1,45 @@
 import 'reflect-metadata';
-import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
-import type { Request } from 'express';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
+import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceController } from './attendance.controller.js';
 import type { AttendanceService } from './attendance.service.js';
 
+const session = { user: { id: 'member-a' }, session: {} } as UserSession;
+
 describe('AttendanceController', () => {
-  it('rejects unauthenticated requests before querying attendance', async () => {
-    const authenticate = vi.fn().mockRejectedValue(new UnauthorizedException());
+  it('does not query attendance when enrollment fails', async () => {
+    const ensureMembership = vi.fn().mockRejectedValue(new ForbiddenException());
     const overview = vi.fn();
     const controller = new AttendanceController(
-      { authenticate } as unknown as MemberContextService,
+      { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    await expect(controller.overview({ headers: {} } as Request)).rejects.toThrow(
-      UnauthorizedException,
-    );
+    await expect(controller.overview(session)).rejects.toThrow(ForbiddenException);
     expect(overview).not.toHaveBeenCalled();
   });
 
-  it('uses the authenticated user even if another user ID is supplied', async () => {
-    const authenticate = vi.fn().mockResolvedValue('member-a');
+  it('passes the authenticated session to enrollment before querying attendance', async () => {
+    const ensureMembership = vi.fn().mockResolvedValue('member-a');
     const overview = vi.fn().mockResolvedValue({ hours: { total: 2.5 } });
     const controller = new AttendanceController(
-      { authenticate } as unknown as MemberContextService,
+      { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    const result = await controller.overview({
-      headers: { cookie: 'session=test' },
-      query: { userId: 'member-b' },
-    } as unknown as Request);
+    const result = await controller.overview(session);
     expect(overview).toHaveBeenCalledWith('member-a');
     expect(result.hours.total).toBe(2.5);
-    expect(authenticate).toHaveBeenCalledWith({ cookie: 'session=test' });
+    expect(ensureMembership).toHaveBeenCalledWith(session);
   });
 
-  it('uses only the guarded session actor for web check-in and check-out', async () => {
+  it('passes the actor into web check-in and check-out', async () => {
     const signInForWebUser = vi.fn().mockReturnValue(okAsync(undefined));
     const signOutForWebUser = vi.fn().mockReturnValue(okAsync(undefined));
     const controller = new AttendanceController(
@@ -48,22 +50,20 @@ describe('AttendanceController', () => {
       } as unknown as AttendanceService,
     );
     const request = {
-      authUserId: 'member-a',
       is: () => true,
-      body: { userId: 'member-b' },
     } as never;
 
-    await expect(controller.checkIn(request, { code: '0042' })).resolves.toEqual({
+    await expect(controller.checkIn(session, request, { code: '0042' })).resolves.toEqual({
       message: 'Signed in successfully',
     });
-    await expect(controller.checkOut(request, { code: '0042' })).resolves.toEqual({
+    await expect(controller.checkOut(session, request, { code: '0042' })).resolves.toEqual({
       message: 'Signed out successfully',
     });
     expect(signInForWebUser).toHaveBeenCalledWith('member-a', '0042');
     expect(signOutForWebUser).toHaveBeenCalledWith('member-a', '0042');
   });
 
-  it('rejects a missing guarded actor and keeps internal errors private', async () => {
+  it('requires JSON submissions and keeps internal errors private', async () => {
     const signInForWebUser = vi.fn().mockReturnValue(errAsync(new Error('secret database detail')));
     const controller = new AttendanceController(
       {} as never,
@@ -72,11 +72,13 @@ describe('AttendanceController', () => {
       } as unknown as AttendanceService,
     );
 
-    await expect(controller.checkIn({} as never, { code: '0042' })).rejects.toThrow(
-      UnauthorizedException,
+    const nonJsonRequest = { is: () => false } as never;
+    await expect(controller.checkIn(session, nonJsonRequest, { code: '0042' })).rejects.toThrow(
+      UnsupportedMediaTypeException,
     );
+    expect(signInForWebUser).not.toHaveBeenCalled();
     await expect(
-      controller.checkIn({ authUserId: 'member-a', is: () => true } as never, { code: '0042' }),
+      controller.checkIn(session, { is: () => true } as never, { code: '0042' }),
     ).rejects.toThrow('Attendance could not be updated. Try again.');
   });
 
@@ -91,11 +93,13 @@ describe('AttendanceController', () => {
         signInForWebUser,
       } as unknown as AttendanceService,
     );
-    const request = { authUserId: 'member-a', is: () => true } as never;
+    const request = { is: () => true } as never;
 
-    await expect(controller.checkIn(request, { code: '9999' })).rejects.toThrow(
+    await expect(controller.checkIn(session, request, { code: '9999' })).rejects.toThrow(
       BadRequestException,
     );
-    await expect(controller.checkIn(request, { code: '0042' })).rejects.toThrow(ConflictException);
+    await expect(controller.checkIn(session, request, { code: '0042' })).rejects.toThrow(
+      ConflictException,
+    );
   });
 });
