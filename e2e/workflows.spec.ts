@@ -276,6 +276,7 @@ test('a Team Admin changes roles for the selected roster members and can read th
   const member = (name: string) =>
     page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
   const search = page.getByRole('searchbox', { name: 'Search members' });
   await search.fill('student');
   await expect(page.getByRole('button', { name: 'Clear search' })).toBeVisible();
@@ -731,6 +732,10 @@ test('outreach signups enforce permissions and serialize the last available spot
   }
 });
 
+async function showCommitments(page: Page) {
+  await page.getByText(/My commitments/).click();
+}
+
 test('an outreach spot transfers only when the named replacement accepts', async ({
   browser,
   baseURL,
@@ -766,6 +771,7 @@ test('an outreach spot transfers only when the named replacement accepts', async
     const outgoingEvent = outgoing.getByRole('article', { name: 'Library outreach swap' });
     const incomingEvent = incoming.getByRole('article', { name: 'Library outreach swap' });
     await outgoingEvent.getByRole('button', { name: 'Sign up' }).click();
+    await showCommitments(outgoing);
     const requestSwap = async () => {
       await outgoingEvent.getByRole('button', { name: 'Request swap' }).click();
       await outgoingEvent.getByLabel('Replacement').selectOption({ label: 'Credit Student' });
@@ -773,12 +779,16 @@ test('an outreach spot transfers only when the named replacement accepts', async
       await expect(outgoingEvent.getByText('Waiting for Credit Student to accept.')).toBeVisible();
       await expect(outgoingEvent.getByText('Registered', { exact: true })).toBeVisible();
       await incoming.reload();
+      await expect(incoming.getByRole('heading', { name: /Swap requests/ })).toBeVisible();
       await expect(incomingEvent.getByRole('button', { name: 'Accept swap' })).toBeVisible();
     };
     await requestSwap();
     await incomingEvent.getByRole('button', { name: 'Decline swap' }).click();
+    await expect(incomingEvent).toHaveCount(0);
+    await incoming.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(incomingEvent.getByText('Swap declined')).toBeVisible();
     await outgoing.reload();
+    await showCommitments(outgoing);
     await expect(outgoingEvent.getByText('Swap declined')).toBeVisible();
     const closed = await page.request.put(`/api/outreach/${id}`, {
       data: { ...opportunity, registrationClosesAt: new Date(Date.now() - 60_000).toISOString() },
@@ -808,10 +818,12 @@ test('an outreach spot transfers only when the named replacement accepts', async
       ).status(),
     ).toBe(409);
     await incomingEvent.getByRole('button', { name: 'Accept swap' }).click();
+    await showCommitments(incoming);
     await expect(incomingEvent.getByText('Registered', { exact: true })).toBeVisible();
     await expect(incomingEvent.getByText('0 of 1 spots available')).toBeVisible();
     expect((await incoming.request.post(accept)).status()).toBe(409);
     await outgoing.reload();
+    await outgoing.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(outgoingEvent.getByText('Swap accepted')).toBeVisible();
     await expect(outgoingEvent.getByText('Registered', { exact: true })).toHaveCount(0);
     const roster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
@@ -962,6 +974,7 @@ test('students use the Outreach page on mobile and staff export an approved part
       await phone.evaluate(() => window.innerWidth),
     );
     await opportunity.getByRole('button', { name: 'Sign up' }).click();
+    await showCommitments(phone);
     await expect(opportunity.getByText(/1 of 2 spots/)).toBeVisible();
     await opportunity.getByRole('button', { name: 'Request swap' }).click();
     await expect(opportunity.getByLabel('Replacement')).toBeVisible();
@@ -1633,6 +1646,8 @@ test('outreach mentorship protects the roster and respects a single-session swap
     const programCards = student.getByRole('article', { name: program.name, exact: true });
     const openStudentSchedule = async () => {
       await student.reload();
+      await showCommitments(student);
+      await expect(programCards).toHaveCount(3);
       await programCards.first().getByRole('button', { name: 'View program' }).click();
       await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
     };
@@ -1656,6 +1671,7 @@ test('outreach mentorship protects the roster and respects a single-session swap
     await expect(page.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
 
     await student.reload();
+    await showCommitments(student);
     await expect(programCards.getByText('Swap expired')).toBeVisible();
     await expect(programCards.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
     await openStudentSchedule();
@@ -1728,7 +1744,16 @@ test('outreach mentorship protects the roster and respects a single-session swap
       data: { ...schedule, startsAt: '18:00', endsAt: '20:00' },
     });
     expect(additional.ok(), await additional.text()).toBe(true);
-    await openStudentSchedule();
+    await student.reload();
+    // Three open dates, two commitments and one full date now covered by someone else.
+    await expect(student.getByRole('heading', { name: /Open opportunities/ })).toBeVisible();
+    await expect(programCards).toHaveCount(3);
+    const allEvents = student.getByRole('checkbox', { name: 'Show all upcoming events' });
+    await allEvents.check();
+    await expect(programCards).toHaveCount(6);
+    await allEvents.uncheck();
+    await expect(programCards).toHaveCount(3);
+    await programCards.first().getByRole('button', { name: 'View program' }).click();
     const choices = student.getByRole('main').getByRole('checkbox');
     await expect(choices).toHaveCount(3);
     await expect(student.getByRole('tab', { name: 'Roster' })).toHaveCount(0);
