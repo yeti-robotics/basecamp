@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 
@@ -11,8 +11,7 @@ const records = {
   history: vi.fn(),
 };
 
-const request = { authUserId: 'mentor-1' } as never;
-const anonymousRequest = {} as never;
+const actorId = 'mentor-1';
 
 const record = {
   id: 7,
@@ -37,7 +36,7 @@ describe('AttendanceRecordsController', () => {
     records.list.mockResolvedValue(result);
 
     await expect(
-      makeController().list(request, {
+      makeController().list(actorId, {
         q: 'ada',
         status: 'excused',
       }),
@@ -60,7 +59,7 @@ describe('AttendanceRecordsController', () => {
 
       records.exportRecords.mockResolvedValue([record]);
 
-      await expect(makeController().exportRecords(request, filter)).resolves.toEqual([record]);
+      await expect(makeController().exportRecords(actorId, filter)).resolves.toEqual([record]);
 
       expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', filter);
 
@@ -71,7 +70,7 @@ describe('AttendanceRecordsController', () => {
     it('supports exporting without filters', async () => {
       records.exportRecords.mockResolvedValue([record]);
 
-      await expect(makeController().exportRecords(request, {})).resolves.toEqual([record]);
+      await expect(makeController().exportRecords(actorId, {})).resolves.toEqual([record]);
 
       expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', {});
     });
@@ -80,30 +79,20 @@ describe('AttendanceRecordsController', () => {
       records.exportRecords.mockResolvedValue([]);
 
       await expect(
-        makeController().exportRecords(request, {
+        makeController().exportRecords(actorId, {
           q: 'Nobody',
         }),
       ).resolves.toEqual([]);
     });
 
-    it('rejects exports without an authenticated user', async () => {
-      await expect(makeController().exportRecords(anonymousRequest, {})).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
-
-      expect(records.exportRecords).not.toHaveBeenCalled();
-    });
-
     it('propagates service authorization errors', async () => {
-      const studentRequest = {
-        authUserId: 'student-1',
-      } as never;
+      const studentId = 'student-1';
 
       records.exportRecords.mockRejectedValue(
         new ForbiddenException('Only active mentors and Team Admins can manage attendance'),
       );
 
-      await expect(makeController().exportRecords(studentRequest, {})).rejects.toBeInstanceOf(
+      await expect(makeController().exportRecords(studentId, {})).rejects.toBeInstanceOf(
         ForbiddenException,
       );
 
@@ -115,7 +104,7 @@ describe('AttendanceRecordsController', () => {
         new BadRequestException('Too many records to export. Narrow the date range and try again.'),
       );
 
-      await expect(makeController().exportRecords(request, {})).rejects.toThrow(
+      await expect(makeController().exportRecords(actorId, {})).rejects.toThrow(
         'Too many records to export. Narrow the date range and try again.',
       );
     });
@@ -126,7 +115,7 @@ describe('AttendanceRecordsController', () => {
       );
 
       await expect(
-        makeController().exportRecords(request, {
+        makeController().exportRecords(actorId, {
           from: '2026-11-30T00:00:00.000Z',
           to: '2026-11-01T00:00:00.000Z',
         }),
@@ -148,16 +137,16 @@ describe('AttendanceRecordsController', () => {
     records.update.mockResolvedValue(record);
     records.history.mockResolvedValue([]);
 
-    await expect(makeController().create(request, input)).resolves.toEqual(record);
+    await expect(makeController().create(actorId, input)).resolves.toEqual(record);
 
     await expect(
-      makeController().update(request, 7, {
+      makeController().update(actorId, 7, {
         status: 'excused',
         reason: 'Sick',
       }),
     ).resolves.toEqual(record);
 
-    await expect(makeController().history(request, 7)).resolves.toEqual([]);
+    await expect(makeController().history(actorId, 7)).resolves.toEqual([]);
 
     expect(records.create).toHaveBeenCalledWith('mentor-1', input);
 
@@ -167,13 +156,5 @@ describe('AttendanceRecordsController', () => {
     });
 
     expect(records.history).toHaveBeenCalledWith('mentor-1', 7);
-  });
-
-  it('rejects requests when the session guard did not attach a user', async () => {
-    await expect(makeController().list(anonymousRequest, {})).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
-
-    expect(records.list).not.toHaveBeenCalled();
   });
 });

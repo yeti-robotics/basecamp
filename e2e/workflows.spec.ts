@@ -605,10 +605,14 @@ test('outreach credit is explicit, idempotent, correctable and counted in season
     const history = await (
       await page.request.get(`/api/attendance/records/${approved.attendanceId}/history`)
     ).json();
-    expect(history).toHaveLength(2);
-    expect(history).toContainEqual(
-      expect.objectContaining({ reason: fixed.reason, action: 'record_updated' }),
-    );
+    expect(history).toEqual([
+      expect.objectContaining({ reason: credit.reason, actorName: 'Fixture Mentor' }),
+      expect.objectContaining({
+        reason: fixed.reason,
+        action: 'record_updated',
+        actorName: 'Fixture Mentor',
+      }),
+    ]);
     const after = await (await student.request.get(overview)).json();
     expect(after.hours.outreach).toBe(2);
     const roster = await (await page.request.get(`/api/outreach/${event.id}/participants`)).json();
