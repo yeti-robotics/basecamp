@@ -22,6 +22,65 @@ import { submitForm } from '@/lib/submit-form';
 import { zoneLabel } from '@/lib/team-time-zone';
 import { useLiveQuery } from '@/lib/use-live-query';
 
+function CheckInHeader({
+  action,
+  signedIn,
+  sessionReady,
+}: {
+  action: string;
+  signedIn: boolean;
+  sessionReady: boolean;
+}) {
+  return (
+    <CardHeader>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 className="text-base font-semibold tracking-tight">{action}</h2>
+        {sessionReady && (
+          <p
+            role="status"
+            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground"
+          >
+            <span
+              aria-hidden="true"
+              className={
+                signedIn
+                  ? 'size-1.5 rounded-full bg-emerald-500'
+                  : 'size-1.5 rounded-full bg-muted-foreground'
+              }
+            />
+            {signedIn ? 'Signed in' : 'Not signed in'}
+          </p>
+        )}
+      </div>
+      {sessionReady && (
+        <CardDescription id="facility-code-help">
+          Enter the code shown on the facility display.
+        </CardDescription>
+      )}
+    </CardHeader>
+  );
+}
+
+function SessionDuration({ start, now }: { start: Date; now: number }) {
+  const elapsed = Math.max(0, now - start.getTime());
+  return (
+    <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-3 text-sm">
+      <div>
+        <dt className="text-xs text-muted-foreground">Current session</dt>
+        <dd>
+          <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time> {zoneLabel}
+        </dd>
+      </div>
+      <div className="text-right">
+        <dt className="sr-only">Elapsed time</dt>
+        <dd className="font-semibold tabular-nums">
+          {elapsed < 60_000 ? '<1 min' : formatDuration(elapsed)}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 export function WebAttendance({
   className = 'mb-6',
   initialSession,
@@ -45,7 +104,6 @@ export function WebAttendance({
   const result = query.isError || query.isPaused ? unavailableSession : query.data;
   const session = result?.session;
   const statusError = result?.error;
-  const now = query.dataUpdatedAt;
 
   const [activeSlot, setActiveSlot] = useState(0);
 
@@ -119,62 +177,20 @@ export function WebAttendance({
   const signedIn = Boolean(session?.checkedInAt);
   const action = signedIn ? 'Sign out' : 'Sign in';
   const start = session?.checkedInAt ? new Date(session.checkedInAt) : null;
-  const elapsed = start ? Math.max(0, now - start.getTime()) : 0;
   const fieldDescription = error?.invalidCode
     ? 'facility-code-help facility-code-error'
     : 'facility-code-help';
 
   return (
     <Card className={className}>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <h2 className="text-base font-semibold tracking-tight">{action}</h2>
-          {session && (
-            <p
-              role="status"
-              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground"
-            >
-              <span
-                aria-hidden="true"
-                className={
-                  signedIn
-                    ? 'size-1.5 rounded-full bg-emerald-500'
-                    : 'size-1.5 rounded-full bg-muted-foreground'
-                }
-              />
-              {signedIn ? 'Signed in' : 'Not signed in'}
-            </p>
-          )}
-        </div>
-        {session && (
-          <CardDescription id="facility-code-help">
-            Enter the code shown on the facility display.
-          </CardDescription>
-        )}
-      </CardHeader>
+      <CheckInHeader action={action} signedIn={signedIn} sessionReady={Boolean(session)} />
       <CardContent className="grid gap-3">
         {loading && (
           <p role="status" className="text-sm text-muted-foreground">
             Loading your session…
           </p>
         )}
-        {start && (
-          <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-3 text-sm">
-            <div>
-              <dt className="text-xs text-muted-foreground">Current session</dt>
-              <dd>
-                <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time>{' '}
-                {zoneLabel}
-              </dd>
-            </div>
-            <div className="text-right">
-              <dt className="sr-only">Elapsed time</dt>
-              <dd className="font-semibold tabular-nums">
-                {elapsed < 60_000 ? '<1 min' : formatDuration(elapsed)}
-              </dd>
-            </div>
-          </dl>
-        )}
+        {start && <SessionDuration start={start} now={query.dataUpdatedAt} />}
         {session && (
           <form onSubmit={submitForm(form)} className="grid gap-2">
             <Label htmlFor="facility-code">Facility code</Label>

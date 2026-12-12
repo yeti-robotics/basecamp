@@ -21,7 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Combobox } from '@/components/ui/combobox';
-import { DateTimePicker, isCompleteLocalDateTime } from '@/components/ui/date-time-picker';
+import { DateTimePicker } from '@/components/ui/date-time-picker';
 import {
   Empty,
   EmptyDescription,
@@ -52,6 +52,7 @@ import type {
 import { downloadCsv } from '@/lib/csv';
 import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
+import { isCompleteLocalDateTime } from '@/lib/local-date-time';
 import { useViewerKey } from '@/lib/queries';
 import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
@@ -186,7 +187,9 @@ function RecordFilters({
           </Button>
           {filtered && (
             <Button asChild variant="ghost">
-              <Link href="/attendance">Clear</Link>
+              <Link href="/attendance" prefetch={false}>
+                Clear
+              </Link>
             </Button>
           )}
         </div>

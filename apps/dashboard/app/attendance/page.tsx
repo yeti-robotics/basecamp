@@ -54,7 +54,7 @@ export default async function AttendancePage({
           </Alert>
         ) : result ? (
           <AttendanceManager
-            key={exportQuery}
+            key={JSON.stringify(search)}
             records={result.records}
             truncated={result.truncated}
             editorOptions={getAttendanceEditorOptions()}

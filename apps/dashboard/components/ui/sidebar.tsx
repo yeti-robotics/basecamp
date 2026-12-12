@@ -45,20 +45,23 @@ function SidebarProvider({ className, style, children, ...props }: React.Compone
     if (!isMobile) setOpenMobile(false);
   }, [isMobile]);
 
+  const context = React.useMemo<SidebarContextProps>(
+    () => ({
+      ready: mobile !== null,
+      open,
+      setOpen,
+      openMobile,
+      setOpenMobile,
+      isMobile,
+      toggleSidebar,
+      triggerRef,
+      panelId,
+    }),
+    [mobile, open, openMobile, isMobile, toggleSidebar, panelId],
+  );
+
   return (
-    <SidebarContext.Provider
-      value={{
-        ready: mobile !== null,
-        open,
-        setOpen,
-        openMobile,
-        setOpenMobile,
-        isMobile,
-        toggleSidebar,
-        triggerRef,
-        panelId,
-      }}
-    >
+    <SidebarContext.Provider value={context}>
       <div
         data-slot="sidebar-wrapper"
         style={{ '--sidebar-width': SIDEBAR_WIDTH, ...style } as React.CSSProperties}

@@ -50,6 +50,7 @@ export default async function SeasonsPage({
           <AlertDescription className="gap-3">
             <p>The season service is temporarily unavailable.</p>
             <Button asChild variant="outline" size="sm">
+              {/* eslint-disable-next-line react-doctor/nextjs-no-a-element -- Retry makes a fresh document request after the season service failed. */}
               <a href="/seasons">Try again</a>
             </Button>
           </AlertDescription>

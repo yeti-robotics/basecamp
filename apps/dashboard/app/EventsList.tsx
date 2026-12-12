@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { DateTimePicker, isCompleteLocalDateTime } from '@/components/ui/date-time-picker';
+import { DateTimePicker } from '@/components/ui/date-time-picker';
 import {
   Empty,
   EmptyDescription,
@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/select';
 import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
+import { isCompleteLocalDateTime } from '@/lib/local-date-time';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
@@ -211,22 +212,6 @@ function EventCard({
   );
 }
 
-function groupEvents(events: TeamEvent[], listHidden: boolean, now: string) {
-  const upcoming: TeamEvent[] = [];
-  const previous: TeamEvent[] = [];
-  if (!listHidden) {
-    const currentTime = Date.parse(now);
-    for (const event of events) {
-      if (event.status === 'scheduled' && Date.parse(event.startsAt) >= currentTime)
-        upcoming.push(event);
-      else previous.push(event);
-    }
-    upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    previous.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-  }
-  return { upcoming, previous };
-}
-
 export function EventsList({
   events,
   canManage,
@@ -262,24 +247,9 @@ export function EventsList({
   });
   const pending = save.isPending || cancel.isPending;
   const [error, setError] = useState('');
-  const form = useForm({
-    defaultValues: emptyForm(''),
-    onSubmit: ({ value }) => {
-      if (pending) return;
-      if (!isCompleteLocalDateTime(value.startsAt) || !isCompleteLocalDateTime(value.endsAt)) {
-        setError('Choose a start and end date and time.');
-        return;
-      }
-      save.mutate(value);
-    },
-  });
-  const timeZone = useStore(form.store, (state) => state.values.timeZone);
+  const form = useEventForm({ pending, onSave: save.mutate, onError: setError });
   const eventType = useStore(form.store, (state) => state.values.eventType);
   const creatingOutreach = editingId === null && eventType === 'outreach';
-  const { upcoming, previous } = useMemo(
-    () => groupEvents(events, listHidden, now),
-    [events, listHidden, now],
-  );
 
   function startCreate() {
     const currentSeasonId =
@@ -342,20 +312,8 @@ export function EventsList({
     await writeEvent(`/api/events/${id}/cancel`, { method: 'POST' }, 'cancelled');
   }
 
-  function renderEvents(items: TeamEvent[], isUpcoming: boolean) {
-    return items.map((event) => (
-      <EventCard
-        key={event.id}
-        event={event}
-        canManage={canManage}
-        upcoming={isUpcoming}
-        pending={pending}
-        onEdit={() => startEdit(event)}
-        onCancel={() => {
-          if (!pending) cancel.mutate(event.id);
-        }}
-      />
-    ));
+  function cancelEvent(id: number) {
+    if (!pending) cancel.mutate(id);
   }
 
   return (
@@ -364,53 +322,12 @@ export function EventsList({
         <header className="flex flex-wrap items-center justify-between gap-4">
           {heading}
           {canManage && (
-            <div className="ml-auto inline-flex">
-              <Button
-                type="button"
-                size="lg"
-                className={
-                  seasons.length > 0
-                    ? 'min-h-11 rounded-r-none motion-reduce:transition-none'
-                    : 'min-h-11 motion-reduce:transition-none'
-                }
-                onClick={startCreate}
-                disabled={pending || seasons.length === 0}
-              >
-                <Plus aria-hidden="true" /> Add event
-              </Button>
-              {seasons.length > 0 && (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger asChild>
-                    <Button
-                      type="button"
-                      size="icon-lg"
-                      className="size-11 rounded-l-none border-l-primary-foreground/30 motion-reduce:transition-none"
-                      aria-label="More event actions"
-                      disabled={pending || showForm}
-                    >
-                      <ChevronDown aria-hidden="true" />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      align="end"
-                      sideOffset={4}
-                      className="z-50 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
-                    >
-                      <DropdownMenu.Item asChild>
-                        <Link
-                          href="/events/schedule"
-                          className="flex items-center gap-2 rounded-md px-2 py-2 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                        >
-                          <CalendarDays aria-hidden="true" className="size-4" />
-                          Schedule recurring meetings
-                        </Link>
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              )}
-            </div>
+            <EventActions
+              hasSeasons={seasons.length > 0}
+              pending={pending}
+              showForm={showForm}
+              onCreate={startCreate}
+            />
           )}
         </header>
       )}
@@ -421,133 +338,19 @@ export function EventsList({
               <AlertDescription>Create a season before scheduling an event.</AlertDescription>
             </Alert>
           )}
-          {showForm && creatingOutreach && (
-            <CalendarOpportunity draft={form.state.values} onClose={closeForm} />
-          )}
-          {showForm && !creatingOutreach && (
-            <Card>
-              <CardHeader>
-                <CardTitle>{editingId === null ? 'Add an event' : 'Edit event'}</CardTitle>
-                <CardDescription>Enter times in {timeZone}.</CardDescription>
-              </CardHeader>
-              <CardContent className="border-t pt-5">
-                <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(form)}>
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="event-name">Name</Label>
-                    <form.Field name="name">
-                      {(field) => <Input id="event-name" required {...stringField(field)} />}
-                    </form.Field>
-                  </div>
-                  <form.Field name="seasonId">
-                    {(field) => (
-                      <EventSelect
-                        id="event-season"
-                        label="Season"
-                        value={field.state.value}
-                        placeholder="Select a season"
-                        options={seasons.map(({ id, name }) => [String(id), name])}
-                        onChange={(value) => field.handleChange(value)}
-                      />
-                    )}
-                  </form.Field>
-                  <form.Field name="eventType">
-                    {(field) => (
-                      <EventSelect
-                        id="event-type"
-                        label="Type"
-                        value={field.state.value}
-                        options={Object.entries(eventLabels)}
-                        onChange={(value) => field.handleChange(value)}
-                      />
-                    )}
-                  </form.Field>
-                  <form.Field name="hourCategory">
-                    {(field) => (
-                      <EventSelect
-                        id="event-hour-category"
-                        label="Hour contribution"
-                        value={field.state.value}
-                        options={Object.entries(hourLabels)}
-                        onChange={(value) => field.handleChange(value)}
-                      />
-                    )}
-                  </form.Field>
-                  <div className="space-y-2">
-                    <Label htmlFor="event-location">Location</Label>
-                    <InputGroup>
-                      <InputGroupAddon aria-hidden="true">
-                        <MapPin />
-                      </InputGroupAddon>
-                      <form.Field name="location">
-                        {(field) => (
-                          <InputGroupInput id="event-location" required {...stringField(field)} />
-                        )}
-                      </form.Field>
-                    </InputGroup>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <EventTimeZone
-                      value={timeZone}
-                      onChange={(zone) => form.setFieldValue('timeZone', zone)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <form.Field name="startsAt">
-                      {(field) => (
-                        <DateTimePicker
-                          timeZone={timeZone}
-                          id="event-starts-at"
-                          label="Start"
-                          required={true}
-                          value={field.state.value}
-                          onValueChange={field.handleChange}
-                        />
-                      )}
-                    </form.Field>
-                  </div>
-                  <div className="space-y-2">
-                    <form.Field name="endsAt">
-                      {(field) => (
-                        <DateTimePicker
-                          timeZone={timeZone}
-                          id="event-ends-at"
-                          label="End"
-                          required={true}
-                          value={field.state.value}
-                          onValueChange={field.handleChange}
-                        />
-                      )}
-                    </form.Field>
-                  </div>
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="event-description">Description (optional)</Label>
-                    <form.Field name="description">
-                      {(field) => (
-                        <textarea
-                          id="event-description"
-                          {...stringField(field)}
-                          className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                        />
-                      )}
-                    </form.Field>
-                  </div>
-                  {error && (
-                    <Alert variant="destructive" className="sm:col-span-2">
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  )}
-                  <div className="flex gap-2 sm:col-span-2">
-                    <Button type="submit" disabled={pending || seasons.length === 0}>
-                      {pending ? 'Saving…' : editingId === null ? 'Create event' : 'Save event'}
-                    </Button>
-                    <Button type="button" variant="outline" disabled={pending} onClick={closeForm}>
-                      Cancel
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-          )}
+          {showForm &&
+            (creatingOutreach ? (
+              <CalendarOpportunity draft={form.state.values} onClose={closeForm} />
+            ) : (
+              <EventEditor
+                form={form}
+                seasons={seasons}
+                editing={editingId !== null}
+                pending={pending}
+                error={error}
+                onClose={closeForm}
+              />
+            ))}
         </section>
       )}
       {error && !showForm && (
@@ -557,42 +360,324 @@ export function EventsList({
       )}
       {children}
       {!listHidden && (
-        <div className="max-w-3xl space-y-8">
-          {events.length === 0 ? (
-            <Empty className="min-h-64">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <CalendarDays aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>No events scheduled</EmptyTitle>
-                <EmptyDescription>
-                  Team events will appear here when they are added.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <>
-              {upcoming.length > 0 && (
-                <section aria-labelledby="upcoming-events-heading" className="space-y-3">
-                  <h2 id="upcoming-events-heading" className="text-lg font-medium">
-                    Upcoming events
-                  </h2>
-                  {renderEvents(upcoming, true)}
-                </section>
-              )}
-              {previous.length > 0 && (
-                <section aria-labelledby="previous-events-heading" className="space-y-3">
-                  <h2 id="previous-events-heading" className="text-lg font-medium">
-                    Past and cancelled events
-                  </h2>
-                  {renderEvents(previous, false)}
-                </section>
-              )}
-            </>
-          )}
-        </div>
+        <EventGroups
+          events={events}
+          now={now}
+          canManage={canManage}
+          pending={pending}
+          onEdit={startEdit}
+          onCancel={cancelEvent}
+        />
       )}
     </>
+  );
+}
+
+function EventActions({
+  hasSeasons,
+  pending,
+  showForm,
+  onCreate,
+}: {
+  hasSeasons: boolean;
+  pending: boolean;
+  showForm: boolean;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="ml-auto inline-flex">
+      <Button
+        type="button"
+        size="lg"
+        className={
+          hasSeasons
+            ? 'min-h-11 rounded-r-none motion-reduce:transition-none'
+            : 'min-h-11 motion-reduce:transition-none'
+        }
+        onClick={onCreate}
+        disabled={pending || !hasSeasons}
+      >
+        <Plus aria-hidden="true" /> Add event
+      </Button>
+      {hasSeasons && (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button
+              type="button"
+              size="icon-lg"
+              className="size-11 rounded-l-none border-l-primary-foreground/30 motion-reduce:transition-none"
+              aria-label="More event actions"
+              disabled={pending || showForm}
+            >
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={4}
+              className="z-50 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            >
+              <DropdownMenu.Item asChild>
+                <Link
+                  href="/events/schedule"
+                  className="flex items-center gap-2 rounded-md px-2 py-2 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                >
+                  <CalendarDays aria-hidden="true" className="size-4" />
+                  Schedule recurring meetings
+                </Link>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
+    </div>
+  );
+}
+
+function useEventForm({
+  pending,
+  onSave,
+  onError,
+}: {
+  pending: boolean;
+  onSave: (draft: EventForm) => void;
+  onError: (message: string) => void;
+}) {
+  return useForm({
+    defaultValues: emptyForm(''),
+    onSubmit: ({ value }) => {
+      if (pending) return;
+      if (!isCompleteLocalDateTime(value.startsAt) || !isCompleteLocalDateTime(value.endsAt)) {
+        onError('Choose a start and end date and time.');
+        return;
+      }
+      onSave(value);
+    },
+  });
+}
+
+function EventEditor({
+  form,
+  seasons,
+  editing,
+  pending,
+  error,
+  onClose,
+}: {
+  form: ReturnType<typeof useEventForm>;
+  seasons: Season[];
+  editing: boolean;
+  pending: boolean;
+  error: string;
+  onClose: () => void;
+}) {
+  const timeZone = useStore(form.store, (state) => state.values.timeZone);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{editing ? 'Edit event' : 'Add an event'}</CardTitle>
+        <CardDescription>Enter times in {timeZone}.</CardDescription>
+      </CardHeader>
+      <CardContent className="border-t pt-5">
+        <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(form)}>
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="event-name">Name</Label>
+            <form.Field name="name">
+              {(field) => <Input id="event-name" required {...stringField(field)} />}
+            </form.Field>
+          </div>
+          <form.Field name="seasonId">
+            {(field) => (
+              <EventSelect
+                id="event-season"
+                label="Season"
+                value={field.state.value}
+                placeholder="Select a season"
+                options={seasons.map(({ id, name }) => [String(id), name])}
+                onChange={(value) => field.handleChange(value)}
+              />
+            )}
+          </form.Field>
+          <form.Field name="eventType">
+            {(field) => (
+              <EventSelect
+                id="event-type"
+                label="Type"
+                value={field.state.value}
+                options={Object.entries(eventLabels)}
+                onChange={(value) => field.handleChange(value)}
+              />
+            )}
+          </form.Field>
+          <form.Field name="hourCategory">
+            {(field) => (
+              <EventSelect
+                id="event-hour-category"
+                label="Hour contribution"
+                value={field.state.value}
+                options={Object.entries(hourLabels)}
+                onChange={(value) => field.handleChange(value)}
+              />
+            )}
+          </form.Field>
+          <div className="space-y-2">
+            <Label htmlFor="event-location">Location</Label>
+            <InputGroup>
+              <InputGroupAddon aria-hidden="true">
+                <MapPin />
+              </InputGroupAddon>
+              <form.Field name="location">
+                {(field) => (
+                  <InputGroupInput id="event-location" required {...stringField(field)} />
+                )}
+              </form.Field>
+            </InputGroup>
+          </div>
+          <div className="sm:col-span-2">
+            <EventTimeZone
+              value={timeZone}
+              onChange={(zone) => form.setFieldValue('timeZone', zone)}
+            />
+          </div>
+          <div className="space-y-2">
+            <form.Field name="startsAt">
+              {(field) => (
+                <DateTimePicker
+                  timeZone={timeZone}
+                  id="event-starts-at"
+                  label="Start"
+                  required={true}
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="space-y-2">
+            <form.Field name="endsAt">
+              {(field) => (
+                <DateTimePicker
+                  timeZone={timeZone}
+                  id="event-ends-at"
+                  label="End"
+                  required={true}
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                />
+              )}
+            </form.Field>
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="event-description">Description (optional)</Label>
+            <form.Field name="description">
+              {(field) => (
+                <textarea
+                  id="event-description"
+                  {...stringField(field)}
+                  className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                />
+              )}
+            </form.Field>
+          </div>
+          {error && (
+            <Alert variant="destructive" className="sm:col-span-2">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex gap-2 sm:col-span-2">
+            <Button type="submit" disabled={pending || seasons.length === 0}>
+              {pending ? 'Saving…' : editing ? 'Save event' : 'Create event'}
+            </Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function groupEvents(events: TeamEvent[], now: string) {
+  const upcoming: TeamEvent[] = [];
+  const previous: TeamEvent[] = [];
+  const currentTime = Date.parse(now);
+  for (const event of events) {
+    if (event.status === 'scheduled' && Date.parse(event.startsAt) >= currentTime)
+      upcoming.push(event);
+    else previous.push(event);
+  }
+  upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  previous.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  return { upcoming, previous };
+}
+
+function EventGroups({
+  events,
+  now,
+  canManage,
+  pending,
+  onEdit,
+  onCancel,
+}: {
+  events: TeamEvent[];
+  now: string;
+  canManage: boolean;
+  pending: boolean;
+  onEdit: (event: TeamEvent) => void;
+  onCancel: (id: number) => void;
+}) {
+  const { upcoming, previous } = useMemo(() => groupEvents(events, now), [events, now]);
+
+  function renderEvents(items: TeamEvent[], isUpcoming: boolean) {
+    return items.map((event) => (
+      <EventCard
+        key={event.id}
+        event={event}
+        canManage={canManage}
+        upcoming={isUpcoming}
+        pending={pending}
+        onEdit={() => onEdit(event)}
+        onCancel={() => onCancel(event.id)}
+      />
+    ));
+  }
+
+  return (
+    <div className="max-w-3xl space-y-8">
+      {events.length === 0 ? (
+        <Empty className="min-h-64">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CalendarDays aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No events scheduled</EmptyTitle>
+            <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          {upcoming.length > 0 && (
+            <section aria-labelledby="upcoming-events-heading" className="space-y-3">
+              <h2 id="upcoming-events-heading" className="text-lg font-medium">
+                Upcoming events
+              </h2>
+              {renderEvents(upcoming, true)}
+            </section>
+          )}
+          {previous.length > 0 && (
+            <section aria-labelledby="previous-events-heading" className="space-y-3">
+              <h2 id="previous-events-heading" className="text-lg font-medium">
+                Past and cancelled events
+              </h2>
+              {renderEvents(previous, false)}
+            </section>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
