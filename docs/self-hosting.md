@@ -20,7 +20,7 @@
 
 ## Choose an admission rule
 
-- [ ] Run migration `0026_admission` with the normal migration command above. Existing installations keep server membership as the default. Deploy the matching API and dashboard together before changing the rule.
+- [ ] Run migrations `0026_admission` and `0027_guild_denials` with the normal migration command above. Existing installations keep server membership as the default. Deploy the matching API and dashboard together before changing the rule.
 - [ ] After first-admin setup, open **Administration → Admission settings**. Keep **Discord server membership** or choose **Invitation only**. Both use Discord OAuth. Keep the guild ID configured in either case.
 - [ ] Coordinate the change with members. Saving a different rule signs out other sessions and clears pending invitations. In invitation mode, invite other Team Admins and members by Discord user ID. Confirm a second Team Admin can sign in before changing the first admin’s assignment. [Invitation and recovery details](../apps/api/README.md#admission-settings)
 - [ ] Before rolling back to a version without invitation support, restore server membership admission and verify admin access. Older API versions cannot enforce an invitation policy.

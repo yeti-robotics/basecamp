@@ -5,6 +5,7 @@ import { createAuth } from '../auth.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { DatabaseService } from '../database/database.service.js';
 import { DiscordAdmissionService } from './discord-admission.service.js';
+import { forgetGuildApproval } from './team-admission.js';
 
 export const AUTH = Symbol('AUTH');
 export const DISCORD_ADMISSION = Symbol('DISCORD_ADMISSION');
@@ -14,8 +15,11 @@ export const DISCORD_ADMISSION = Symbol('DISCORD_ADMISSION');
   providers: [
     {
       provide: DISCORD_ADMISSION,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => new DiscordAdmissionService(config),
+      inject: [ConfigService, DatabaseService],
+      useFactory: (config: ConfigService, database: DatabaseService) =>
+        new DiscordAdmissionService(config, (discordId) =>
+          forgetGuildApproval(database.db, discordId),
+        ),
     },
     {
       provide: AUTH,

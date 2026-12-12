@@ -4,8 +4,6 @@ import type { AppDatabase } from '../database/database.service.js';
 import { account } from '../database/schema/auth.js';
 import type { DiscordAdmissionService } from './discord-admission.service.js';
 
-const MEMBERSHIP_SCOPE = 'guilds.members.read';
-
 export async function verifyLinkedDiscordAdmission(
   database: AppDatabase,
   auth: Auth,
@@ -31,10 +29,10 @@ export async function verifyLinkedDiscordAdmission(
     const tokens = await auth.api.getAccessToken({
       body: { accountId: linkedAccount.id, userId },
     });
-    if (!tokens.accessToken || !tokens.scopes.includes(MEMBERSHIP_SCOPE)) {
-      return 'unavailable';
-    }
+    if (!tokens.accessToken) return 'unavailable';
 
+    // Better Auth refreshes tokens on sign-in but leaves legacy account scopes unchanged.
+    // Discord must confirm this token's membership and the exact linked identity.
     return await admission.verify(tokens.accessToken, discordId);
   } catch {
     return 'unavailable';

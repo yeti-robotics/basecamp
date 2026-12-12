@@ -8,6 +8,7 @@ const snowflakePattern = /^\d{17,20}$/;
 export class DiscordAdmissionService {
   constructor(
     private readonly config: ConfigService,
+    private readonly onDenied: (discordId: string) => Promise<void>,
     private readonly fetcher: Fetcher = fetch,
     private readonly timeoutMs = 5_000,
   ) {}
@@ -20,7 +21,9 @@ export class DiscordAdmissionService {
     if (!guildId || !snowflakePattern.test(guildId)) return 'unavailable';
 
     const url = `https://discord.com/api/v10/users/@me/guilds/${guildId}/member`;
-    return this.checkMembership(url, `Bearer ${accessToken}`, discordId);
+    const result = await this.checkMembership(url, `Bearer ${accessToken}`, discordId);
+    if (result === 'denied') await this.onDenied(discordId);
+    return result;
   }
 
   private async checkMembership(

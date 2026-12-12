@@ -1,6 +1,6 @@
 import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
-import type { AdmissionPolicy } from '@repo/contracts/admission';
 import { and, eq, gt, sql } from 'drizzle-orm';
+import { authorizationLock } from '../access/authorization-lock.js';
 import type { AppDatabase } from '../database/database.service.js';
 import {
   admissionApprovals,
@@ -12,7 +12,9 @@ import { rosterAudit } from '../database/schema/roster-audit.js';
 import type { SeasonAdmission } from '../seasons/ensure-season-membership.js';
 
 type Reader = Pick<AppDatabase, 'select'>;
-export type LoginGrant = { discordId: string; policy: AdmissionPolicy };
+export type LoginGrant =
+  | { discordId: string; policy: 'guild'; guildDenials: number }
+  | { discordId: string; policy: 'invite' };
 
 export async function readPolicy(db: Reader, lock?: 'share' | 'update') {
   const query = db
@@ -36,6 +38,33 @@ function liveInvitation(discordId: string) {
 
 function linkedDiscord(discordId: string) {
   return and(eq(account.providerId, 'discord'), eq(account.accountId, discordId));
+}
+
+// Snapshot before the remote check. A newer denial invalidates an in-flight grant.
+export async function guildDenialCount(db: Reader, discordId: string) {
+  const [linked] = await db
+    .select({ count: account.guildDenials })
+    .from(account)
+    .where(linkedDiscord(discordId))
+    .limit(1);
+  return linked?.count ?? 0;
+}
+
+export async function forgetGuildApproval(db: AppDatabase, discordId: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(authorizationLock());
+    const [linked] = await tx
+      .update(account)
+      .set({ guildDenials: sql`${account.guildDenials} + 1` })
+      .where(linkedDiscord(discordId))
+      .returning({ userId: account.userId });
+    if (!linked) return;
+    await tx
+      .delete(admissionApprovals)
+      .where(
+        and(eq(admissionApprovals.policy, 'guild'), eq(admissionApprovals.userId, linked.userId)),
+      );
+  });
 }
 
 export async function canSignInByInvitation(db: Reader, discordId: string) {
@@ -69,7 +98,7 @@ export async function confirmLogin(db: AppDatabase, userId: string, grant: Login
   return db.transaction(async (tx) => {
     if ((await readPolicy(tx, 'share')) !== grant.policy) return false;
     const [linked] = await tx
-      .select({ banned: user.banned })
+      .select({ banned: user.banned, guildDenials: account.guildDenials })
       .from(account)
       .innerJoin(user, eq(user.id, account.userId))
       .where(and(linkedDiscord(grant.discordId), eq(account.userId, userId)))
@@ -77,6 +106,7 @@ export async function confirmLogin(db: AppDatabase, userId: string, grant: Login
       .limit(1);
     if (!linked || linked.banned) return false;
     if (grant.policy === 'guild') {
+      if (linked.guildDenials !== grant.guildDenials) return false;
       // Evidence for the last-admin check only. Every guild login still verifies remotely.
       await tx.insert(admissionApprovals).values({ userId, policy: 'guild' }).onConflictDoNothing();
       return true;

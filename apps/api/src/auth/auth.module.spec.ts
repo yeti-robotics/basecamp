@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./team-admission.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./team-admission.js')>()),
+  guildDenialCount: vi.fn().mockResolvedValue(0),
   readPolicy: vi.fn().mockResolvedValue('guild'),
   confirmLogin: mocks.confirmLogin,
 }));
@@ -86,7 +87,11 @@ describe('AuthModule', () => {
           action: 'sign-in',
           oauth: {
             providerId: 'discord',
-            profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+            profile: {
+              id: '123456789012345678',
+              basecampAdmissionResult: 'allowed',
+              basecampGuildDenials: 0,
+            },
           },
         },
       },
@@ -212,7 +217,7 @@ describe('AuthModule', () => {
         emailVerified: false,
         image: `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png`,
       },
-      data: { id: profile.id, basecampAdmissionResult: 'allowed' },
+      data: { id: profile.id, basecampAdmissionResult: 'allowed', basecampGuildDenials: 0 },
     });
 
     const validateUserInfo = options.user.validateUserInfo;
@@ -225,7 +230,11 @@ describe('AuthModule', () => {
             action: 'create-user',
             oauth: {
               providerId: 'discord',
-              profile: { id: profile.id, basecampAdmissionResult: 'allowed' },
+              profile: {
+                id: profile.id,
+                basecampAdmissionResult: 'allowed',
+                basecampGuildDenials: 0,
+              },
             },
           },
         },
@@ -307,7 +316,11 @@ describe('AuthModule', () => {
             action: 'sign-in',
             oauth: {
               providerId: 'discord',
-              profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+              profile: {
+                id: '123456789012345678',
+                basecampAdmissionResult: 'allowed',
+                basecampGuildDenials: 0,
+              },
             },
           },
         },

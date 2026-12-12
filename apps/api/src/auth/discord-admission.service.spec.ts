@@ -8,8 +8,8 @@ const settings = {
 const discordId = '123456789012345678';
 const userAccessToken = 'discord-user-access-token';
 
-function makeService(fetcher: typeof fetch = vi.fn(), timeoutMs = 5_000) {
-  return new DiscordAdmissionService(new ConfigService(settings), fetcher, timeoutMs);
+function makeService(fetcher: typeof fetch = vi.fn(), timeoutMs = 5_000, onDenied = vi.fn()) {
+  return new DiscordAdmissionService(new ConfigService(settings), onDenied, fetcher, timeoutMs);
 }
 
 describe('DiscordAdmissionService', () => {
@@ -32,7 +32,11 @@ describe('DiscordAdmissionService', () => {
 
   it('denies an identity that is not a member of the configured guild', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 404 });
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe('denied');
+    const onDenied = vi.fn();
+    await expect(
+      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId),
+    ).resolves.toBe('denied');
+    expect(onDenied).toHaveBeenCalledWith(discordId);
   });
 
   it('fails closed when Discord is unavailable', async () => {
@@ -75,9 +79,11 @@ describe('DiscordAdmissionService', () => {
 
   it.each([401, 403, 429, 500])('fails closed for Discord status %i', async (status) => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status });
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe(
-      'unavailable',
-    );
+    const onDenied = vi.fn();
+    await expect(
+      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId),
+    ).resolves.toBe('unavailable');
+    expect(onDenied).not.toHaveBeenCalled();
   });
 
   it('uses an explicit timeout and returns unavailable when the request times out', async () => {

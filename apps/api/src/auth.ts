@@ -14,6 +14,7 @@ import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js
 import {
   canSignInByInvitation,
   confirmLogin,
+  guildDenialCount,
   type LoginGrant,
   readPolicy,
   teamSeasonAdmission,
@@ -194,6 +195,8 @@ export function createAuth(
                 }.png`
               : `https://cdn.discordapp.com/avatars/${profile.id}/${avatar}.${avatar.startsWith('a_') ? 'gif' : 'png'}`;
           const policy = await readPolicy(database);
+          const guildDenials =
+            policy === 'guild' ? await guildDenialCount(database, profile.id) : undefined;
           const admissionResult =
             policy === 'guild' ? await admission.verify(accessToken, profile.id) : 'invite';
           const mappedUser = mapDiscordProfileToUser(profile);
@@ -208,6 +211,7 @@ export function createAuth(
               ...profile,
               image_url: image,
               basecampAdmissionResult: admissionResult,
+              basecampGuildDenials: guildDenials,
             },
           };
         },
@@ -244,10 +248,15 @@ export function createAuth(
             };
           }
           if (ctx.request && source.action !== 'link-account') {
-            grants.set(ctx.request, {
-              discordId,
-              policy: result === 'invite' ? 'invite' : 'guild',
-            });
+            if (result === 'invite') {
+              grants.set(ctx.request, { discordId, policy: 'invite' });
+            } else if (typeof profile.basecampGuildDenials === 'number') {
+              grants.set(ctx.request, {
+                discordId,
+                policy: 'guild',
+                guildDenials: profile.basecampGuildDenials,
+              });
+            }
           }
           return;
         }

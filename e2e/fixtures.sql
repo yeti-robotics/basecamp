@@ -9,11 +9,10 @@ INSERT INTO "user" (id, name, preferred_name, email) VALUES
   ('export', 'Export Student', 'Export Student', 'export@example.invalid'),
   ('edit', 'Correction Student', 'Correction Student', 'edit@example.invalid');
 UPDATE "user" SET role = 'local_maintainer' WHERE id = 'mentor';
+-- Leave the admin's stored scope null, as on a legacy account after a fresh OAuth sign-in.
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('admin-discord', '100000000000000005', 'discord', 'admin', now()),
        ('mentor-discord', '100000000000000002', 'discord', 'mentor', now());
--- Better Auth refreshes tokens on sign-in but keeps the original account scopes.
-UPDATE account SET scope = 'identify,email,guilds.members.read' WHERE id = 'admin-discord';
 -- Multiple linked accounts must not duplicate season memberships or expose credentials.
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at) VALUES
   ('export-google-1', 'example-google-1', 'google', 'export', now()),

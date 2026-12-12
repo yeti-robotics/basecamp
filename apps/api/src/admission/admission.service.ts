@@ -112,6 +112,11 @@ export class AdmissionService {
         .delete(invitations)
         .where(eq(invitations.discordId, discordId))
         .returning();
+      if (!revoked && (await canSignInByInvitation(tx, discordId))) {
+        throw new ConflictException(
+          'This invitation was already accepted. Suspend the account in Roster to block access.',
+        );
+      }
       if (revoked) {
         await tx.insert(rosterAudit).values({
           actor_user_id: actor.userId,

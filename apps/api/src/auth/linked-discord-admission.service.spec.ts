@@ -52,12 +52,15 @@ describe('LinkedDiscordAdmissionService', () => {
     expect(admission.verify).not.toHaveBeenCalled();
   });
 
-  it('requires the OAuth membership scope before checking Discord', async () => {
-    auth.api.getAccessToken.mockResolvedValue({ accessToken, scopes: ['identify'] });
-
-    await expect(makeService().verifyLinked(userId, discordId)).resolves.toBe('unavailable');
-    expect(admission.verify).not.toHaveBeenCalled();
-  });
+  it.each(['allowed', 'denied', 'unavailable'] as const)(
+    'uses the live membership result (%s) when stored scopes are stale',
+    async (result) => {
+      auth.api.getAccessToken.mockResolvedValue({ accessToken, scopes: ['identify'] });
+      admission.verify.mockResolvedValue(result);
+      await expect(makeService().verifyLinked(userId, discordId)).resolves.toBe(result);
+      expect(admission.verify).toHaveBeenCalledWith(accessToken, discordId);
+    },
+  );
 
   it.each([
     ['a missing access token', { scopes: ['guilds.members.read'] }],

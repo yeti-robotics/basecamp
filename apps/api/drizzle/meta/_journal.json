@@ -190,6 +190,13 @@
       "when": 1797115684722,
       "tag": "0026_admission",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797116601972,
+      "tag": "0027_guild_denials",
+      "breakpoints": true
     }
   ]
 }

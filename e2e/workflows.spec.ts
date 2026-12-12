@@ -9,6 +9,8 @@ async function signIn(
     | 'new-student'
     | 'outsider'
     | 'uninvited'
+    | 'member'
+    | 'departed'
     | 'mobile-student'
     | 'admin'
     | 'credit-student'
@@ -1994,7 +1996,7 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
   expect((await page.request.delete(`${invitations}/${discordId}`)).status()).toBe(403);
 });
 
-// Switching policy revokes other sessions, including the rollover fixtures. Run this last.
+// Switching policy revokes other sessions, including the rollover fixtures. Run this after tests that rely on seeded sessions.
 test('a Team Admin switches admission from Discord server membership to invitations and back', async ({
   page,
   browser,
@@ -2055,6 +2057,11 @@ test('a Team Admin switches admission from Discord server membership to invitati
       state: 'active',
       studentExperience: 'rookie',
     });
+    // The admin still sees a pending row from before the sign-in.
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: /already accepted.*suspend/i }),
+    ).toBeVisible();
     await page.reload();
     await expect(invite).toBeChecked();
     await expect(page.getByText(outsiderId, { exact: true })).toHaveCount(0);
@@ -2095,5 +2102,36 @@ test('a Team Admin switches admission from Discord server membership to invitati
     expect(await outsiderGuildChecks()).toBeGreaterThan(checksAfterSwitch);
   } finally {
     await Promise.all([outsider.close(), uninvited.close()]);
+  }
+});
+
+test('guild admission denial invalidates a former member as a backup Team Admin', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const backup = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(page, 'admin');
+    await signIn(backup, 'member', { returnTo: '/api/roster/me' });
+    const membership = await (await backup.request.get('/api/roster/me')).json();
+    const promoted = await page.request.patch(`/api/roster/members/${membership.id}`, {
+      data: { role: 'team_admin' },
+    });
+    expect(promoted.ok()).toBe(true);
+    expect((await backup.request.get('/api/access/admission')).status()).toBe(200);
+    const logout = await backup.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    await signIn(backup, 'departed', {
+      landingPage: /\/auth\?error=discord_guild_membership_required/,
+    });
+    expect((await backup.request.get('/api/access/admission')).status()).toBe(401);
+    const suspend = await page.request.post('/api/access/users/admin/suspend', { data: {} });
+    expect(suspend.status()).toBe(409);
+    expect((await page.request.get('/api/access/admission')).status()).toBe(200);
+  } finally {
+    await backup.close();
   }
 });

@@ -7,7 +7,7 @@ import type { LinkedDiscordAdmissionService } from './linked-discord-admission.s
 
 function findLinkedIdentity(database: Pick<AppDatabase, 'select'>, userId: string) {
   return database
-    .select({ discordId: account.accountId })
+    .select({ discordId: account.accountId, guildDenials: account.guildDenials })
     .from(account)
     .where(and(eq(account.userId, userId), eq(account.providerId, 'discord')))
     .limit(1);
@@ -37,7 +37,10 @@ export function discordSeasonAdmission(
     return {
       async recheck(tx) {
         const [currentIdentity] = await findLinkedIdentity(tx, userId);
-        if (currentIdentity?.discordId !== identity.discordId) {
+        if (
+          currentIdentity?.discordId !== identity.discordId ||
+          currentIdentity.guildDenials !== identity.guildDenials
+        ) {
           throw new ForbiddenException('A linked Discord identity is required to join the roster');
         }
       },

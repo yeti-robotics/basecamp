@@ -15,7 +15,7 @@ function database(...reads: unknown[][]) {
       return query;
     },
     delete: vi.fn(() => ({ where: () => ({ returning: async () => [] }) })),
-    insert: vi.fn(),
+    insert: vi.fn(() => ({ values: () => ({ onConflictDoNothing: async () => {} }) })),
   };
   const db = { ...tx, transaction: (run: (transaction: typeof tx) => unknown) => run(tx) };
   return { db: db as unknown as AppDatabase, tx };
@@ -31,6 +31,13 @@ describe('Team admission', () => {
   ] as const)('does not approve a login after %s', async (_, rows) => {
     const { db, tx } = database(...rows.map((row) => [...row]));
     expect(await confirmLogin(db, 'local', invite)).toBe(false);
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an older OAuth callback after a newer guild denial', async () => {
+    const { db, tx } = database([{ policy: 'guild' }], [{ banned: false, guildDenials: 1 }]);
+    const grant = { policy: 'guild', discordId: invite.discordId, guildDenials: 0 } as const;
+    expect(await confirmLogin(db, 'local', grant)).toBe(false);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 

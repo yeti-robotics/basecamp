@@ -55,6 +55,15 @@ const profiles = new Map([
   ],
 ]);
 
+// Same identity before and after leaving the server.
+const formerAdmin = {
+  id: '100000000000000020',
+  username: 'Former Member',
+  email: 'former@example.invalid',
+};
+profiles.set('member', formerAdmin);
+profiles.set('departed', formerAdmin);
+
 let outsiderGuildChecks = 0;
 globalThis.fetch = async (input, init) => {
   const req = new Request(input, init);
@@ -80,6 +89,7 @@ globalThis.fetch = async (input, init) => {
     profile &&
     url.pathname === `/api/v10/users/@me/guilds/${process.env.DISCORD_GUILD_ID}/member`
   ) {
+    if (token === 'departed') return new Response(null, { status: 404 });
     if (token === 'outsider') {
       outsiderGuildChecks++;
       return new Response(null, { status: 404 });

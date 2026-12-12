@@ -12,6 +12,7 @@ import { type AppDatabase, DatabaseService } from '../src/database/database.serv
 
 vi.mock('../src/auth/team-admission.js', () => ({
   readPolicy: async () => 'guild',
+  guildDenialCount: async () => 0,
 }));
 
 vi.mock('@better-auth/drizzle-adapter', () => ({
@@ -69,7 +70,7 @@ describe('Discord OAuth admission callback', () => {
     vi.stubGlobal('fetch', fetcher);
 
     const config = new ConfigService(settings);
-    const admission = new DiscordAdmissionService(config, fetcher);
+    const admission = new DiscordAdmissionService(config, vi.fn(), fetcher);
     auth = createAuth({} as AppDatabase, config, admission, {
       isDiscordIdentitySuspended: async () => false,
     });

@@ -9,7 +9,7 @@ Open **Membership → Roster** and check the season before editing. Use search a
 Check **Administration → Admission settings**. With **Discord server membership**, ask the person to join the configured server and sign in. With **Invitation only**, follow these steps as a Team Admin.
 
 1. Confirm the person's identity and ask them for their numeric Discord user ID. [Discord’s instructions for copying an ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID) cover desktop and mobile.
-2. Enter the 17–20 digit ID in **Discord user ID** and select **Invite**. Check the pending list. If you entered the wrong ID, select **Revoke** immediately.
+2. Enter the 17–20 digit ID in **Discord user ID** and select **Invite**. Check the pending list. If you entered the wrong ID, select **Revoke** immediately. If the person accepted while you had the page open, Basecamp warns you that access is still active. Suspend the account in **Roster** to block access.
 3. Give the person the dashboard address privately. Basecamp does not send a message. Ask them to sign in with that Discord account within seven days. An expired invitation disappears from the list and can be issued again.
 4. After sign-in, check the current roster. With no current season, approval still carries forward. Returning members keep their assignment under the [season rules](../../CONTEXT.md#joining-a-season).
 
