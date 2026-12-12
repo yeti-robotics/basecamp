@@ -6,6 +6,8 @@ import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
 import { SeasonManager } from './SeasonManager';
 
+export const metadata = { title: 'Seasons | Basecamp' };
+
 export default async function SeasonsPage({
   searchParams,
 }: {

@@ -2,6 +2,7 @@ import { Plus, X } from 'lucide-react';
 import { type FormEvent, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import {
   formatOutreachDate,
@@ -222,6 +223,7 @@ function ScheduleForm({
 }: ScheduleProps & { session?: OutreachOpportunity; close: () => void }) {
   const { pending, run, alert } = useProgramAction();
   const [repeat, setRepeat] = useState('weekly');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [scope, setScope] = useState('one');
   const [breaks, setBreaks] = useState<number[]>([]);
   const nextBreak = useRef(0);
@@ -396,22 +398,30 @@ function ScheduleForm({
             variant="destructive"
             disabled={pending}
             type="button"
-            onClick={() => {
-              if (!window.confirm(`Cancel ${summary(allInScope)}?`)) return;
-              void run(async () => {
-                await outreachRequest(
-                  `${path}/sessions/${session.id}`,
-                  outreachBody('POST', { scope, cancel: true }),
-                );
-                await refresh();
-                close();
-              });
-            }}
+            onClick={() => setConfirmCancel(true)}
           >
             Cancel sessions
           </Button>
         )}
       </div>
+      {session && confirmCancel && (
+        <ConfirmDialog
+          title={`Cancel ${summary(allInScope)}?`}
+          description={program.name}
+          confirmLabel="Cancel sessions"
+          onClose={() => setConfirmCancel(false)}
+          onConfirm={() => {
+            void run(async () => {
+              await outreachRequest(
+                `${path}/sessions/${session.id}`,
+                outreachBody('POST', { scope, cancel: true }),
+              );
+              await refresh();
+              close();
+            });
+          }}
+        />
+      )}
     </form>
   );
 }

@@ -84,7 +84,7 @@ function Sidebar({ children }: { children: React.ReactNode }) {
           data-slot="sidebar"
           side="left"
           aria-describedby={undefined}
-          className="w-72 max-w-[calc(100vw-3rem)] gap-0 bg-sidebar p-0 text-sidebar-foreground motion-reduce:animate-none"
+          className="w-72 max-w-[calc(100vw-3rem)] gap-0 bg-sidebar px-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-sidebar-foreground"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             triggerRef.current?.focus();
@@ -174,7 +174,10 @@ function SidebarContent({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
-      className={cn('no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto', className)}
+      className={cn(
+        'no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto overscroll-contain',
+        className,
+      )}
       {...props}
     />
   );

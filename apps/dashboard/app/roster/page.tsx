@@ -19,6 +19,8 @@ async function loadEligibility(view: RosterView) {
   );
 }
 
+export const metadata = { title: 'Roster | Basecamp' };
+
 export default async function RosterPage({
   searchParams,
 }: {

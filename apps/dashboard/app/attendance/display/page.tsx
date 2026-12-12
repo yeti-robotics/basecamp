@@ -59,6 +59,11 @@ export default function DisplayPage() {
         body: JSON.stringify({ password }),
       });
       if (!response.ok) {
+        if (response.status !== 401 && response.status !== 429) {
+          setError('Could not load the display. Try again.');
+          setStatus('locked');
+          return;
+        }
         setError(
           response.status === 429
             ? 'Too many attempts. Wait a few minutes and try again.'
@@ -105,7 +110,7 @@ export default function DisplayPage() {
         <div className="flex items-center gap-4">
           <div>
             <p className="text-lg font-semibold tracking-tight">YETI Basecamp</p>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/45">
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/60">
               Facility attendance
             </p>
           </div>
@@ -180,7 +185,7 @@ export default function DisplayPage() {
           )}
         </div>
       </section>
-      <footer className="relative px-6 pb-6 text-center font-mono text-xs uppercase tracking-[0.16em] text-white/35">
+      <footer className="relative px-6 pb-6 text-center font-mono text-xs uppercase tracking-[0.16em] text-white/60">
         Keep this screen inside the facility
       </footer>
     </main>

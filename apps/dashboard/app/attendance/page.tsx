@@ -10,6 +10,8 @@ import { requireMember } from '@/lib/require-member';
 import { getRosterView } from '@/lib/roster';
 import { AttendanceManager } from './AttendanceManager';
 
+export const metadata = { title: 'Attendance | Basecamp' };
+
 export default async function AttendancePage({
   searchParams,
 }: {

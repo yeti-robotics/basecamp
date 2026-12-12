@@ -14,6 +14,8 @@ type Progress = {
   behind: number;
 };
 
+export const metadata = { title: 'Member progress | Basecamp' };
+
 export default async function MemberProgressPage({
   searchParams,
 }: {

@@ -98,6 +98,8 @@ function HoursValue({ hours }: { hours: number }) {
   );
 }
 
+export const metadata = { title: 'My attendance | Basecamp' };
+
 export default async function MyAttendancePage({
   searchParams,
 }: {
