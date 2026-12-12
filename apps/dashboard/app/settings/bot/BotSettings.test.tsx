@@ -266,3 +266,85 @@ it('removes settings when a poll detects revoked access', async () => {
   rerender(<BotSettings initialStatus={status} updatedAt={Date.now() + 500} />);
   expect(await screen.findByLabelText('Discord bot token')).toHaveValue('');
 });
+
+const tokenSaved: BotStatus = { ...status, tokenConfigured: true };
+const connectedStatus: BotStatus = {
+  ...tokenSaved,
+  desiredEnabled: true,
+  connection: 'connected',
+};
+
+function pendingPoll() {
+  let finish = (_response: unknown) => {};
+  const response = new Promise((resolve) => {
+    finish = resolve;
+  });
+  return { response, finish };
+}
+
+it('lets a slow status poll finish instead of restarting it every interval', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const poll = pendingPoll();
+    (global.fetch as Mock).mockReturnValueOnce(poll.response);
+    renderDashboard(<BotSettings initialStatus={tokenSaved} updatedAt={Date.now()} />);
+
+    act(() => vi.advanceTimersByTime(1000));
+    expect(global.fetch).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(3000));
+    expect(global.fetch).toHaveBeenCalledOnce();
+
+    await act(async () => poll.finish({ ok: true, json: async () => connectedStatus }));
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(1000));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('cancels an in-flight poll when a setting changes so its older status is ignored', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const poll = pendingPoll();
+    const connecting = { ...connectedStatus, connection: 'connecting' as const };
+    (global.fetch as Mock)
+      .mockReturnValueOnce(poll.response)
+      .mockResolvedValueOnce({ ok: true, json: async () => connecting })
+      .mockResolvedValueOnce({ ok: true, json: async () => connectedStatus });
+    renderDashboard(<BotSettings initialStatus={tokenSaved} updatedAt={Date.now()} />);
+
+    act(() => vi.advanceTimersByTime(1000));
+    const pollSignal: AbortSignal = (global.fetch as Mock).mock.calls[0]?.[1].signal;
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Discord bot' }));
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    expect(pollSignal.aborted).toBe(true);
+
+    await act(async () => poll.finish({ ok: true, json: async () => tokenSaved }));
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Enable Discord bot' })).toBeChecked();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the last status after a failed poll and recovers on the next one', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    (global.fetch as Mock)
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce({ ok: true, json: async () => connectedStatus });
+    renderDashboard(<BotSettings initialStatus={tokenSaved} updatedAt={Date.now()} />);
+
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(global.fetch).toHaveBeenCalledOnce();
+    expect(screen.getByText('Off')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
