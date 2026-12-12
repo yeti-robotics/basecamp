@@ -1,5 +1,3 @@
-import type { ConfigService } from '@nestjs/config';
-
 export type DiscordAdmissionResult = 'allowed' | 'denied' | 'unavailable';
 type Fetcher = typeof fetch;
 
@@ -7,22 +5,24 @@ const snowflakePattern = /^\d{17,20}$/;
 
 export class DiscordAdmissionService {
   constructor(
-    private readonly config: ConfigService,
-    private readonly onDenied: (discordId: string) => Promise<void>,
+    private readonly onDenied: (discordId: string, guildId: string) => Promise<void>,
     private readonly fetcher: Fetcher = fetch,
     private readonly timeoutMs = 5_000,
   ) {}
 
-  async verify(accessToken: string, discordId: string): Promise<DiscordAdmissionResult> {
+  async verify(
+    accessToken: string,
+    discordId: string,
+    guildId: string | null,
+  ): Promise<DiscordAdmissionResult> {
     if (!snowflakePattern.test(discordId)) return 'denied';
     if (!accessToken.trim()) return 'unavailable';
 
-    const guildId = this.config.get<string>('DISCORD_GUILD_ID')?.trim();
     if (!guildId || !snowflakePattern.test(guildId)) return 'unavailable';
 
     const url = `https://discord.com/api/v10/users/@me/guilds/${guildId}/member`;
     const result = await this.checkMembership(url, `Bearer ${accessToken}`, discordId);
-    if (result === 'denied') await this.onDenied(discordId);
+    if (result === 'denied') await this.onDenied(discordId, guildId);
     return result;
   }
 

@@ -47,6 +47,15 @@ export class AdmissionController {
     return this.admission.setPolicy(actor(session), parsed.data.policy);
   }
 
+  @Put('server')
+  @Header('Cache-Control', 'private, no-store')
+  setServer(@Session() session: UserSession, @Body() body: unknown) {
+    const parsed = z.strictObject({ guildId: discordId }).safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException('Enter a Discord server ID of 17 to 20 digits.');
+    return this.admission.setServer(actor(session), parsed.data.guildId);
+  }
+
   @Post('invitations')
   @Header('Cache-Control', 'private, no-store')
   invite(@Session() session: UserSession, @Body() body: unknown) {

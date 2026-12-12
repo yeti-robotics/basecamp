@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { discordServers } from './discord-servers.js';
 
 const user = { id: 'member', name: 'Discord Member', email: 'member@example.test' };
 let profile = {};
@@ -14,6 +15,7 @@ const streamingData: Record<string, unknown> = {
   '/api/roster/me': null,
   '/api/roster/current': { members: [], seasons: [], canManage: true, season: null },
   '/api/events': [],
+  '/api/access/admission': { policy: 'guild', guildId: discordServers.original, invitations: [] },
   '/api/settings/bot': {
     desiredEnabled: false,
     tokenConfigured: false,
@@ -72,6 +74,20 @@ createServer(async (request, response) => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
     }
     log.push({ path, finishedAt: Date.now(), ms: Math.round(performance.now() - start) });
+    if (
+      path === '/api/seasons' &&
+      cookies.includes('discord-admin=true') &&
+      !cookies.includes('denied=true')
+    ) {
+      return json(200, {
+        canView: true,
+        canManage: true,
+        canManageAttendance: true,
+        canBootstrap: false,
+        seasons: [],
+        currentSeasonId: null,
+      });
+    }
     if (cookies.includes('denied=true')) {
       if (path === '/api/attendance/member-progress' || path === '/api/attendance/records')
         return json(403, null);

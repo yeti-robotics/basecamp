@@ -1,15 +1,12 @@
-import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import { DiscordAdmissionService } from './discord-admission.service.js';
 
-const settings = {
-  DISCORD_GUILD_ID: '408711970305474560',
-};
+const guildId = '408711970305474560';
 const discordId = '123456789012345678';
 const userAccessToken = 'discord-user-access-token';
 
 function makeService(fetcher: typeof fetch = vi.fn(), timeoutMs = 5_000, onDenied = vi.fn()) {
-  return new DiscordAdmissionService(new ConfigService(settings), onDenied, fetcher, timeoutMs);
+  return new DiscordAdmissionService(onDenied, fetcher, timeoutMs);
 }
 
 describe('DiscordAdmissionService', () => {
@@ -20,9 +17,11 @@ describe('DiscordAdmissionService', () => {
       json: async () => ({ user: { id: discordId } }),
     });
 
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe('allowed');
+    await expect(makeService(fetcher).verify(userAccessToken, discordId, guildId)).resolves.toBe(
+      'allowed',
+    );
     expect(fetcher).toHaveBeenCalledWith(
-      `https://discord.com/api/v10/users/@me/guilds/${settings.DISCORD_GUILD_ID}/member`,
+      `https://discord.com/api/v10/users/@me/guilds/${guildId}/member`,
       expect.objectContaining({
         headers: { Authorization: `Bearer ${userAccessToken}` },
         signal: expect.any(AbortSignal),
@@ -34,21 +33,21 @@ describe('DiscordAdmissionService', () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 404 });
     const onDenied = vi.fn();
     await expect(
-      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId),
+      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId, guildId),
     ).resolves.toBe('denied');
-    expect(onDenied).toHaveBeenCalledWith(discordId);
+    expect(onDenied).toHaveBeenCalledWith(discordId, guildId);
   });
 
   it('fails closed when Discord is unavailable', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('network down'));
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe(
+    await expect(makeService(fetcher).verify(userAccessToken, discordId, guildId)).resolves.toBe(
       'unavailable',
     );
   });
 
   it('fails closed when the membership response is malformed', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe(
+    await expect(makeService(fetcher).verify(userAccessToken, discordId, guildId)).resolves.toBe(
       'unavailable',
     );
   });
@@ -61,7 +60,7 @@ describe('DiscordAdmissionService', () => {
         throw new SyntaxError('invalid JSON');
       },
     });
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe(
+    await expect(makeService(fetcher).verify(userAccessToken, discordId, guildId)).resolves.toBe(
       'unavailable',
     );
   });
@@ -72,7 +71,7 @@ describe('DiscordAdmissionService', () => {
       status: 200,
       json: async () => ({ user: { id: '987654321098765432' } }),
     });
-    await expect(makeService(fetcher).verify(userAccessToken, discordId)).resolves.toBe(
+    await expect(makeService(fetcher).verify(userAccessToken, discordId, guildId)).resolves.toBe(
       'unavailable',
     );
   });
@@ -81,7 +80,7 @@ describe('DiscordAdmissionService', () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status });
     const onDenied = vi.fn();
     await expect(
-      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId),
+      makeService(fetcher, 5000, onDenied).verify(userAccessToken, discordId, guildId),
     ).resolves.toBe('unavailable');
     expect(onDenied).not.toHaveBeenCalled();
   });
@@ -95,27 +94,27 @@ describe('DiscordAdmissionService', () => {
       });
     });
 
-    await expect(makeService(fetcher, 1).verify(userAccessToken, discordId)).resolves.toBe(
+    await expect(makeService(fetcher, 1).verify(userAccessToken, discordId, guildId)).resolves.toBe(
       'unavailable',
     );
   });
 
   it('denies malformed Discord identities without making a request', async () => {
     const fetcher = vi.fn();
-    await expect(makeService(fetcher).verify(userAccessToken, 'not-a-snowflake')).resolves.toBe(
-      'denied',
-    );
+    await expect(
+      makeService(fetcher).verify(userAccessToken, 'not-a-snowflake', guildId),
+    ).resolves.toBe('denied');
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('returns unavailable when admission configuration is missing', async () => {
-    const service = new DiscordAdmissionService(new ConfigService({}), vi.fn());
-    await expect(service.verify(userAccessToken, discordId)).resolves.toBe('unavailable');
+    const service = new DiscordAdmissionService(vi.fn());
+    await expect(service.verify(userAccessToken, discordId, null)).resolves.toBe('unavailable');
   });
 
   it('does not make a request without the user access token', async () => {
     const fetcher = vi.fn();
-    await expect(makeService(fetcher).verify('', discordId)).resolves.toBe('unavailable');
+    await expect(makeService(fetcher).verify('', discordId, guildId)).resolves.toBe('unavailable');
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

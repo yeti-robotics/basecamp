@@ -57,7 +57,6 @@ export const envSchema = z.object({
   }, 'ATTENDANCE_TOTP_SECRET must be a Base32 seed of at least 20 bytes'),
   DISCORD_CLIENT_ID: nonblank,
   DISCORD_CLIENT_SECRET: nonblank,
-  DISCORD_GUILD_ID: z.string().regex(/^\d{17,20}$/, 'DISCORD_GUILD_ID must be a Discord snowflake'),
   BOT_SETTINGS_ENCRYPTION_KEY: optionalEncryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_TIME_ZONE: ianaTimeZone,

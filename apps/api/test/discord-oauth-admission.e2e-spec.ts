@@ -11,7 +11,7 @@ import { createAuth } from '../src/auth.js';
 import { type AppDatabase, DatabaseService } from '../src/database/database.service.js';
 
 vi.mock('../src/auth/team-admission.js', () => ({
-  readPolicy: async () => 'guild',
+  readAdmissionSettings: async () => ({ policy: 'guild', guildId: '408711970305474560' }),
   guildDenialCount: async () => 0,
 }));
 
@@ -24,7 +24,6 @@ const settings = {
   BETTER_AUTH_URL: 'http://localhost:8000',
   DISCORD_CLIENT_ID: 'test-client-id',
   DISCORD_CLIENT_SECRET: 'test-client-secret',
-  DISCORD_GUILD_ID: '408711970305474560',
 };
 const discordProfile = {
   id: '123456789012345678',
@@ -70,7 +69,7 @@ describe('Discord OAuth admission callback', () => {
     vi.stubGlobal('fetch', fetcher);
 
     const config = new ConfigService(settings);
-    const admission = new DiscordAdmissionService(config, vi.fn(), fetcher);
+    const admission = new DiscordAdmissionService(vi.fn(), fetcher);
     auth = createAuth({} as AppDatabase, config, admission, {
       isDiscordIdentitySuspended: async () => false,
     });

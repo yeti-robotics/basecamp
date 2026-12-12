@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
 import { AdmissionForm } from './AdmissionForm';
 
+const guildId = '100000000000000001';
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 afterEach(() => {
@@ -16,9 +17,14 @@ it('retains a failed invitation for retry and refreshes only after the write suc
     .mockResolvedValueOnce(
       Response.json({ message: 'Unable to save invitation.' }, { status: 503 }),
     )
-    .mockResolvedValueOnce(Response.json({ policy: 'invite', invitations: [] }));
+    .mockResolvedValueOnce(Response.json({ policy: 'invite', guildId, invitations: [] }));
   vi.stubGlobal('fetch', request);
-  renderDashboard(<AdmissionForm settings={{ policy: 'invite', invitations: [] }} />);
+  renderDashboard(<AdmissionForm settings={{ policy: 'invite', guildId, invitations: [] }} />);
+  expect(screen.getByText(guildId)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Change server' })).toHaveAttribute(
+    'href',
+    '/settings/discord',
+  );
   const input = screen.getByLabelText('Discord user ID');
   const submit = screen.getByRole('button', { name: 'Invite' });
   const discordId = '100000000000000019';
@@ -47,7 +53,7 @@ it('locks the policy during save and enables invitations only after confirmed ac
   const request = vi.fn().mockReturnValue(pending);
   vi.stubGlobal('fetch', request);
   const { rerender } = renderDashboard(
-    <AdmissionForm settings={{ policy: 'guild', invitations: [] }} />,
+    <AdmissionForm settings={{ policy: 'guild', guildId, invitations: [] }} />,
   );
   fireEvent.click(screen.getByRole('radio', { name: 'Invitation only' }));
   const save = screen.getByRole('button', { name: 'Save policy' });
@@ -63,7 +69,7 @@ it('locks the policy during save and enables invitations only after confirmed ac
       body: JSON.stringify({ policy: 'invite' }),
     }),
   );
-  const next = { policy: 'invite' as const, invitations: [] };
+  const next = { policy: 'invite' as const, guildId, invitations: [] };
   complete(Response.json(next));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   rerender(<AdmissionForm settings={next} />);
@@ -77,7 +83,7 @@ it('keeps the saved invitation policy when guild verification fails', async () =
       .fn()
       .mockResolvedValue(Response.json({ message: 'Guild membership required.' }, { status: 403 })),
   );
-  renderDashboard(<AdmissionForm settings={{ policy: 'invite', invitations: [] }} />);
+  renderDashboard(<AdmissionForm settings={{ policy: 'invite', guildId, invitations: [] }} />);
   fireEvent.click(screen.getByRole('radio', { name: 'Discord server membership' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Guild membership required.');

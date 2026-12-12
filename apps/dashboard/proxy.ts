@@ -36,6 +36,7 @@ export const config = {
     '/roster',
     '/settings/admission',
     '/settings/bot',
+    '/settings/discord',
     '/profile',
     '/onboarding',
   ],

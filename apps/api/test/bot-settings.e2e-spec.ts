@@ -26,7 +26,6 @@ describe('Bot settings API (e2e)', () => {
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
     'DISCORD_CLIENT_ID',
     'DISCORD_CLIENT_SECRET',
-    'DISCORD_GUILD_ID',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
     'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
@@ -44,7 +43,6 @@ describe('Bot settings API (e2e)', () => {
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
       DISCORD_CLIENT_ID: 'test-client-id',
       DISCORD_CLIENT_SECRET: 'test-client-secret',
-      DISCORD_GUILD_ID: '408711970305474560',
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
       BASECAMP_TIME_ZONE: 'America/New_York',
       DISCORD_DEVELOPMENT_GUILD_ID: '',
@@ -98,7 +96,6 @@ describe('Bot settings API (e2e)', () => {
           ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
           DISCORD_CLIENT_ID: 'test-client-id',
           DISCORD_CLIENT_SECRET: 'test-client-secret',
-          DISCORD_GUILD_ID: '408711970305474560',
           BASECAMP_TIME_ZONE: 'America/New_York',
         }),
       )

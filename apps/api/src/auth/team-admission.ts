@@ -13,20 +13,20 @@ import type { SeasonAdmission } from '../seasons/ensure-season-membership.js';
 
 type Reader = Pick<AppDatabase, 'select'>;
 export type LoginGrant =
-  | { discordId: string; policy: 'guild'; guildDenials: number }
+  | { discordId: string; policy: 'guild'; guildId: string; guildDenials: number }
   | { discordId: string; policy: 'invite' };
 
-export async function readPolicy(db: Reader, lock?: 'share' | 'update') {
+export async function readAdmissionSettings(db: Reader, lock?: 'share' | 'update') {
   const query = db
-    .select({ policy: admissionSettings.policy })
+    .select({ policy: admissionSettings.policy, guildId: admissionSettings.guildId })
     .from(admissionSettings)
     .where(eq(admissionSettings.id, 1))
     .limit(1);
   const [settings] = await (lock ? query.for(lock) : query);
-  if (settings?.policy !== 'guild' && settings?.policy !== 'invite') {
+  if (!settings?.guildId || (settings.policy !== 'guild' && settings.policy !== 'invite')) {
     throw new ServiceUnavailableException('Team admission settings are unavailable');
   }
-  return settings.policy;
+  return { policy: settings.policy, guildId: settings.guildId };
 }
 
 function liveInvitation(discordId: string) {
@@ -50,9 +50,10 @@ export async function guildDenialCount(db: Reader, discordId: string) {
   return linked?.count ?? 0;
 }
 
-export async function forgetGuildApproval(db: AppDatabase, discordId: string) {
+export async function forgetGuildApproval(db: AppDatabase, discordId: string, guildId: string) {
   await db.transaction(async (tx) => {
     await tx.execute(authorizationLock());
+    if ((await readAdmissionSettings(tx, 'share')).guildId !== guildId) return;
     const [linked] = await tx
       .update(account)
       .set({ guildDenials: sql`${account.guildDenials} + 1` })
@@ -96,7 +97,12 @@ async function hasInviteApproval(db: Reader, userId: string) {
 // Serialize with policy updates so a concurrent change either rejects or revokes this session.
 export async function confirmLogin(db: AppDatabase, userId: string, grant: LoginGrant) {
   return db.transaction(async (tx) => {
-    if ((await readPolicy(tx, 'share')) !== grant.policy) return false;
+    const current = await readAdmissionSettings(tx, 'share');
+    if (
+      current.policy !== grant.policy ||
+      (grant.policy === 'guild' && current.guildId !== grant.guildId)
+    )
+      return false;
     const [linked] = await tx
       .select({ banned: user.banned, guildDenials: account.guildDenials })
       .from(account)
@@ -129,13 +135,17 @@ export async function confirmLogin(db: AppDatabase, userId: string, grant: Login
   });
 }
 
-export function teamSeasonAdmission(db: Reader, guild: SeasonAdmission): SeasonAdmission {
+export function teamSeasonAdmission(
+  db: Reader,
+  guild: (userId: string, guildId: string) => ReturnType<SeasonAdmission>,
+): SeasonAdmission {
   return async (userId) => {
-    const policy = await readPolicy(db);
-    const grant = policy === 'guild' ? await guild(userId) : undefined;
+    const { policy, guildId } = await readAdmissionSettings(db);
+    const grant = policy === 'guild' ? await guild(userId, guildId) : undefined;
     return {
       async recheck(tx) {
-        if ((await readPolicy(tx, 'share')) !== policy)
+        const current = await readAdmissionSettings(tx, 'share');
+        if (current.policy !== policy || current.guildId !== guildId)
           throw new ForbiddenException('Admission policy changed. Sign in again.');
         if (grant) return grant.recheck(tx);
         if (!(await hasInviteApproval(tx, userId)))

@@ -16,7 +16,7 @@ import {
   confirmLogin,
   guildDenialCount,
   type LoginGrant,
-  readPolicy,
+  readAdmissionSettings,
   teamSeasonAdmission,
 } from './auth/team-admission.js';
 import type { AppDatabase } from './database/database.service.js';
@@ -122,8 +122,15 @@ export function createAuth(
                 teamSeasonAdmission(
                   database,
                   discordSeasonAdmission(database, {
-                    verifyLinked: (userId, discordId) =>
-                      verifyLinkedDiscordAdmission(database, auth, admission, userId, discordId),
+                    verifyLinked: (userId, discordId, guildId) =>
+                      verifyLinkedDiscordAdmission(
+                        database,
+                        auth,
+                        admission,
+                        userId,
+                        discordId,
+                        guildId,
+                      ),
                   }),
                 ),
                 session.userId,
@@ -194,11 +201,13 @@ export function createAuth(
                     : (Number.parseInt(discriminator, 10) || 0) % 5
                 }.png`
               : `https://cdn.discordapp.com/avatars/${profile.id}/${avatar}.${avatar.startsWith('a_') ? 'gif' : 'png'}`;
-          const policy = await readPolicy(database);
+          const { policy, guildId } = await readAdmissionSettings(database);
           const guildDenials =
             policy === 'guild' ? await guildDenialCount(database, profile.id) : undefined;
           const admissionResult =
-            policy === 'guild' ? await admission.verify(accessToken, profile.id) : 'invite';
+            policy === 'guild'
+              ? await admission.verify(accessToken, profile.id, guildId)
+              : 'invite';
           const mappedUser = mapDiscordProfileToUser(profile);
 
           return {
@@ -212,6 +221,7 @@ export function createAuth(
               image_url: image,
               basecampAdmissionResult: admissionResult,
               basecampGuildDenials: guildDenials,
+              basecampGuildId: guildId,
             },
           };
         },
@@ -250,11 +260,15 @@ export function createAuth(
           if (ctx.request && source.action !== 'link-account') {
             if (result === 'invite') {
               grants.set(ctx.request, { discordId, policy: 'invite' });
-            } else if (typeof profile.basecampGuildDenials === 'number') {
+            } else if (
+              typeof profile.basecampGuildDenials === 'number' &&
+              typeof profile.basecampGuildId === 'string'
+            ) {
               grants.set(ctx.request, {
                 discordId,
                 policy: 'guild',
                 guildDenials: profile.basecampGuildDenials,
+                guildId: profile.basecampGuildId,
               });
             }
           }

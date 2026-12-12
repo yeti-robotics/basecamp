@@ -197,6 +197,13 @@
       "when": 1797116601972,
       "tag": "0027_guild_denials",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797116959881,
+      "tag": "0028_discord_server",
+      "breakpoints": true
     }
   ]
 }

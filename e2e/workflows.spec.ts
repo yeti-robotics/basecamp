@@ -1,12 +1,14 @@
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
+import { discordServers } from './fixtures/discord-servers.js';
 
 async function signIn(
   page: Page,
   identity:
     | 'mentor'
     | 'new-student'
+    | 'second-server-student'
     | 'outsider'
     | 'uninvited'
     | 'member'
@@ -1165,7 +1167,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
   let connection: 'connected' | 'connecting' = 'connected';
-  await signIn(page, 'admin', { returnTo: '/settings/bot' });
+  await signIn(page, 'admin', { returnTo: '/settings/bot', landingPage: '/settings/discord' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
       json: {
@@ -1991,6 +1993,10 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
   const invitations = `${settings}/invitations`;
   const discordId = '100000000000000018';
   expect((await page.request.get(settings)).status()).toBe(403);
+  const changeServer = await page.request.put(`${settings}/server`, {
+    data: { guildId: discordServers.second },
+  });
+  expect(changeServer.status()).toBe(403);
   expect((await page.request.put(settings, { data: { policy: 'invite' } })).status()).toBe(403);
   expect((await page.request.post(invitations, { data: { discordId } })).status()).toBe(403);
   expect((await page.request.delete(`${invitations}/${discordId}`)).status()).toBe(403);
@@ -2133,5 +2139,68 @@ test('guild admission denial invalidates a former member as a backup Team Admin'
     expect((await page.request.get('/api/access/admission')).status()).toBe(200);
   } finally {
     await backup.close();
+  }
+});
+
+test('a Team Admin changes the Discord server only after membership verification', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const mentor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const newcomer = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const { original, second, inaccessible } = discordServers;
+  const server = page.getByLabel('Discord server ID');
+  const membership = '/api/roster/me';
+  const denied = /\/auth\?error=discord_guild_membership_required/;
+
+  async function saveServer(guildId: string, status: number) {
+    await server.fill(guildId);
+    const response = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/access/admission/server') && res.request().method() === 'PUT',
+    );
+    await page.getByRole('button', { name: 'Save server' }).click();
+    expect((await response).status()).toBe(status);
+    if (status === 200) await expect(page.getByText('Discord server saved.')).toBeVisible();
+  }
+
+  try {
+    await signIn(page, 'admin');
+    await expect(page.getByRole('link', { name: 'Discord', exact: true })).toBeVisible();
+    await openDashboardPage(page, 'Discord');
+    await expect(page).toHaveURL('/settings/discord');
+    await expect(server).toHaveValue(original);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+    await signIn(newcomer, 'second-server-student', { landingPage: denied });
+
+    await saveServer(inaccessible, 403);
+    await expect(page.getByRole('region', { name: 'Sign-in' }).getByRole('alert')).toBeVisible();
+    await page.reload();
+    await expect(server).toHaveValue(original);
+    expect((await mentor.request.get(membership)).status()).toBe(200);
+    const logout = await mentor.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+
+    await saveServer(second, 200);
+    await page.reload();
+    await expect(server).toHaveValue(second);
+    expect((await mentor.request.get(membership)).status()).toBe(401);
+    await signIn(mentor, 'mentor', { landingPage: denied });
+    await signIn(newcomer, 'second-server-student', { returnTo: membership });
+    const joined = await newcomer.request.get(membership);
+    expect(await joined.json()).toMatchObject({ role: 'student', state: 'active' });
+
+    await saveServer(original, 200);
+    await page.reload();
+    await expect(server).toHaveValue(original);
+    expect((await newcomer.request.get(membership)).status()).toBe(401);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+    expect((await mentor.request.get(membership)).status()).toBe(200);
+  } finally {
+    await Promise.all([mentor.close(), newcomer.close()]);
   }
 });

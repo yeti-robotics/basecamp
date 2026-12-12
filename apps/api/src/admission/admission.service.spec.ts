@@ -37,7 +37,10 @@ describe('AdmissionService', () => {
     ['denied', 403],
     ['unavailable', 503],
   ] as const)('keeps invitation access when guild verification is %s', async (result, status) => {
-    const { service, db, admission } = setup([[{ discordId }]]);
+    const { service, db, admission } = setup([
+      [{ policy: 'invite', guildId: '100000000000000001' }],
+      [{ discordId }],
+    ]);
     admission.verifyLinked.mockResolvedValue(result);
     await expect(service.setPolicy(actor, 'guild')).rejects.toMatchObject({ status });
     expect(db.transaction).not.toHaveBeenCalled();
@@ -45,8 +48,9 @@ describe('AdmissionService', () => {
 
   it('keeps the existing policy if the Discord link changes during verification', async () => {
     const { service, tx } = setup([
+      [{ policy: 'invite', guildId: '100000000000000001' }],
       [{ discordId }],
-      [{ policy: 'invite' }],
+      [{ guildId: '100000000000000001', policy: 'invite' }],
       [{ id: 'linked' }],
       [{ discordId: '100000000000000017' }],
     ]);
@@ -55,13 +59,39 @@ describe('AdmissionService', () => {
     expect(tx.delete).not.toHaveBeenCalled();
   });
 
+  it('verifies the proposed server and replaces guild evidence and other sessions only', async () => {
+    const guildId = '100000000000000002';
+    const { service, tx, admission } = setup([
+      [{ discordId }],
+      [{ policy: 'guild', guildId: '100000000000000001' }],
+      [{ id: 'linked' }],
+      [{ discordId }],
+    ]);
+    const where = vi.fn();
+    tx.update.mockReturnValue({ set: () => ({ where }) });
+    tx.delete.mockReturnValue({ where });
+    const values = vi.fn();
+    tx.insert.mockReturnValue({ values });
+    await expect(service.setServer(actor, guildId)).resolves.toEqual({
+      policy: 'guild',
+      guildId,
+      invitations: [],
+    });
+    expect(admission.verifyLinked).toHaveBeenCalledWith(actor.userId, discordId, guildId);
+    expect(tx.delete).toHaveBeenCalledTimes(2);
+    expect(values).toHaveBeenCalledWith({ userId: actor.userId, policy: 'guild' });
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'discord_server_changed', after: { guildId } }),
+    );
+  });
+
   it('withholds pending invitations when the session was revoked while waiting', async () => {
-    const { service } = setup([[{ policy: 'invite' }], []]);
+    const { service } = setup([[{ guildId: '100000000000000001', policy: 'invite' }], []]);
     await expect(service.status(actor)).rejects.toMatchObject({ status: 401 });
   });
 
   it('prevents an admin whose session was just revoked from approving themselves', async () => {
-    const { service, tx } = setup([[{ policy: 'guild' }], []]);
+    const { service, tx } = setup([[{ guildId: '100000000000000001', policy: 'guild' }], []]);
     await expect(service.setPolicy(actor, 'invite')).rejects.toMatchObject({ status: 401 });
     expect(tx.insert).not.toHaveBeenCalled();
     expect(tx.update).not.toHaveBeenCalled();
@@ -69,7 +99,7 @@ describe('AdmissionService', () => {
 
   it('does not issue a pending invitation for an already approved identity', async () => {
     const { service, tx } = setup([
-      [{ policy: 'invite' }],
+      [{ guildId: '100000000000000001', policy: 'invite' }],
       [{ id: 'linked' }],
       [{ userId: 'approved' }],
     ]);
