@@ -127,14 +127,14 @@ export function RosterToolbar({
             readOnly={!ready}
             value={filters.search}
             onChange={(event) => onChange({ ...filters, search: event.target.value })}
-            className="h-9 pl-8 [&:has(+button)]:pr-8 placeholder:text-xs md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+            className="h-9 pl-8 pointer-coarse:h-11 [&:has(+button)]:pr-8 pointer-coarse:[&:has(+button)]:pr-11 placeholder:text-xs md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
           />
           {filters.search && (
             <Button
               variant="ghost"
               size="icon-xs"
               aria-label="Clear search"
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11"
               onClick={() => {
                 onChange({ ...filters, search: '' });
                 searchRef.current?.focus();

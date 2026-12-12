@@ -362,23 +362,24 @@ it('sorts scheduled rows by start time and displays opportunities with no superv
 });
 
 it('confirms cancellation from the opportunity actions menu', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   fetchMock.mockResolvedValue(response({ cancelled: true }));
   render(<OutreachDashboard view={{ ...view, canManage: true }} overview={null} now={now} />);
   const actions = screen.getByRole('button', { name: 'Actions for Community demo' });
   fireEvent.keyDown(actions, { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel opportunity' }));
-  expect(confirm).toHaveBeenCalledWith('Cancel “Community demo”?');
+  const dialog = screen.getByRole('alertdialog', { name: 'Cancel “Community demo”?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+  await waitFor(() => expect(actions).toHaveFocus());
   expect(fetchMock).not.toHaveBeenCalled();
   fireEvent.keyDown(actions, { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel opportunity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel opportunity' }));
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith('/api/outreach/1/cancel', {
       method: 'POST',
       cache: 'no-store',
     }),
   );
-  confirm.mockRestore();
 });
 
 it('reports successful and failed dates independently when signing up for a program', async () => {

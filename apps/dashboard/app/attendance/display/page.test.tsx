@@ -12,6 +12,31 @@ describe('facility display page', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports code generation failure instead of leaving only a placeholder', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ secret: 'invalid!', expiresAt: Date.now() + 60_000 }),
+    });
+
+    render(<DisplayPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try reloading the page.');
+  });
+
+  it('does not blame the password for a server failure', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({ ok: false, status: 503 });
+
+    render(<DisplayPage />);
+    const input = await screen.findByLabelText('Display password');
+    fireEvent.change(input, { target: { value: 'mentor-configured-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock display' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the display.');
+    expect(input).toHaveValue('mentor-configured-password');
+  });
+
   it('unlocks with the mentor password, shows the code, and clears it on logout', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(270_000);
     const fetchMock = vi

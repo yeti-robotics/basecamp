@@ -6,6 +6,8 @@ import { getSeasons } from '@/lib/seasons';
 import { getTeamDateKey } from '../calendar-utils';
 import { MeetingScheduleForm } from './MeetingScheduleForm';
 
+export const metadata = { title: 'Schedule recurring meetings | Basecamp' };
+
 export default async function SchedulePage() {
   await requireMember();
   const result = await getSeasons();

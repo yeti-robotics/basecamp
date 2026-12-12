@@ -6,6 +6,8 @@ import { requireMember } from '@/lib/require-member';
 import DashboardLoading from './DashboardLoading';
 import { DashboardOverview } from './DashboardOverview';
 
+export const metadata = { title: 'Overview | Basecamp' };
+
 export default async function HomePage() {
   const { profile } = await requireMember();
 

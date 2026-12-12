@@ -6,6 +6,8 @@ import { BrandHeader } from '../BrandHeader';
 import { ProfileSetup } from '../profile/profile-setup';
 import { SignOutButton } from '../SignOutButton';
 
+export const metadata = { title: 'What should we call you? | Basecamp' };
+
 export default async function OnboardingPage() {
   const session = await getSession();
   if (!session?.user) redirect('/auth');

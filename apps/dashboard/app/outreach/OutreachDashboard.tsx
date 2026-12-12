@@ -7,6 +7,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'rea
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
@@ -56,7 +57,12 @@ export function OutreachDashboard({
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   useEffect(() => {
-    if (form) formContainer.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+    if (!form) return;
+    if (window.matchMedia?.('(pointer: coarse)').matches) {
+      formContainer.current?.focus();
+    } else {
+      formContainer.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+    }
   }, [form]);
   const currentTime = Date.parse(now);
   const chronological = [...view.opportunities].sort(
@@ -90,7 +96,6 @@ export function OutreachDashboard({
   ];
 
   async function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
-    if (action === 'cancel' && !window.confirm(`Cancel “${event.name}”?`)) return;
     setError('');
     setPending(true);
     try {
@@ -237,7 +242,7 @@ export function OutreachDashboard({
           </Alert>
         )}
         {view.canManage && form && (
-          <div ref={formContainer}>
+          <div ref={formContainer} tabIndex={-1}>
             <OpportunityForm
               key={form === 'create' ? 'new' : form.id}
               opportunity={form === 'create' ? null : form}
@@ -334,6 +339,8 @@ function OpportunityMenu({
   onCancel: () => void;
 }) {
   const editFromMenu = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -341,6 +348,7 @@ function OpportunityMenu({
           variant="outline"
           size="icon"
           disabled={!ready}
+          ref={trigger}
           aria-label={`Actions for ${event.name}`}
         >
           <Ellipsis aria-hidden="true" />
@@ -351,13 +359,18 @@ function OpportunityMenu({
           align="end"
           sideOffset={4}
           onCloseAutoFocus={(event) => {
+            if (confirming) {
+              event.preventDefault();
+              return;
+            }
             if (!editFromMenu.current) return;
             editFromMenu.current = false;
             const name =
               formContainer.current?.querySelector<HTMLInputElement>('input[name="name"]');
             if (name) {
               event.preventDefault();
-              name.focus();
+              if (window.matchMedia?.('(pointer: coarse)').matches) formContainer.current?.focus();
+              else name.focus();
             }
           }}
           className="z-50 min-w-40 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-md"
@@ -374,12 +387,22 @@ function OpportunityMenu({
           <DropdownMenu.Item
             className="cursor-pointer rounded-md px-2 py-1.5 text-destructive outline-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-destructive/10"
             disabled={!ready || pending}
-            onSelect={onCancel}
+            onSelect={() => setConfirming(true)}
           >
             Cancel opportunity
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
+      {confirming && (
+        <ConfirmDialog
+          title={`Cancel “${event.name}”?`}
+          description="It will remain visible as cancelled."
+          confirmLabel="Cancel opportunity"
+          returnFocusRef={trigger}
+          onClose={() => setConfirming(false)}
+          onConfirm={onCancel}
+        />
+      )}
     </DropdownMenu.Root>
   );
 }

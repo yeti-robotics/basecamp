@@ -5,6 +5,8 @@ import { requireMember } from '@/lib/require-member';
 import { type Progress, ProgressTable } from './ProgressTable';
 import { ReviewAbsence } from './ReviewAbsence';
 
+export const metadata = { title: 'Member progress | Basecamp' };
+
 export default async function MemberProgressPage({
   searchParams,
 }: {

@@ -4,10 +4,11 @@ import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DateTimePicker, isCompleteLocalDateTime } from '@/components/ui/date-time-picker';
 import {
@@ -96,6 +97,8 @@ function EventCard({
   onEdit: () => void;
   onCancel: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const cancelTrigger = useRef<HTMLButtonElement>(null);
   const startsAt = new Date(event.startsAt);
   const endsAt = new Date(event.endsAt);
 
@@ -137,11 +140,27 @@ function EventCard({
               <Pencil aria-hidden="true" /> Edit
             </Button>
             {event.status !== 'cancelled' && !isPast && (
-              <Button variant="outline" size="sm" disabled={pending} onClick={onCancel}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                ref={cancelTrigger}
+                onClick={() => setConfirming(true)}
+              >
                 <X aria-hidden="true" /> Cancel event
               </Button>
             )}
           </div>
+        )}
+        {confirming && (
+          <ConfirmDialog
+            title={`Cancel “${event.name}”?`}
+            description="It will remain visible as cancelled."
+            confirmLabel="Cancel event"
+            returnFocusRef={cancelTrigger}
+            onClose={() => setConfirming(false)}
+            onConfirm={onCancel}
+          />
         )}
       </CardContent>
     </Card>
@@ -259,7 +278,6 @@ export function EventsList({
   }
 
   async function cancelEvent(event: TeamEvent) {
-    if (!window.confirm(`Cancel “${event.name}”? It will remain visible as cancelled.`)) return;
     setPending(true);
     setError('');
     try {

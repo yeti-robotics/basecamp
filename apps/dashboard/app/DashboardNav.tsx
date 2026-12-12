@@ -450,7 +450,7 @@ function DashboardShell({
         )}
       </Sidebar>
       <div className="min-w-0 flex-1">
-        <div className="sticky top-0 z-30">
+        <div className="sticky top-0 z-30 bg-background pt-[env(safe-area-inset-top)]">
           {impersonationBanner}
           <header className="flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />

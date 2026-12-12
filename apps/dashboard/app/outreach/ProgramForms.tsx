@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { type OutreachPerson, outreachBody, outreachRequest } from '@/lib/outreach';
-import type { Program, ProgramsView } from '@/lib/programs';
+import type { Membership, Program, ProgramsView } from '@/lib/programs';
 
 export const selectStyle =
   'h-9 min-w-0 w-full rounded-lg border border-input bg-background px-2 text-sm';
@@ -242,6 +243,7 @@ export function Roster({
   today: string;
 }) {
   const { pending, run, alert } = useProgramAction();
+  const [ending, setEnding] = useState<Membership | null>(null);
   const members = data.memberships.filter((member) => member.programId === program.id);
   const path = `/programs/${program.id}/roster`;
   return (
@@ -324,30 +326,27 @@ export function Roster({
               {member.endedAt || member.endsOn < today ? (
                 <span>Ended</span>
               ) : (
-                <Button
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        'End membership for ' +
-                          member.name +
-                          '? Existing signups remain. New sessions published later will not enroll them automatically.',
-                      )
-                    )
-                      return;
-                    void run(async () => {
-                      await outreachRequest(`${path}/${member.id}/end`, outreachBody('POST'));
-                      await refresh();
-                    });
-                  }}
-                >
+                <Button variant="outline" disabled={pending} onClick={() => setEnding(member)}>
                   End membership
                 </Button>
               )}
             </li>
           ))}
         </ul>
+      )}
+      {ending && (
+        <ConfirmDialog
+          title={`End membership for ${ending.name}?`}
+          description="Existing signups remain. New sessions published later will not enroll them automatically."
+          confirmLabel="End membership"
+          onClose={() => setEnding(null)}
+          onConfirm={() => {
+            void run(async () => {
+              await outreachRequest(`${path}/${ending.id}/end`, outreachBody('POST'));
+              await refresh();
+            });
+          }}
+        />
       )}
     </div>
   );

@@ -11,6 +11,7 @@ type CodeDisplayProps = {
 
 export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) {
   const [code, setCode] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(30);
 
   useEffect(() => {
@@ -37,11 +38,12 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
       void generateAttendanceCode(secret, now)
         .then((nextCode) => {
           if (active && !expired && step === Math.floor(Date.now() / 30_000)) {
+            setFailed(false);
             setCode(nextCode);
           }
         })
         .catch(() => {
-          if (active) setCode(null);
+          if (active && !expired && step === lastStep) setFailed(true);
         });
     };
 
@@ -66,6 +68,11 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
           {code ?? '····'}
         </p>
       </div>
+      {failed && (
+        <p role="alert" className="text-amber-200">
+          Could not load the display. Try reloading the page.
+        </p>
+      )}
       <div className="mx-auto max-w-xl space-y-3">
         <p className="text-lg text-white/85 sm:text-2xl">
           Enter this code under{' '}

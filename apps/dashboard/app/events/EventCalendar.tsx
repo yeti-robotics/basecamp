@@ -167,6 +167,7 @@ export function EventCalendar({
                 type="button"
                 variant="outline"
                 size="icon"
+                className="pointer-coarse:size-11"
                 aria-label="Previous month"
                 onClick={() => changeMonth(-1)}
               >
@@ -177,6 +178,7 @@ export function EventCalendar({
                 type="button"
                 variant="outline"
                 size="icon"
+                className="pointer-coarse:size-11"
                 aria-label="Next month"
                 onClick={() => changeMonth(1)}
               >
