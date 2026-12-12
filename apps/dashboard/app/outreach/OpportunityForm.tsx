@@ -27,10 +27,14 @@ export function OpportunityForm({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const currentSupervisorId = opportunity?.supervisorUserId;
+  const currentSupervisorIsListed = supervisors.some(({ id }) => id === currentSupervisorId);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const text = (field: string) => String(form.get(field) ?? '');
+    const supervisorId = text('supervisor') || null;
     setPending(true);
     setError('');
     try {
@@ -44,7 +48,7 @@ export function OpportunityForm({
           endsAt: new Date(text('endsAt')).toISOString(),
           registrationClosesAt: new Date(text('registrationClosesAt')).toISOString(),
           capacity: Number(text('capacity')),
-          supervisorUserId: text('supervisor'),
+          supervisorUserId: supervisorId === currentSupervisorId ? undefined : supervisorId,
         }),
       );
       onSaved();
@@ -118,15 +122,17 @@ export function OpportunityForm({
             />
           </label>
           <div className="grid gap-2 sm:col-span-2">
-            <Label htmlFor="outreach-supervisor">Supervising mentor</Label>
+            <Label htmlFor="outreach-supervisor">Supervising mentor (optional)</Label>
             <select
               id="outreach-supervisor"
               name="supervisor"
-              required
-              defaultValue={opportunity?.supervisorUserId ?? ''}
+              defaultValue={currentSupervisorId ?? ''}
               className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
             >
-              <option value="">Choose a supervisor</option>
+              <option value="">Unassigned</option>
+              {currentSupervisorId && !currentSupervisorIsListed && (
+                <option value={currentSupervisorId}>{opportunity?.supervisor}</option>
+              )}
               {supervisors.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}

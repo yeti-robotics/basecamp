@@ -10,8 +10,8 @@ export type OutreachOpportunity = {
   status: 'scheduled' | 'cancelled';
   capacity: number;
   registrationClosesAt: string;
-  supervisorUserId: string;
-  supervisor: string;
+  supervisorUserId: string | null;
+  supervisor: string | null;
   registeredAt: string | null;
   withdrawnAt: string | null;
   registeredCount: number;

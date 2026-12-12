@@ -329,9 +329,9 @@ test('a student completes onboarding and facility attendance on a phone', async 
     }
 
     await student.goto('/events');
-    await expect(student.getByRole('button', { name: 'Calendar' })).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Month', exact: true })).toBeVisible();
     await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
-    await student.getByRole('button', { name: 'Event list' }).click();
+    await student.getByRole('button', { name: 'List', exact: true }).click();
     await expect(student.getByRole('button', { name: 'Add event' })).toHaveCount(0);
     expect((await student.request.get('/api/attendance/records/export')).status()).toBe(403);
   } finally {
@@ -345,7 +345,7 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await page.setViewportSize(devices['iPhone 13'].viewport);
   await signIn(page, 'admin');
   const drawer = await openMobileNavigation(page);
-  await drawer.getByRole('link', { name: 'Events', exact: true }).click();
+  await drawer.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Team calendar' })).toBeVisible();
   await page.getByRole('button', { name: 'Add event' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser test meeting');
@@ -367,7 +367,7 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
   await expect(page.getByRole('button', { name: 'Create event' })).toBeHidden();
-  await page.getByRole('button', { name: 'Event list' }).click();
+  await page.getByRole('button', { name: 'List', exact: true }).click();
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
   const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
   await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -396,7 +396,8 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
     date.setUTCDate(date.getUTCDate() + offset);
     return date.toISOString().slice(0, 10);
   };
-  await page.getByRole('link', { name: 'Schedule recurring meetings' }).click();
+  await page.getByRole('button', { name: 'More event actions' }).click();
+  await page.getByRole('menuitem', { name: 'Schedule recurring meetings' }).click();
   await page.getByLabel('Meeting name').fill('Team practice');
   await page.getByLabel('Location').fill('Workshop');
   const fall = page.getByRole('group', { name: 'Schedule period 1', exact: true });
@@ -464,7 +465,7 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   const mentor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
     await signIn(mentor, 'mentor', { returnTo: '/events' });
-    await expect(mentor.getByRole('link', { name: 'Schedule recurring meetings' })).toBeHidden();
+    await expect(mentor.getByRole('button', { name: 'More event actions' })).toBeHidden();
     for (const path of ['/api/events/recurring/preview', '/api/events/recurring']) {
       expect((await mentor.request.post(path, { data: schedule })).status()).toBe(403);
     }
@@ -480,7 +481,7 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   await expect(
     page.getByRole('button', { name: `${month} day ${first.getUTCDate()}`, exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Event list' }).click();
+  await page.getByRole('button', { name: 'List', exact: true }).click();
   const upcoming = page.getByRole('region', { name: 'Upcoming events' });
   await expect(upcoming.getByText('Team practice', { exact: true })).toHaveCount(3);
   const after = await page.request.get('/api/events');
@@ -649,9 +650,14 @@ test('students use the Outreach page on mobile and staff export an approved part
   await page.getByLabel('End', { exact: true }).fill(local(50));
   await page.getByLabel('Registration deadline').fill(local(24));
   await page.getByLabel('Capacity').fill('2');
+  await page.getByRole('button', { name: 'Save opportunity' }).click();
+  const created = page.getByRole('article').filter({ hasText: 'Outreach UI opportunity' });
+  await expect(created).toContainText('Unassigned');
+  await created.getByRole('button', { name: 'Actions for Outreach UI opportunity' }).click();
+  await page.getByRole('menuitem', { name: 'Edit opportunity' }).click();
   await page.getByLabel('Supervising mentor').selectOption('mentor');
   await page.getByRole('button', { name: 'Save opportunity' }).click();
-  await expect(page.getByText('Outreach UI opportunity', { exact: true })).toBeVisible();
+  await expect(created).toContainText('Fixture Mentor');
 
   const phone = await browser.newPage({
     ...devices['Pixel 7'],
@@ -663,9 +669,8 @@ test('students use the Outreach page on mobile and staff export an approved part
     await signIn(phone, 'credit-student');
     const drawer = await openMobileNavigation(phone);
     await drawer.getByRole('link', { name: 'Outreach', exact: true }).click();
-    const opportunity = phone
-      .locator('[data-slot=card]')
-      .filter({ hasText: 'Outreach UI opportunity' });
+    const opportunity = phone.getByRole('article').filter({ hasText: 'Outreach UI opportunity' });
+    await expect(opportunity).toContainText('Fixture Mentor');
     await expect(opportunity.getByText(/2 of 2 spots/)).toBeVisible();
     await expect(phone.getByRole('button', { name: 'Create opportunity' })).toHaveCount(0);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -680,9 +685,8 @@ test('students use the Outreach page on mobile and staff export an approved part
     await phone.close();
   }
 
-  const completed = page
-    .locator('[data-slot=card]')
-    .filter({ hasText: 'Outreach credit UI rehearsal' });
+  await page.getByRole('tab', { name: /Past/ }).click();
+  const completed = page.getByRole('article').filter({ hasText: 'Outreach credit UI rehearsal' });
   await completed.getByRole('button', { name: 'Participants', exact: true }).click();
   await completed.getByRole('button', { name: 'Approve hours' }).click();
   await completed.getByLabel('Reason').fill('Verified the demo shift');
@@ -734,7 +738,7 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await expect(membership).toHaveAttribute('aria-expanded', 'false');
   await expect(nav.getByRole('link', { name: 'Roster' })).toHaveCount(0);
   await expect(nav.getByRole('group', { name: 'Team', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Events', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible();
 
   const search = page.getByRole('searchbox', { name: 'Find a page' });
   await search.fill('Discord');
@@ -748,7 +752,7 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(search).toBeHidden();
   await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Events', exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toHaveCount(0);
   await membership.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Roster' })).toBeVisible();
@@ -763,11 +767,11 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await expect(toggle).toBeFocused();
 
   drawer = await openMobileNavigation(page);
-  await drawer.getByRole('link', { name: 'Events', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Events', exact: true })).toBeVisible();
+  await drawer.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await expect(drawer).toBeHidden();
   drawer = await openMobileNavigation(page);
-  await expect(drawer.getByRole('link', { name: 'Events', exact: true })).toHaveAttribute(
+  await expect(drawer.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );

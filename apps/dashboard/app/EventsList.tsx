@@ -1,9 +1,10 @@
 'use client';
 
-import { CalendarDays, MapPin, Pencil, Plus, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { DropdownMenu } from 'radix-ui';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -156,12 +157,16 @@ export function EventsList({
   seasons,
   now,
   listHidden = false,
+  heading,
+  children,
 }: {
   events: TeamEvent[];
   canManage: boolean;
   seasons: Season[];
   now: string;
   listHidden?: boolean;
+  heading?: ReactNode;
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -296,24 +301,62 @@ export function EventsList({
 
   return (
     <>
-      {canManage && (
-        <section className="max-w-3xl space-y-4" aria-label="Event management">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="min-h-11 motion-reduce:transition-none"
-              onClick={startCreate}
-              disabled={pending || seasons.length === 0}
-            >
-              <Plus aria-hidden="true" /> Add event
-            </Button>
-            {seasons.length > 0 && !showForm && (
-              <Button asChild variant="outline" className="min-h-11 motion-reduce:transition-none">
-                <Link href="/events/schedule">
-                  <CalendarDays aria-hidden="true" /> Schedule recurring meetings
-                </Link>
+      {(heading || canManage) && (
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          {heading}
+          {canManage && (
+            <div className="ml-auto inline-flex">
+              <Button
+                type="button"
+                size="lg"
+                className={
+                  seasons.length > 0
+                    ? 'min-h-11 rounded-r-none motion-reduce:transition-none'
+                    : 'min-h-11 motion-reduce:transition-none'
+                }
+                onClick={startCreate}
+                disabled={pending || seasons.length === 0}
+              >
+                <Plus aria-hidden="true" /> Add event
               </Button>
-            )}
-          </div>
+              {seasons.length > 0 && (
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <Button
+                      type="button"
+                      size="icon-lg"
+                      className="size-11 rounded-l-none border-l-primary-foreground/30 motion-reduce:transition-none"
+                      aria-label="More event actions"
+                      disabled={pending || showForm}
+                    >
+                      <ChevronDown aria-hidden="true" />
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      align="end"
+                      sideOffset={4}
+                      className="z-50 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+                    >
+                      <DropdownMenu.Item asChild>
+                        <Link
+                          href="/events/schedule"
+                          className="flex items-center gap-2 rounded-md px-2 py-2 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                        >
+                          <CalendarDays aria-hidden="true" className="size-4" />
+                          Schedule recurring meetings
+                        </Link>
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              )}
+            </div>
+          )}
+        </header>
+      )}
+      {canManage && (showForm || seasons.length === 0) && (
+        <section className="max-w-3xl space-y-4" aria-label="Event management">
           {seasons.length === 0 && (
             <Alert>
               <AlertDescription>Create a season before scheduling an event.</AlertDescription>
@@ -462,6 +505,7 @@ export function EventsList({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+      {children}
       <div className="max-w-3xl space-y-8" hidden={listHidden}>
         {events.length === 0 ? (
           <Empty className="min-h-64">

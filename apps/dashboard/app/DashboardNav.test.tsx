@@ -62,7 +62,7 @@ it('keeps the category heading fixed while its child group collapses independent
   expect(membership).toHaveAttribute('data-active', 'true');
   expect(nav.queryByRole('link', { name: 'Roster' })).not.toBeInTheDocument();
   expect(activities).toHaveAttribute('aria-expanded', 'true');
-  expect(nav.getByRole('link', { name: 'Events' })).toBeVisible();
+  expect(nav.getByRole('link', { name: 'Calendar' })).toBeVisible();
 
   fireEvent.click(membership);
   expect(nav.getByRole('link', { name: 'Roster' })).toHaveAttribute('aria-current', 'page');
@@ -79,5 +79,5 @@ it('filters search results using the same permissions as the sidebar', () => {
   fireEvent.change(search, { target: { value: 'disco' } });
   expect(screen.getByRole('status')).toHaveTextContent('No matching pages');
   fireEvent.change(search, { target: { value: 'event' } });
-  expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/events');
+  expect(screen.getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/events');
 });
