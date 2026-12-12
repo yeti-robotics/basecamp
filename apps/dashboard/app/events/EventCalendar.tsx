@@ -245,79 +245,15 @@ export function EventCalendar({
                 const isToday = year === todayYear && month === todayMonth && day === todayDay;
 
                 return (
-                  <button
+                  <CalendarDayButton
                     key={`day-${day}`}
-                    type="button"
-                    aria-label={`${monthLabel} day ${day}`}
-                    aria-description={
-                      dayEvents.length > 0
-                        ? `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`
-                        : undefined
-                    }
-                    aria-pressed={isSelected}
-                    aria-current={isToday ? 'date' : undefined}
-                    onClick={() => setSelectedDay(day)}
-                    className={`flex h-14 min-w-0 flex-col items-start border-r border-b p-1 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0 @min-[36rem]:h-24 @min-[36rem]:p-1.5 ${
-                      isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs tabular-nums ${
-                        isToday ? 'bg-primary text-primary-foreground' : ''
-                      }`}
-                    >
-                      {day}
-                    </span>
-
-                    {/* Phones: one marker per event, up to three. */}
-                    {dayEvents.length > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="mt-1 flex items-center gap-0.5 px-0.5 @min-[36rem]:hidden"
-                      >
-                        {dayEvents.slice(0, 3).map((event) => (
-                          <span
-                            key={event.id}
-                            className={`size-1.5 shrink-0 rounded-full ${
-                              event.status === 'cancelled'
-                                ? 'bg-muted-foreground/40'
-                                : eventDotColors[event.eventType]
-                            }`}
-                          />
-                        ))}
-                      </span>
-                    )}
-                    {dayEvents.length > 3 && (
-                      <span
-                        aria-hidden="true"
-                        className="px-0.5 text-[0.625rem] leading-3 text-muted-foreground @min-[36rem]:hidden"
-                      >
-                        +{dayEvents.length - 3}
-                      </span>
-                    )}
-
-                    {/* Larger screens: display up to two events inside each cell. */}
-                    <span className="mt-1 hidden w-full space-y-0.5 @min-[36rem]:block">
-                      {dayEvents.slice(0, 2).map((event) => (
-                        <span
-                          key={event.id}
-                          className={`block truncate rounded px-1 py-0.5 text-xs leading-3.5 ${
-                            event.status === 'cancelled'
-                              ? 'bg-muted text-muted-foreground line-through'
-                              : eventColors[event.eventType]
-                          }`}
-                        >
-                          {event.name}
-                        </span>
-                      ))}
-
-                      {dayEvents.length > 2 && (
-                        <span className="block text-xs text-muted-foreground">
-                          +{dayEvents.length - 2} more
-                        </span>
-                      )}
-                    </span>
-                  </button>
+                    day={day}
+                    monthLabel={monthLabel}
+                    dayEvents={dayEvents}
+                    isSelected={isSelected}
+                    isToday={isToday}
+                    onSelect={() => setSelectedDay(day)}
+                  />
                 );
               })}
             </div>
@@ -339,59 +275,153 @@ export function EventCalendar({
           </span>
         </div>
 
-        <div className="space-y-3 rounded-lg border bg-card p-4">
-          <h3 className="font-semibold">
-            {dayFormatter.format(new Date(Date.UTC(year, month, selectedDay)))}
-          </h3>
-
-          {selectedEvents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No events scheduled for this date.</p>
-          ) : (
-            selectedEvents.map((event) => (
-              <article key={event.id} className="space-y-2 rounded-lg border p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="font-medium">{event.name}</h4>
-
-                  <Badge variant="outline">{eventLabels[event.eventType]}</Badge>
-
-                  {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
-                </div>
-
-                {/* Display complete timestamps for multi-day events. */}
-                <p className="text-sm text-muted-foreground">
-                  <time dateTime={event.startsAt}>
-                    {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
-                      new Date(event.startsAt),
-                    )}
-                  </time>
-                  {' – '}
-                  <time dateTime={event.endsAt}>
-                    {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
-                      new Date(event.endsAt),
-                    )}
-                  </time>{' '}
-                  {event.timeZone ?? zoneLabel}
-                </p>
-
-                <p className="text-sm">{event.location}</p>
-
-                {event.description && (
-                  <p className="text-sm text-muted-foreground">{event.description}</p>
-                )}
-
-                {/* Cancelled events have no scheduled hour contribution. */}
-                <p className="text-xs text-muted-foreground">
-                  {event.seasonName}
-                  {' · '}
-                  {event.status === 'cancelled'
-                    ? 'No attendance hours'
-                    : hourLabels[event.hourCategory]}
-                </p>
-              </article>
-            ))
-          )}
-        </div>
+        <CalendarDayDetails
+          date={new Date(Date.UTC(year, month, selectedDay))}
+          selectedEvents={selectedEvents}
+        />
       </section>
+    </div>
+  );
+}
+
+function CalendarDayButton({
+  day,
+  monthLabel,
+  dayEvents,
+  isSelected,
+  isToday,
+  onSelect,
+}: {
+  day: number;
+  monthLabel: string;
+  dayEvents: TeamEvent[];
+  isSelected: boolean;
+  isToday: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${monthLabel} day ${day}`}
+      aria-description={
+        dayEvents.length > 0
+          ? `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`
+          : undefined
+      }
+      aria-pressed={isSelected}
+      aria-current={isToday ? 'date' : undefined}
+      onClick={onSelect}
+      className={`flex h-14 min-w-0 flex-col items-start border-r border-b p-1 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0 @min-[36rem]:h-24 @min-[36rem]:p-1.5 ${
+        isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
+      }`}
+    >
+      <span
+        className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs tabular-nums ${
+          isToday ? 'bg-primary text-primary-foreground' : ''
+        }`}
+      >
+        {day}
+      </span>
+
+      {/* Phones: one marker per event, up to three. */}
+      {dayEvents.length > 0 && (
+        <span
+          aria-hidden="true"
+          className="mt-1 flex items-center gap-0.5 px-0.5 @min-[36rem]:hidden"
+        >
+          {dayEvents.slice(0, 3).map((event) => (
+            <span
+              key={event.id}
+              className={`size-1.5 shrink-0 rounded-full ${
+                event.status === 'cancelled'
+                  ? 'bg-muted-foreground/40'
+                  : eventDotColors[event.eventType]
+              }`}
+            />
+          ))}
+        </span>
+      )}
+      {dayEvents.length > 3 && (
+        <span
+          aria-hidden="true"
+          className="px-0.5 text-[0.625rem] leading-3 text-muted-foreground @min-[36rem]:hidden"
+        >
+          +{dayEvents.length - 3}
+        </span>
+      )}
+
+      {/* Larger screens: display up to two events inside each cell. */}
+      <span className="mt-1 hidden w-full space-y-0.5 @min-[36rem]:block">
+        {dayEvents.slice(0, 2).map((event) => (
+          <span
+            key={event.id}
+            className={`block truncate rounded px-1 py-0.5 text-xs leading-3.5 ${
+              event.status === 'cancelled'
+                ? 'bg-muted text-muted-foreground line-through'
+                : eventColors[event.eventType]
+            }`}
+          >
+            {event.name}
+          </span>
+        ))}
+
+        {dayEvents.length > 2 && (
+          <span className="block text-xs text-muted-foreground">+{dayEvents.length - 2} more</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+function CalendarDayDetails({ date, selectedEvents }: { date: Date; selectedEvents: TeamEvent[] }) {
+  return (
+    <div className="space-y-3 rounded-lg border bg-card p-4">
+      <h3 className="font-semibold">{dayFormatter.format(date)}</h3>
+
+      {selectedEvents.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No events scheduled for this date.</p>
+      ) : (
+        selectedEvents.map((event) => (
+          <article key={event.id} className="space-y-2 rounded-lg border p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-medium">{event.name}</h4>
+
+              <Badge variant="outline">{eventLabels[event.eventType]}</Badge>
+
+              {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
+            </div>
+
+            {/* Display complete timestamps for multi-day events. */}
+            <p className="text-sm text-muted-foreground">
+              <time dateTime={event.startsAt}>
+                {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
+                  new Date(event.startsAt),
+                )}
+              </time>
+              {' – '}
+              <time dateTime={event.endsAt}>
+                {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(new Date(event.endsAt))}
+              </time>{' '}
+              {event.timeZone ?? zoneLabel}
+            </p>
+
+            <p className="text-sm">{event.location}</p>
+
+            {event.description && (
+              <p className="text-sm text-muted-foreground">{event.description}</p>
+            )}
+
+            {/* Cancelled events have no scheduled hour contribution. */}
+            <p className="text-xs text-muted-foreground">
+              {event.seasonName}
+              {' · '}
+              {event.status === 'cancelled'
+                ? 'No attendance hours'
+                : hourLabels[event.hourCategory]}
+            </p>
+          </article>
+        ))
+      )}
     </div>
   );
 }

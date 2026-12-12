@@ -124,6 +124,31 @@ function linksIn(items: readonly NavItem[]) {
 
 const dashboardLinks = [...sections, account].flatMap(({ items }) => linksIn(items));
 
+function visibleNavigation(seasonAccess: SeasonAccess | null, hasOwnRosterMembership: boolean) {
+  const permissions = {
+    ...seasonAccess,
+    canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
+  };
+  const canSee = (permission?: Permission) => !permission || Boolean(permissions[permission]);
+
+  function visibleSection(section: NavSection) {
+    const items = canSee(section.permission)
+      ? section.items
+          .filter((item) => canSee(item.permission))
+          .flatMap((item): NavItem[] => {
+            if (!('children' in item)) return [item];
+            const children = item.children.filter(({ permission }) => canSee(permission));
+            return children.length ? [{ ...item, children }] : [];
+          })
+      : [];
+    return { ...section, items };
+  }
+
+  const mainSections = sections.map(visibleSection).filter(({ items }) => items.length > 0);
+  const accountSection = visibleSection(account);
+  return { mainSections, accountSection };
+}
+
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
 }
@@ -167,7 +192,7 @@ function NavigationSection({
 }: {
   section: NavSection;
   pathname: string;
-  closedGroups: string[];
+  closedGroups: ReadonlySet<string>;
   setGroupOpen: (label: string, open: boolean) => void;
 }) {
   const { ready, open, setOpen, isMobile } = useSidebar();
@@ -188,7 +213,7 @@ function NavigationSection({
             );
           }
 
-          const expanded = !iconOnly && !closedGroups.includes(item.label);
+          const expanded = !iconOnly && !closedGroups.has(item.label);
           const hasActiveChild = item.children.some(({ href }) => isCurrent(pathname, href));
           const Icon = item.icon;
 
@@ -298,49 +323,22 @@ function DashboardShell({
   children: ReactNode;
 }) {
   const { open, isMobile, setOpenMobile } = useSidebar();
-  const [closedGroups, setClosedGroups] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
+  const [closedGroups, setClosedGroups] = useState(() => new Set<string>());
+  const [searchDraft, setSearchDraft] = useState<{ pathname: string; value: string }>();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset navigation search and dismiss the drawer on route changes.
+  // Clear the draft without remounting the sidebar or resetting its groups.
+  if (searchDraft && (searchDraft.pathname !== pathname || (!open && !isMobile))) {
+    setSearchDraft(undefined);
+  }
+  const search = searchDraft?.value ?? '';
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Dismiss the mobile drawer on route changes.
   useEffect(() => {
     setOpenMobile(false);
-    setSearch('');
   }, [pathname, setOpenMobile]);
 
-  useEffect(() => {
-    if (!open && !isMobile) setSearch('');
-  }, [open, isMobile]);
-
-  const permissions = {
-    ...seasonAccess,
-    canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
-  };
-  const canSee = (permission?: Permission) => !permission || Boolean(permissions[permission]);
-
-  function visibleSection(section: NavSection) {
-    const items = canSee(section.permission)
-      ? section.items
-          .filter((item) => canSee(item.permission))
-          .flatMap((item): NavItem[] => {
-            if (!('children' in item)) return [item];
-            const children = item.children.filter(({ permission }) => canSee(permission));
-            return children.length ? [{ ...item, children }] : [];
-          })
-      : [];
-    return { ...section, items };
-  }
-
-  const mainSections = sections.map(visibleSection).filter(({ items }) => items.length > 0);
-  const accountSection = visibleSection(account);
+  const { mainSections, accountSection } = visibleNavigation(seasonAccess, hasOwnRosterMembership);
   const visibleSections = [...mainSections, accountSection];
-  const currentSection = visibleSections.find(({ items }) =>
-    linksIn(items).some(({ href }) => isCurrent(pathname, href)),
-  );
-  const currentPage =
-    currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
-  const currentGroup = currentSection?.items.find(
-    (item) => 'children' in item && item.children.some(({ href }) => isCurrent(pathname, href)),
-  );
   const query = search.trim().toLowerCase();
   const results = query
     ? visibleSections
@@ -351,9 +349,12 @@ function DashboardShell({
     : [];
 
   function setGroupOpen(label: string, expanded: boolean) {
-    setClosedGroups((closed) =>
-      expanded ? closed.filter((item) => item !== label) : [...closed, label],
-    );
+    setClosedGroups((closed) => {
+      const next = new Set(closed);
+      if (expanded) next.delete(label);
+      else next.add(label);
+      return next;
+    });
   }
 
   return (
@@ -391,7 +392,7 @@ function DashboardShell({
               aria-label="Find a page"
               placeholder="Find a page"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => setSearchDraft({ pathname, value: event.target.value })}
               className="h-10 pl-8 md:h-8"
             />
           </div>
@@ -455,24 +456,34 @@ function DashboardShell({
           <header className="flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />
             <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
-            {currentPage && currentSection ? (
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
-                <span className="hidden text-muted-foreground sm:inline">
-                  {currentGroup?.label ?? currentSection.label}
-                </span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="hidden size-3 text-muted-foreground sm:block"
-                />
-                <span aria-current="page">{currentPage.label}</span>
-              </nav>
-            ) : (
-              <span className="text-sm font-medium">Basecamp</span>
-            )}
+            <PageBreadcrumb sections={visibleSections} pathname={pathname} />
           </header>
         </div>
         {children}
       </div>
     </>
+  );
+}
+
+function PageBreadcrumb({ sections, pathname }: { sections: NavSection[]; pathname: string }) {
+  const currentSection = sections.find(({ items }) =>
+    linksIn(items).some(({ href }) => isCurrent(pathname, href)),
+  );
+  const currentPage =
+    currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
+  const currentGroup = currentSection?.items.find(
+    (item) => 'children' in item && item.children.some(({ href }) => isCurrent(pathname, href)),
+  );
+
+  return currentPage && currentSection ? (
+    <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
+      <span className="hidden text-muted-foreground sm:inline">
+        {currentGroup?.label ?? currentSection.label}
+      </span>
+      <ChevronRight aria-hidden="true" className="hidden size-3 text-muted-foreground sm:block" />
+      <span aria-current="page">{currentPage.label}</span>
+    </nav>
+  ) : (
+    <span className="text-sm font-medium">Basecamp</span>
   );
 }

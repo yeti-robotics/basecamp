@@ -81,3 +81,34 @@ it('filters search results using the same permissions as the sidebar', () => {
   fireEvent.change(search, { target: { value: 'event' } });
   expect(screen.getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/events');
 });
+
+it('clears search on collapse and route changes while keeping group preferences', () => {
+  mockPathname = '/profile';
+  const navigation = () => (
+    <DashboardNav user={user} seasonAccess={access} hasOwnRosterMembership>
+      <main id="main-content">Current page</main>
+    </DashboardNav>
+  );
+  const { rerender } = render(navigation());
+  const toggle = screen.getByRole('button', { name: 'Toggle navigation' });
+  const search = () => screen.getByRole('searchbox', { name: 'Find a page' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Membership' }));
+  fireEvent.change(search(), { target: { value: 'events' } });
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(search()).toHaveValue('');
+
+  fireEvent.change(search(), { target: { value: 'outreach' } });
+  mockPathname = '/outreach';
+  rerender(navigation());
+  expect(search()).toHaveValue('');
+
+  mockPathname = '/profile';
+  rerender(navigation());
+  expect(search()).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Membership' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+});

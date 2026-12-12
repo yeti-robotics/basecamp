@@ -20,12 +20,13 @@ export function formatOutreachDate(iso: string, timeZone = TEAM_TIME_ZONE) {
 
 export async function outreachRequest<T>(path = '', options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/outreach${path}`, { ...options, cache: 'no-store' });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result === null) {
-    throw new Error(
-      typeof result?.message === 'string' ? result.message : 'Outreach request failed. Try again.',
-    );
+  const fallback = 'Outreach request failed. Try again.';
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(typeof error?.message === 'string' ? error.message : fallback);
   }
+  const result = await response.json().catch(() => null);
+  if (result === null) throw new Error(fallback);
   return result as T;
 }
 

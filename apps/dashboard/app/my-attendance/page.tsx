@@ -251,15 +251,22 @@ function Absences({ data }: { data: ReturnType<typeof getOwnAbsenceRequests> }) 
   );
 }
 
-function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; page: number }) {
-  const history = use(data);
-  const days = new Map<string, NonNullable<typeof history>['records']>();
-  for (const record of history?.records ?? []) {
+type HistoryRecord = NonNullable<Awaited<ReturnType<typeof getMeetingHistory>>>['records'][number];
+
+function groupHistoryByDay(records: HistoryRecord[]) {
+  const days = new Map<string, HistoryRecord[]>();
+  for (const record of records) {
     const date = attendanceDay.format(new Date(record.checkedInAt));
     const sameDay = days.get(date);
     if (sameDay) sameDay.push(record);
     else days.set(date, [record]);
   }
+  return days;
+}
+
+function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; page: number }) {
+  const history = use(data);
+  const days = groupHistoryByDay(history?.records ?? []);
 
   return (
     <section aria-labelledby="my-history" className="grid scroll-mt-4 gap-2">
