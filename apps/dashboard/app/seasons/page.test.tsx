@@ -1,0 +1,100 @@
+import { render, screen } from '@testing-library/react';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { getSession } from '../../lib/auth';
+import { getMemberProfile } from '../../lib/roster';
+import SeasonsPage from './page';
+
+jest.mock('next/headers', () => ({ headers: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  redirect: jest.fn(() => {
+    throw new Error('NEXT_REDIRECT');
+  }),
+  useRouter: () => ({ refresh: jest.fn() }),
+}));
+jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
+jest.mock('../../lib/roster', () => ({ getMemberProfile: jest.fn() }));
+
+const originalFetch = globalThis.fetch;
+const fetchApi = jest.fn();
+
+beforeEach(() => {
+  globalThis.fetch = fetchApi;
+  fetchApi.mockReset();
+  jest.mocked(redirect).mockClear();
+  jest.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=member' }));
+  jest.mocked(getSession).mockResolvedValue({
+    user: { id: 'member', name: 'Team Member', email: 'member@example.com' },
+    session: { id: 'session', expiresAt: '2027-01-01' },
+  });
+  jest.mocked(getMemberProfile).mockResolvedValue({
+    name: 'Team Member',
+    preferredName: 'Team Member',
+  });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  jest.restoreAllMocks();
+});
+
+it('sends the member to sign-in when seasons returns 401', async () => {
+  fetchApi.mockResolvedValue({ status: 401, ok: false });
+
+  await expect(SeasonsPage()).rejects.toThrow('NEXT_REDIRECT');
+  expect(redirect).toHaveBeenCalledWith('/auth');
+});
+
+it('sends the member to sign-in when the season request has no cookie', async () => {
+  jest.mocked(headers).mockResolvedValue(new Headers());
+
+  await expect(SeasonsPage()).rejects.toThrow('NEXT_REDIRECT');
+  expect(redirect).toHaveBeenCalledWith('/auth');
+  expect(fetchApi).not.toHaveBeenCalled();
+});
+
+it('explains the role requirement when seasons returns 403', async () => {
+  fetchApi.mockResolvedValue({ status: 403, ok: false });
+
+  render(await SeasonsPage());
+
+  expect(
+    screen.getByText('Season management is available to Team Admins and Mentors.'),
+  ).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it.each([503, 'network rejection'])('offers a fresh request after %s', async (failure) => {
+  if (failure === 503) fetchApi.mockResolvedValue({ status: 503, ok: false });
+  else fetchApi.mockRejectedValue(new TypeError('fetch failed'));
+
+  render(await SeasonsPage());
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Seasons could not be loaded');
+  expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/seasons');
+  expect(
+    screen.queryByText('Season management is available to Team Admins and Mentors.'),
+  ).not.toBeInTheDocument();
+});
+
+it('shows the setup form when the first-admin season response permits bootstrap', async () => {
+  fetchApi.mockResolvedValue({
+    status: 200,
+    ok: true,
+    json: async () => ({
+      seasons: [],
+      currentSeasonId: null,
+      canView: true,
+      canManage: false,
+      canManageAttendance: false,
+      canBootstrap: true,
+      suggestedDates: { startsOn: '2027-05-15', endsOn: '2028-05-14' },
+    }),
+  });
+
+  render(await SeasonsPage());
+
+  expect(screen.getByText('No season is active today.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create season' })).toBeVisible();
+});

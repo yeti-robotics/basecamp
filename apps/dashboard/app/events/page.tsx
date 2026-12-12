@@ -20,7 +20,12 @@ export default async function EventsPage({
   await requireMember();
 
   const now = new Date().toISOString();
-  const [events, seasonView, params] = await Promise.all([getEvents(), getSeasons(), searchParams]);
+  const [events, seasonResult, params] = await Promise.all([
+    getEvents(),
+    getSeasons(),
+    searchParams,
+  ]);
+  const seasonView = seasonResult.status === 'ok' ? seasonResult.view : null;
   const initialDate = parseCalendarDate(params.date);
 
   return (
