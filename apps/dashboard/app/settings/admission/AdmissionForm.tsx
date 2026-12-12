@@ -2,6 +2,7 @@
 
 import type { AdmissionPolicy, AdmissionSettings } from '@repo/contracts/admission';
 import { useForm } from '@tanstack/react-form';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
@@ -111,6 +112,15 @@ export function AdmissionForm({ settings }: { settings: AdmissionSettings }) {
               </div>
             ))}
           </fieldset>
+          <p className="text-muted-foreground">
+            Discord server ID <span className="font-mono text-foreground">{settings.guildId}</span>{' '}
+            <Link
+              className="ml-1 text-foreground underline underline-offset-4"
+              href="/settings/discord"
+            >
+              Change server
+            </Link>
+          </p>
           {changed && (
             <p role="status" className="rounded-lg border p-3">
               Switching ends all other sessions and cancels pending invitations.{' '}

@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./team-admission.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./team-admission.js')>()),
   guildDenialCount: vi.fn().mockResolvedValue(0),
-  readPolicy: vi.fn().mockResolvedValue('guild'),
+  readAdmissionSettings: vi
+    .fn()
+    .mockResolvedValue({ policy: 'guild', guildId: '408711970305474560' }),
   confirmLogin: mocks.confirmLogin,
 }));
 
@@ -38,7 +40,6 @@ const validSettings = {
   BETTER_AUTH_URL: 'http://localhost:3000',
   DISCORD_CLIENT_ID: 'test-client-id',
   DISCORD_CLIENT_SECRET: 'test-client-secret',
-  DISCORD_GUILD_ID: '408711970305474560',
 };
 const admission = { verify: vi.fn() };
 const access = { isDiscordIdentitySuspended: vi.fn() };
@@ -90,6 +91,7 @@ describe('AuthModule', () => {
             profile: {
               id: '123456789012345678',
               basecampAdmissionResult: 'allowed',
+              basecampGuildId: '408711970305474560',
               basecampGuildDenials: 0,
             },
           },
@@ -209,7 +211,11 @@ describe('AuthModule', () => {
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => profile }));
     const info = await getUserInfo({ accessToken: 'user-oauth-token' });
-    expect(admission.verify).toHaveBeenCalledWith('user-oauth-token', profile.id);
+    expect(admission.verify).toHaveBeenCalledWith(
+      'user-oauth-token',
+      profile.id,
+      '408711970305474560',
+    );
     expect(info).toMatchObject({
       user: {
         name: 'Discord User',
@@ -217,7 +223,12 @@ describe('AuthModule', () => {
         emailVerified: false,
         image: `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png`,
       },
-      data: { id: profile.id, basecampAdmissionResult: 'allowed', basecampGuildDenials: 0 },
+      data: {
+        id: profile.id,
+        basecampAdmissionResult: 'allowed',
+        basecampGuildId: '408711970305474560',
+        basecampGuildDenials: 0,
+      },
     });
 
     const validateUserInfo = options.user.validateUserInfo;
@@ -233,6 +244,7 @@ describe('AuthModule', () => {
               profile: {
                 id: profile.id,
                 basecampAdmissionResult: 'allowed',
+                basecampGuildId: '408711970305474560',
                 basecampGuildDenials: 0,
               },
             },
@@ -319,6 +331,7 @@ describe('AuthModule', () => {
               profile: {
                 id: '123456789012345678',
                 basecampAdmissionResult: 'allowed',
+                basecampGuildId: '408711970305474560',
                 basecampGuildDenials: 0,
               },
             },

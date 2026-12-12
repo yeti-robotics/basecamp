@@ -59,13 +59,13 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Admission settings', 'Attendance settings', 'Discord bot'],
+    links: [...mentorLinks, 'Admission settings', 'Attendance settings', 'Discord'],
   },
   {
     role: 'Team Admin viewed through impersonation',
     impersonatedBy: 'maintainer',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Attendance settings', 'Discord bot'],
+    links: [...mentorLinks, 'Attendance settings', 'Discord'],
   },
   {
     role: 'member without a season assignment',
@@ -130,7 +130,7 @@ it.each([
     expectedCategories.push('Team');
   }
   if (links.includes('Member progress')) expectedCategories.push('Reports');
-  if (links.includes('Discord bot')) expectedCategories.push('Administration');
+  if (links.includes('Discord')) expectedCategories.push('Administration');
   expect(nav.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
     expectedCategories,
   );

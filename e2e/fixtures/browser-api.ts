@@ -3,6 +3,7 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request as ExpressRequest, Response as ExpressResponse, NextFunction } from 'express';
+import { discordServers } from './discord-servers.js';
 
 if (
   !/^postgresql:\/\/e2e:[a-f0-9]{64}@127\.0\.0\.1:\d+\/basecamp_e2e_[a-f0-9]{16}$/.test(
@@ -46,6 +47,14 @@ const profiles = new Map([
     { id: '100000000000000019', username: 'Uninvited Member', email: 'uninvited@example.invalid' },
   ],
   [
+    'second-server-student',
+    {
+      id: '100000000000000021',
+      username: 'Second Server Student',
+      email: 'second@example.invalid',
+    },
+  ],
+  [
     'new-student',
     { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
   ],
@@ -85,11 +94,17 @@ globalThis.fetch = async (input, init) => {
   if (profile && url.pathname === '/api/users/@me') {
     return Response.json({ ...profile, verified: true, avatar: null, discriminator: '0' });
   }
-  if (
-    profile &&
-    url.pathname === `/api/v10/users/@me/guilds/${process.env.DISCORD_GUILD_ID}/member`
-  ) {
-    if (token === 'departed') return new Response(null, { status: 404 });
+  const guildId = /^\/api\/v10\/users\/@me\/guilds\/(\d+)\/member$/.exec(url.pathname)?.[1];
+  if (profile && guildId === discordServers.inaccessible)
+    return new Response(null, { status: 404 });
+  if (profile && guildId === discordServers.second) {
+    return token === 'admin' || token === 'second-server-student'
+      ? Response.json({ user: { id: profile.id } })
+      : new Response(null, { status: 404 });
+  }
+  if (profile && guildId === discordServers.original) {
+    if (token === 'departed' || token === 'second-server-student')
+      return new Response(null, { status: 404 });
     if (token === 'outsider') {
       outsiderGuildChecks++;
       return new Response(null, { status: 404 });

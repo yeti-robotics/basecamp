@@ -184,7 +184,7 @@ describe('RosterService', () => {
     await expect(makeService().ensureCurrentMembership(userId, new Date())).rejects.toMatchObject({
       status: 403,
     });
-    expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId);
+    expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId, undefined);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 
@@ -232,7 +232,7 @@ describe('RosterService', () => {
   it('creates a new member as Student/Rookie after verifying their linked Discord identity', async () => {
     const { tx, insertValues } = setupTransaction([[], [{ discordId }], []]);
     await makeService().ensureCurrentMembership(userId, new Date('2027-06-01T12:00:00Z'));
-    expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId);
+    expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId, undefined);
     expect(tx.execute).toHaveBeenCalledTimes(2);
     expect(tx.insert).toHaveBeenCalledTimes(2);
     expect(insertValues).toHaveBeenCalledWith(

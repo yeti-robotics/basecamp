@@ -5,7 +5,7 @@ import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
 import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
-import { canSignInByInvitation, readPolicy } from '../auth/team-admission.js';
+import { canSignInByInvitation, readAdmissionSettings } from '../auth/team-admission.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session } from '../database/schema/auth.js';
 import {
@@ -18,8 +18,11 @@ import {
 type Actor = { userId: string; sessionId: string };
 type Transaction = Pick<AppDatabase, 'select' | 'execute' | 'insert' | 'update' | 'delete'>;
 
-async function view(tx: Transaction, policy: AdmissionPolicy): Promise<AdmissionSettings> {
-  if (policy === 'guild') return { policy, invitations: [] };
+async function view(
+  tx: Transaction,
+  { policy, guildId }: Pick<AdmissionSettings, 'policy' | 'guildId'>,
+): Promise<AdmissionSettings> {
+  if (policy === 'guild') return { policy, guildId, invitations: [] };
   const pending = await tx
     .select()
     .from(invitations)
@@ -27,6 +30,7 @@ async function view(tx: Transaction, policy: AdmissionPolicy): Promise<Admission
     .orderBy(invitations.expiresAt, invitations.discordId);
   return {
     policy,
+    guildId,
     invitations: pending.map(({ discordId, expiresAt }) => ({
       discordId,
       expiresAt: expiresAt.toISOString(),
@@ -50,13 +54,18 @@ export class AdmissionService {
 
   async setPolicy(actor: Actor, policy: AdmissionPolicy) {
     // Token refresh needs its own connection. The same Discord link is checked again under lock.
-    const grant =
-      policy === 'guild'
-        ? await discordSeasonAdmission(this.database.db, this.linkedAdmission)(actor.userId)
-        : null;
+    const checked = policy === 'guild' ? await readAdmissionSettings(this.database.db) : null;
+    const grant = checked
+      ? await discordSeasonAdmission(this.database.db, this.linkedAdmission)(
+          actor.userId,
+          checked.guildId,
+        )
+      : null;
     return this.database.db.transaction(async (tx) => {
       const previous = await this.authorize(tx, actor, 'update');
-      if (previous === policy) return view(tx, policy);
+      if (previous.policy === policy) return view(tx, previous);
+      if (checked && checked.guildId !== previous.guildId)
+        throw new ConflictException('Server changed. Try again.');
       if (grant) await grant.recheck(tx);
       // Only a fresh guild check can establish that a returning admin can sign in.
       await tx.delete(admissionApprovals).where(eq(admissionApprovals.policy, 'guild'));
@@ -71,17 +80,42 @@ export class AdmissionService {
         actor_user_id: actor.userId,
         subject_user_id: actor.userId,
         action: 'admission_policy_changed',
-        before: { policy: previous },
+        before: { policy: previous.policy },
         after: { policy },
       });
-      return view(tx, policy);
+      return view(tx, { ...previous, policy });
+    });
+  }
+
+  async setServer(actor: Actor, guildId: string) {
+    const grant = await discordSeasonAdmission(this.database.db, this.linkedAdmission)(
+      actor.userId,
+      guildId,
+    );
+    return this.database.db.transaction(async (tx) => {
+      const current = await this.authorize(tx, actor, 'update');
+      if (current.guildId === guildId) return view(tx, current);
+      await grant.recheck(tx);
+      await tx.update(settings).set({ guildId }).where(eq(settings.id, 1));
+      await tx.delete(admissionApprovals).where(eq(admissionApprovals.policy, 'guild'));
+      if (current.policy === 'guild')
+        await tx.insert(admissionApprovals).values({ userId: actor.userId, policy: 'guild' });
+      await tx.delete(session).where(ne(session.id, actor.sessionId));
+      await tx.insert(rosterAudit).values({
+        actor_user_id: actor.userId,
+        subject_user_id: actor.userId,
+        action: 'discord_server_changed',
+        before: { guildId: current.guildId },
+        after: { guildId },
+      });
+      return view(tx, { ...current, guildId });
     });
   }
 
   invite(actor: Actor, discordId: string) {
     return this.database.db.transaction(async (tx) => {
-      const policy = await this.authorize(tx, actor, 'update');
-      if (policy !== 'invite')
+      const current = await this.authorize(tx, actor, 'update');
+      if (current.policy !== 'invite')
         throw new ConflictException('Enable invitation-only admission first.');
       if (await canSignInByInvitation(tx, discordId)) {
         throw new ConflictException('This Discord user is already invited or approved.');
@@ -99,14 +133,14 @@ export class AdmissionService {
         before: null,
         after: created,
       });
-      return view(tx, policy);
+      return view(tx, current);
     });
   }
 
   revoke(actor: Actor, discordId: string) {
     return this.database.db.transaction(async (tx) => {
-      const policy = await this.authorize(tx, actor, 'update');
-      if (policy !== 'invite')
+      const current = await this.authorize(tx, actor, 'update');
+      if (current.policy !== 'invite')
         throw new ConflictException('Enable invitation-only admission first.');
       const [revoked] = await tx
         .delete(invitations)
@@ -126,13 +160,13 @@ export class AdmissionService {
           after: null,
         });
       }
-      return view(tx, policy);
+      return view(tx, current);
     });
   }
 
   private async authorize(tx: Transaction, actor: Actor, lock: 'share' | 'update') {
     await tx.execute(authorizationLock());
-    const policy = await readPolicy(tx, lock);
+    const current = await readAdmissionSettings(tx, lock);
     await this.access.assertTeamAdmin(tx, actor.userId, new Date());
     // A competing policy change may have revoked this session while the request was waiting.
     const [linked] = await tx
@@ -150,6 +184,6 @@ export class AdmissionService {
       )
       .for('share');
     if (!linked) throw new UnauthorizedException('Sign in with Discord to manage admission.');
-    return policy;
+    return current;
   }
 }

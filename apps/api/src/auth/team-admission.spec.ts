@@ -21,10 +21,14 @@ function database(...reads: unknown[][]) {
   return { db: db as unknown as AppDatabase, tx };
 }
 
-const invite = { policy: 'invite', discordId: '100000000000000018' } as const;
+const invite = {
+  guildId: '100000000000000001',
+  policy: 'invite',
+  discordId: '100000000000000018',
+} as const;
 describe('Team admission', () => {
   it.each([
-    ['policy changed', [[{ policy: 'guild' }]]],
+    ['policy changed', [[{ policy: 'guild', guildId: '100000000000000001' }]]],
     ['identity unlinked', [[invite], []]],
     ['user suspended', [[invite], [{ banned: true }]]],
     ['invitation expired or revoked', [[invite], [{ banned: false }], [], []]],
@@ -35,10 +39,34 @@ describe('Team admission', () => {
   });
 
   it('rejects an older OAuth callback after a newer guild denial', async () => {
-    const { db, tx } = database([{ policy: 'guild' }], [{ banned: false, guildDenials: 1 }]);
-    const grant = { policy: 'guild', discordId: invite.discordId, guildDenials: 0 } as const;
+    const { db, tx } = database(
+      [{ policy: 'guild', guildId: '100000000000000001' }],
+      [{ banned: false, guildDenials: 1 }],
+    );
+    const grant = {
+      policy: 'guild',
+      discordId: invite.discordId,
+      guildId: '100000000000000001',
+      guildDenials: 0,
+    } as const;
     expect(await confirmLogin(db, 'local', grant)).toBe(false);
     expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects login and season grants checked against a previous server', async () => {
+    const saved = { policy: 'guild', guildId: '100000000000000002' } as const;
+    const previous = { ...saved, guildId: '100000000000000001' };
+    const { db, tx } = database([saved], [previous], [saved]);
+    expect(
+      await confirmLogin(db, 'local', {
+        ...previous,
+        discordId: invite.discordId,
+        guildDenials: 0,
+      }),
+    ).toBe(false);
+    expect(tx.insert).not.toHaveBeenCalled();
+    const grant = await teamSeasonAdmission(db, async () => ({ recheck: async () => {} }))('local');
+    await expect(grant.recheck(db)).rejects.toMatchObject({ status: 403 });
   });
 
   it('admits a returning invitee across seasons without contacting a guild', async () => {
@@ -50,7 +78,7 @@ describe('Team admission', () => {
   });
 
   it('rejects a guild grant when the team switches to invitation only before enrollment', async () => {
-    const { db } = database([{ policy: 'guild' }], [invite]);
+    const { db } = database([{ policy: 'guild', guildId: '100000000000000001' }], [invite]);
     const grant = await teamSeasonAdmission(db, async () => ({ recheck: async () => {} }))('local');
     await expect(grant.recheck(db)).rejects.toMatchObject({ status: 403 });
   });

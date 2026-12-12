@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Bot,
   CalendarDays,
   CalendarRange,
   ChevronRight,
@@ -38,6 +37,7 @@ import {
 } from '@/components/ui/sidebar';
 import type { SessionUser } from '@/lib/auth';
 import type { SeasonView } from '@/lib/seasons';
+import { DiscordIcon } from './auth/components/AuthIcons';
 import { SignOutButton } from './SignOutButton';
 
 type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
@@ -49,7 +49,7 @@ type NavLink = {
   href: string;
   keywords?: string[];
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof LayoutDashboard | typeof DiscordIcon;
   permission?: Permission;
 };
 type NavGroup = {
@@ -118,7 +118,12 @@ const sections: readonly NavSection[] = [
         keywords: ['display', 'password', 'monitor'],
         icon: MonitorCog,
       },
-      { href: '/settings/bot', label: 'Discord bot', icon: Bot },
+      {
+        href: '/settings/discord',
+        label: 'Discord',
+        keywords: ['bot', 'sign-in', 'server'],
+        icon: DiscordIcon,
+      },
     ],
   },
 ];

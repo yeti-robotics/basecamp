@@ -16,13 +16,13 @@ function findLinkedIdentity(database: Pick<AppDatabase, 'select'>, userId: strin
 export function discordSeasonAdmission(
   database: AppDatabase,
   linkedAdmission: Pick<LinkedDiscordAdmissionService, 'verifyLinked'>,
-): SeasonAdmission {
-  return async (userId) => {
+): (userId: string, guildId: string) => ReturnType<SeasonAdmission> {
+  return async (userId, guildId) => {
     const [identity] = await findLinkedIdentity(database, userId);
     if (!identity)
       throw new ForbiddenException('A linked Discord identity is required to join the roster');
 
-    const admission = await linkedAdmission.verifyLinked(userId, identity.discordId);
+    const admission = await linkedAdmission.verifyLinked(userId, identity.discordId, guildId);
     if (admission === 'denied') {
       throw new ForbiddenException(
         'Discord server membership is required to join the current roster',

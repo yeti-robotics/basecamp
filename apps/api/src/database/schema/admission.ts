@@ -6,12 +6,14 @@ export const admissionSettings = pgTable(
   'admission_settings',
   {
     id: integer('id').primaryKey().default(1),
+    guildId: text('guild_id'),
     policy: text('policy', { enum: ['guild', 'invite'] })
       .notNull()
       .default('guild'),
   },
   (table) => [
     check('admission_settings_singleton_check', sql`${table.id} = 1`),
+    check('admission_settings_guild_check', sql`${table.guildId} ~ '^[0-9]{17,20}$'`),
     check('admission_settings_policy_check', sql`${table.policy} IN ('guild', 'invite')`),
   ],
 );

@@ -13,7 +13,13 @@ describe('AdmissionController', () => {
   const auth = { options: {}, api: { getSession: vi.fn() } };
   const access = { isSuspended: vi.fn() };
   const authorization = { allows: vi.fn() };
-  const admission = { status: vi.fn(), setPolicy: vi.fn(), invite: vi.fn(), revoke: vi.fn() };
+  const admission = {
+    status: vi.fn(),
+    setPolicy: vi.fn(),
+    setServer: vi.fn(),
+    invite: vi.fn(),
+    revoke: vi.fn(),
+  };
   const path = '/api/access/admission';
   const actor = { user: { id: 'admin' }, session: { id: 'this-session' } };
   const discordId = '100000000000000018';
@@ -61,6 +67,10 @@ describe('AdmissionController', () => {
 
   it('rejects unknown policies, forged actor IDs and lossy numeric Discord IDs', async () => {
     const server = app.getHttpServer();
+    await request(server)
+      .put(`${path}/server`)
+      .send({ guildId: Number(discordId) })
+      .expect(400);
     await request(server).put(path).send({ policy: 'open' }).expect(400);
     await request(server).put(path).send({ policy: 'invite', actorId: 'alice' }).expect(400);
     await request(server)

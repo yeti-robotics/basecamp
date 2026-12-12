@@ -33,7 +33,7 @@ The dashboard reads `BASECAMP_TIME_ZONE` at build time from the environment or t
 
 PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an explicit offset to the API. Responses use UTC. Calendar dates such as season boundaries remain `YYYY-MM-DD`. During a daylight saving change, skipped times are rejected and repeated times use the earlier occurrence. See the [date and time zone convention](docs/time-zones.md).
 
-In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server's ID into `DISCORD_GUILD_ID`. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
+In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server’s ID for the one-time setup command below. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
 
 Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
 
@@ -46,6 +46,8 @@ python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20
 ```sh
 docker compose up -d postgres
 pnpm --filter api db:migrate
+# After first applying 0028, initialize the server. Use the previous ID on upgrades.
+node --env-file=apps/api/.env.local apps/api/scripts/set-discord-server.ts '<server-id>'
 pnpm dev
 ```
 
@@ -63,7 +65,7 @@ Open **Roster** to search, filter, and manage the demo members. Use the plain se
 
 ### Choose who can sign in
 
-New installations require membership in the configured Discord server. A Team Admin can open **Administration → Admission settings** and select **Invitation only** to admit people outside that server. Changing the rule signs out other sessions and clears pending invitations. Review [admission settings](apps/api/README.md#admission-settings) before switching, then [invite members](docs/roster/README.md#invite-someone-to-the-team).
+New installations require membership in the configured Discord server. Change the server under **Administration → Discord**, where you can also manage the optional bot. A Team Admin can open **Administration → Admission settings** and select **Invitation only** to admit people outside that server. Changing the rule signs out other sessions and clears pending invitations. Review [admission settings](apps/api/README.md#admission-settings) before switching, then [invite members](docs/roster/README.md#invite-someone-to-the-team).
 
 ### Manage competition eligibility
 

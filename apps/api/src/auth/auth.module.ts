@@ -15,10 +15,10 @@ export const DISCORD_ADMISSION = Symbol('DISCORD_ADMISSION');
   providers: [
     {
       provide: DISCORD_ADMISSION,
-      inject: [ConfigService, DatabaseService],
-      useFactory: (config: ConfigService, database: DatabaseService) =>
-        new DiscordAdmissionService(config, (discordId) =>
-          forgetGuildApproval(database.db, discordId),
+      inject: [DatabaseService],
+      useFactory: (database: DatabaseService) =>
+        new DiscordAdmissionService((discordId, guildId) =>
+          forgetGuildApproval(database.db, discordId, guildId),
         ),
     },
     {

@@ -14,7 +14,6 @@ describe('AppController (e2e)', () => {
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
     'DISCORD_CLIENT_ID',
     'DISCORD_CLIENT_SECRET',
-    'DISCORD_GUILD_ID',
     'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
@@ -33,7 +32,6 @@ describe('AppController (e2e)', () => {
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
       DISCORD_CLIENT_ID: 'test-client-id',
       DISCORD_CLIENT_SECRET: 'test-client-secret',
-      DISCORD_GUILD_ID: '408711970305474560',
       BASECAMP_TIME_ZONE: 'America/New_York',
     });
     const { AppModule } = await import('../src/app.module.js');
