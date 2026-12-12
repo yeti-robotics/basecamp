@@ -195,3 +195,38 @@ it.each([
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
   expect(screen.queryByLabelText('Facility code')).not.toBeInTheDocument();
 });
+
+it('lets a slow status poll finish instead of restarting it every interval', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    let finishPoll = (_response: unknown) => {};
+    (global.fetch as Mock).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishPoll = resolve;
+      }),
+    );
+    renderDashboard(
+      <WebAttendance
+        initialSession={{
+          updatedAt: Date.now(),
+          data: { session: { checkedInAt: null }, error: null },
+        }}
+      />,
+    );
+
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(global.fetch).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(global.fetch).toHaveBeenCalledOnce();
+
+    await act(async () =>
+      finishPoll({ ok: true, json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }) }),
+    );
+    expect(await screen.findByText('Signed in')).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
