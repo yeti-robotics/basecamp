@@ -1115,6 +1115,142 @@ test('a student leader sees the same attendance pace as mentors on their persona
   await expect(progress.getByText('1.45 hrs behind')).toBeVisible();
 });
 
+test('a promotion keeps the original attendance target unless the admin corrects it', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const member = page.getByRole('row', { name: /Progress Member/ });
+  const edit = member.getByRole('button', { name: 'Progress Member', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Edit member' });
+  const initial = editor.getByRole('checkbox', { name: /Leader at season start/i });
+  const save = editor.getByRole('button', { name: 'Save assignment' });
+  await edit.click();
+  await editor.getByRole('combobox', { name: 'Role' }).click();
+  await page.getByRole('option', { name: 'Student Leader' }).click();
+  await expect(initial).not.toBeChecked();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(member.getByRole('cell', { name: 'Student Leader', exact: true })).toBeVisible();
+  await page.reload();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 75%');
+  await initial.check();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await page.reload();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 85%');
+  await expect(initial).toBeChecked();
+  await initial.uncheck();
+  await editor.getByRole('combobox', { name: 'Role' }).click();
+  await page.getByRole('option', { name: 'Student', exact: true }).click();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(member.getByRole('cell', { name: 'Student', exact: true })).toBeVisible();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 75%');
+});
+
+test('a Team Admin manages competition eligibility for a student leader', async ({
+  browser,
+  page: student,
+  baseURL,
+}) => {
+  await signIn(student, 'progress-leader');
+  const summary = student.getByRole('region', { name: 'Competition eligibility' });
+  const ineligible = summary.getByText('Ineligible', { exact: true });
+  const eligible = summary.getByText('Eligible', { exact: true });
+  await expect(ineligible).toBeVisible();
+
+  const adminContext = await browser.newContext({ baseURL });
+  const admin = await adminContext.newPage();
+  try {
+    await signIn(admin, 'admin', { returnTo: '/roster' });
+    const leader = admin.getByRole('row', { name: /Progress Leader/ });
+    const edit = leader.getByRole('button', { name: 'Progress Leader', exact: true });
+    const editor = admin.getByRole('dialog', { name: 'Edit member' });
+    const save = editor.getByRole('button', { name: 'Save decision' });
+    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+    await edit.click();
+    await editor.getByRole('radio', { name: 'Eligible', exact: true }).check();
+    const reason = 'Travel approved at the mentor meeting';
+    await editor.getByLabel('Override reason').fill(reason);
+    await save.click();
+    await expect(editor).toBeHidden();
+    await expect(leader.getByText('Eligible', { exact: true })).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+    await expect(summary.getByText('Admin override', { exact: true })).toBeVisible();
+    await expect(summary).toContainText('50 hours to go');
+    await expect(student.getByText(reason)).toHaveCount(0);
+
+    await admin.reload();
+    await edit.click();
+    await editor.getByRole('radio', { name: 'Use calculation' }).check();
+    await editor.getByLabel('Override reason').fill('Restore normal eligibility checks');
+    await save.click();
+    await expect(editor).toBeHidden();
+    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+
+    // 13 optional hours cover 75% of 17 required hours after the 3-hour excuse.
+    await openDashboardPage(admin, 'Seasons');
+    const target = admin.getByRole('spinbutton', { name: 'Leadership attendance (%)' });
+    const outreach = admin.getByRole('checkbox', { name: 'Enable rookie outreach' });
+    const saveRules = admin.getByRole('button', { name: 'Save requirements' });
+    await expect(target).toHaveValue('85');
+    const secondTab = await admin.context().newPage();
+    await secondTab.goto('/seasons');
+    await secondTab.getByRole('spinbutton', { name: 'Veteran outreach (hours)' }).fill('120');
+    await target.fill('75');
+    await outreach.uncheck();
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+    await expect(summary.getByText('Admin override', { exact: true })).toHaveCount(0);
+    await expect(summary).toContainText('76.47% attended · 75% required');
+
+    await secondTab.getByRole('button', { name: 'Save requirements' }).click();
+    await expect(
+      secondTab.getByRole('alert').filter({ hasText: 'Requirements changed' }),
+    ).toContainText(/reload|refresh/i);
+    await secondTab.reload();
+    await expect(
+      secondTab.getByRole('spinbutton', { name: 'Leadership attendance (%)' }),
+    ).toHaveValue('75');
+    await expect(
+      secondTab.getByRole('spinbutton', { name: 'Veteran outreach (hours)' }),
+    ).toHaveValue('100');
+    await secondTab.close();
+
+    await admin.getByRole('button', { name: 'Add season' }).click();
+    await admin.getByRole('button', { name: 'Create season' }).click();
+    await expect(admin.getByText('Upcoming season', { exact: true })).toBeVisible();
+    await admin.getByRole('link', { name: 'Requirements', exact: true }).click();
+    await expect(admin).toHaveURL(/seasonId=\d+#requirements/);
+    await expect(target).toHaveValue('75');
+    await expect(outreach).not.toBeChecked();
+
+    // Changes to the new season must leave the current student's result alone.
+    await target.fill('90');
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+
+    await admin.goto('/seasons');
+    await expect(target).toHaveValue('75');
+    await target.fill('85');
+    await outreach.check();
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(ineligible).toBeVisible();
+  } finally {
+    await adminContext.close();
+  }
+});
+
 test('a student requests an absence and a Team Admin approves it from Member progress', async ({
   browser,
   page: student,

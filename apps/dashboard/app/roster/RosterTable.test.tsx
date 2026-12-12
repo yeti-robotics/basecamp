@@ -280,6 +280,7 @@ it('keeps a failed assignment draft and retries it without changing the saved ro
   const dialog = await screen.findByRole('dialog');
   const editor = within(dialog);
   await chooseSelect('Role', 'Student Leader', dialog);
+  expect(editor.getByRole('checkbox', { name: 'Leader at season start' })).not.toBeChecked();
   await chooseSelect('Experience', 'Veteran', dialog);
   expect(editor.getByText('Student → Student Leader')).toBeVisible();
   expect(editor.getByText('Rookie → Veteran')).toBeVisible();
@@ -348,6 +349,9 @@ it('saves historical corrections through the selected season route', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Edit Morgan Mentor' }));
   const dialog = await screen.findByRole('dialog');
   await chooseSelect('Role', 'Student Leader', dialog);
+  expect(
+    within(dialog).queryByRole('checkbox', { name: 'Leader at season start' }),
+  ).not.toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
@@ -520,4 +524,84 @@ it('hides management actions and removed records from roster viewers', () => {
   expect(screen.queryByRole('button', { name: 'Edit Alex Member' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Actions for Alex Member' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Select Alex Member' })).not.toBeInTheDocument();
+});
+
+it('keeps the saved decision and draft reason visible when an override fails', async () => {
+  global.fetch = vi
+    .fn()
+    .mockResolvedValue(Response.json({ message: 'Season changed.' }, { status: 409 }));
+  render(
+    <RosterTable
+      season={season}
+      members={[alex, morgan]}
+      ownMember={null}
+      canManage
+      eligibilityByUser={
+        new Map([
+          [
+            'member-1',
+            {
+              eligible: true,
+              calculatedEligible: true,
+              override: null,
+              noMeetings: true,
+              results: [
+                {
+                  metric: 'attendance',
+                  audience: 'member',
+                  operator: 'gte',
+                  enabled: true,
+                  threshold: 75,
+                  actual: 100,
+                  met: true,
+                },
+              ],
+            },
+          ],
+        ])
+      }
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Ineligible' }));
+  const save = screen.getByRole('button', { name: 'Save decision' });
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Override reason'), {
+    target: { value: 'Pending review' },
+  });
+  fireEvent.click(save);
+  expect(await screen.findByText('Season changed.')).toBeVisible();
+  expect(within(screen.getByRole('dialog')).getByText('Eligible')).toBeVisible();
+  expect(screen.getByText('Attendance · No hours due yet')).toBeVisible();
+  expect(screen.getByLabelText('Override reason')).toHaveValue('Pending review');
+  expect(save).toBeEnabled();
+});
+
+it('lets an admin correct the attendance classification independently of current leadership', async () => {
+  render(
+    <RosterTable
+      season={season}
+      members={[{ ...alex, role: 'student_leader', leadershipAtStart: true }]}
+      ownMember={null}
+      canManage
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  const classification = screen.getByRole('checkbox', { name: 'Leader at season start' });
+  expect(classification).toBeChecked();
+  fireEvent.click(classification);
+  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/roster/members/1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          role: 'student_leader',
+          studentExperience: 'rookie',
+          leadershipAtStart: false,
+        }),
+      }),
+    ),
+  );
 });

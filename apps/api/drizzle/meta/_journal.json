@@ -155,6 +155,13 @@
       "when": 1797102160561,
       "tag": "0021_season_names_from_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797103658076,
+      "tag": "0022_competition_requirements",
+      "breakpoints": true
     }
   ]
 }

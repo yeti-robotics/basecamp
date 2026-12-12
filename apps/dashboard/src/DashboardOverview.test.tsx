@@ -150,7 +150,23 @@ it('shows a student leader the required hours to date and their shortfall to the
       attendance={{
         ...attendance,
         hours: { meeting: 13, outreach: 0, total: 13 },
-        requirements: { meeting: 39, outreach: 5, track: 'leadership' },
+        requirements: { meeting: 39, outreach: null, track: 'leadership' },
+        eligibility: {
+          calculatedEligible: false,
+          eligible: false,
+          override: null,
+          results: [
+            {
+              metric: 'attendance',
+              audience: 'leadership',
+              threshold: 85,
+              enabled: true,
+              operator: 'gte',
+              actual: 76.47,
+              met: false,
+            },
+          ],
+        },
         progress: {
           completedMeetings: 2,
           attendedMeetings: 1,
@@ -215,4 +231,58 @@ it('labels excused time in recent activity', () => {
   );
 
   expect(screen.getByText(/Excused/)).toBeInTheDocument();
+});
+
+it('shows the admin decision alongside progress on the student’s active requirements', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        requirements: { meeting: null, outreach: 60, track: 'member' },
+        eligibility: {
+          calculatedEligible: false,
+          eligible: true,
+          override: true,
+          results: [
+            {
+              metric: 'outreach',
+              audience: 'rookie',
+              threshold: 60,
+              operator: 'gte',
+              enabled: true,
+              actual: 4,
+              met: false,
+            },
+          ],
+        },
+      }}
+    />,
+  );
+  const summary = screen.getByRole('region', { name: 'Competition eligibility' });
+  expect(summary).toHaveTextContent('Eligible');
+  expect(summary).toHaveTextContent('Admin override');
+  expect(summary).toHaveTextContent('4 of 60 hours');
+  expect(summary).toHaveTextContent('56 hours to go');
+  expect(screen.queryByText('Season meeting target')).not.toBeInTheDocument();
+});
+
+it('shows one second behind when 44:59 and the 45-minute target both display as 0.75 hours', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        hours: { meeting: 0.75, outreach: 0, total: 0.75 },
+        requirements: { meeting: null, outreach: 50, track: 'member' },
+        progress: {
+          ...progress,
+          expectedHours: { member: 0.75, leadership: 0.85 },
+          remainingSeconds: 1,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('1 second behind')).toBeVisible();
+  expect(screen.queryByText(/hrs ahead/)).not.toBeInTheDocument();
 });

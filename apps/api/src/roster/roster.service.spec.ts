@@ -197,7 +197,11 @@ describe('RosterService', () => {
     ]);
     await makeService().ensureCurrentMembership(userId, new Date());
     expect(insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'student_leader', student_experience: 'veteran' }),
+      expect.objectContaining({
+        role: 'student_leader',
+        student_experience: 'veteran',
+        leadership_at_start: true,
+      }),
     );
   });
 
@@ -352,6 +356,78 @@ describe('RosterService', () => {
       'admin-1',
       new Date('2027-10-01T12:00:00Z'),
     );
+  });
+
+  it.each([true, false])(
+    'records an explicit season-start leadership correction to %s',
+    async (leadershipAtStart) => {
+      const before = membership({
+        role: 'student_leader',
+        leadership_at_start: !leadershipAtStart,
+      });
+      const updated = membership({
+        role: 'student_leader',
+        leadership_at_start: leadershipAtStart,
+      });
+      const { updateSet, insertValues } = setupMutationTransaction(
+        [[currentSeason], [before]],
+        updated,
+      );
+      await makeService().updateCurrentMember(
+        15,
+        { role: 'student_leader', studentExperience: 'rookie', leadershipAtStart },
+        'admin-1',
+      );
+      expect(updateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ leadership_at_start: leadershipAtStart }),
+      );
+      expect(insertValues).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_user_id: 'admin-1',
+          before: expect.objectContaining({ leadershipAtStart: !leadershipAtStart }),
+          after: expect.objectContaining({ leadershipAtStart }),
+        }),
+      );
+    },
+  );
+
+  it('preserves the starting classification during an ordinary promotion', async () => {
+    const { updateSet } = setupMutationTransaction([
+      [currentSeason],
+      [membership({ leadership_at_start: false })],
+    ]);
+    await makeService().updateCurrentMember(
+      15,
+      { role: 'student_leader', studentExperience: 'rookie' },
+      'admin-1',
+    );
+    expect(updateSet).toHaveBeenCalledWith({
+      role: 'student_leader',
+      student_experience: 'rookie',
+    });
+  });
+
+  it('rejects non-boolean, non-student and historical leadership corrections', async () => {
+    const service = makeService();
+    const correction = {
+      role: 'student',
+      studentExperience: 'rookie',
+      leadershipAtStart: true,
+    } as const;
+    await expect(
+      service.updateCurrentMember(
+        15,
+        { ...correction, leadershipAtStart: 'false' as never },
+        'admin-1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.updateCurrentMember(15, { role: 'mentor', leadershipAtStart: true }, 'admin-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateSeasonMember(3, 15, correction, 'admin-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(database.transaction).not.toHaveBeenCalled();
   });
 
   it('requires experience for student roles and protects the last effective admin', async () => {

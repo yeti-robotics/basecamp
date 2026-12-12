@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { attendanceDateTime, type PendingAbsenceRequest } from '@/lib/absence-requests';
+import { formatBehind } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
 import { ReviewAbsence } from './ReviewAbsence';
 
@@ -65,7 +66,7 @@ export default async function MemberProgressPage({
                           {attendanceDateTime.format(new Date(request.startsAt))}
                         </p>
                         {behind !== undefined && (
-                          <p className="text-sm">{behind ? `${behind} h behind` : 'On track'}</p>
+                          <p className="text-sm">{behind ? formatBehind(behind) : 'On track'}</p>
                         )}
                         <p className="mt-2 whitespace-pre-wrap break-words text-sm">
                           {request.reason}
@@ -125,7 +126,7 @@ export default async function MemberProgressPage({
                       <td className="text-right">{member.earned} h</td>
                       <td className="text-right">{member.required} h</td>
                       <td className="pl-3 text-right">
-                        {member.behind ? `${member.behind} h behind` : 'On track'}
+                        {member.behind ? formatBehind(member.behind) : 'On track'}
                       </td>
                     </tr>
                   ))}

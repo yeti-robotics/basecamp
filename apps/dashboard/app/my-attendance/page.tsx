@@ -1,6 +1,7 @@
 import { Check, ChevronDown, CircleAlert, Clock, X } from 'lucide-react';
 import { headers } from 'next/headers';
 import Link from 'next/link';
+import { CompetitionEligibility } from '@/app/CompetitionEligibility';
 import { WebAttendance } from '@/app/WebAttendance';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +12,7 @@ import {
   attendanceTime,
   durationParts,
   formatAttendanceHours,
+  formatBehind,
   formatDuration,
 } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
@@ -152,6 +154,9 @@ export default async function MyAttendancePage({
               {required != null && (
                 <p className="text-xs text-muted-foreground">
                   {formatAttendanceHours(required)} required to date
+                  {overview.progress?.remainingSeconds
+                    ? ` · ${formatBehind(overview.progress.remainingSeconds / 3600)}`
+                    : null}
                 </p>
               )}
             </div>
@@ -167,6 +172,8 @@ export default async function MyAttendancePage({
           )}
         </section>
       </div>
+
+      {overview && <CompetitionEligibility overview={overview} />}
 
       <section aria-labelledby="my-absences" className="grid gap-2">
         <h2 id="my-absences" className="text-lg font-semibold tracking-tight">

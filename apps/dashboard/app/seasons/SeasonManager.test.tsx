@@ -153,3 +153,42 @@ it('updates the preview when a season crosses into the next year', () => {
   fireEvent.click(screen.getByLabelText(/January 1(?:st)?, 2027/));
   expect(screen.getByRole('status')).toHaveTextContent('2026–27');
 });
+
+it('preserves the rules being edited across refreshes and reports a concurrent change', async () => {
+  const original = {
+    metric: 'outreach',
+    audience: 'rookie',
+    threshold: 50,
+    operator: 'gte',
+    enabled: true,
+  } as const;
+  const manager = (threshold: number) => (
+    <SeasonManager
+      seasons={[
+        { id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14', period: 'current' },
+      ]}
+      currentSeasonId={1}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+      requirements={{ seasonId: 1, rules: [{ ...original, threshold }] }}
+    />
+  );
+  const { rerender } = render(manager(50));
+  const target = () => screen.getByRole('spinbutton', { name: 'Rookie outreach (hours)' });
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save requirements' }));
+  fireEvent.change(target(), { target: { value: '55' } });
+  save();
+  await screen.findByText('Requirements saved.');
+  fireEvent.change(target(), { target: { value: '60' } });
+  rerender(manager(65));
+  vi.mocked(global.fetch).mockResolvedValueOnce(
+    Response.json({ message: 'Reload to review changes.' }, { status: 409 }),
+  );
+  save();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload to review changes.');
+  const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls.at(-1)?.[1]?.body));
+  expect(body.originalRules).toEqual([{ ...original, threshold: 55 }]);
+  expect(body.rules).toEqual([{ ...original, threshold: 60 }]);
+  expect(target()).toHaveValue(60);
+});

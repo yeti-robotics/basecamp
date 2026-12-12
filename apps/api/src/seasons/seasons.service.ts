@@ -11,6 +11,7 @@ import { AccessService } from '../access/access.service.js';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { rosterAudit, seasons } from '../database/schema/index.js';
+import { ensureDefaultSet } from './requirements.js';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { defaultSeasonDates, isCurrentSeason } from './season-dates.js';
 import { localDateInTimeZone, localMidnightInTimeZone } from './season-timezone.js';
@@ -163,6 +164,7 @@ export class SeasonsService {
         );
       }
       await this.access.assertEffectiveAdminRemains(tx, now);
+      await ensureDefaultSet(tx, created.id, created.startsOn);
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
         subject_user_id: actorId,

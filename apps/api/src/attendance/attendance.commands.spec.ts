@@ -40,8 +40,9 @@ function makeInteraction() {
   };
 }
 
-function overview(meetingHours = 12): AttendanceOverview {
+function overview(meetingHours = 12): Exclude<AttendanceOverview, { season: null }> {
   return {
+    eligibility: null,
     season: { id: 1, name: '2026–27' },
     hours: {
       meeting: meetingHours,
@@ -54,6 +55,7 @@ function overview(meetingHours = 12): AttendanceOverview {
       track: 'member',
     },
     progress: {
+      remainingSeconds: 0,
       completedMeetings: 5,
       attendedMeetings: 3,
       excusedMeetings: 1,
@@ -278,6 +280,7 @@ describe('/attendance command', () => {
     const data: AttendanceOverview = {
       ...overview(0),
       progress: {
+        remainingSeconds: 0,
         completedMeetings: 0,
         attendedMeetings: 0,
         excusedMeetings: 0,
@@ -302,6 +305,7 @@ describe('/attendance command', () => {
     const interaction = makeInteraction();
 
     const data: AttendanceOverview = {
+      eligibility: null,
       season: null,
       hours: { meeting: 0, outreach: 0, total: 0 },
       requirements: null,

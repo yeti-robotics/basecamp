@@ -1,16 +1,39 @@
 import { redirect } from 'next/navigation';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { getEligibilityAdminData } from '@/lib/eligibility-admin';
 import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
 import { SeasonManager } from './SeasonManager';
 
-export default async function SeasonsPage() {
+export default async function SeasonsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ seasonId?: string }>;
+} = {}) {
   await requireMember();
 
   const result = await getSeasons();
   if (result.status === 'unauthenticated') redirect('/auth');
-  if (result.status === 'ok') return <SeasonManager {...result.view} />;
+  if (result.status === 'ok') {
+    const { seasons, canManage, currentSeasonId } = result.view;
+    const selectedId = Number((await searchParams)?.seasonId);
+    const editable = seasons.filter(
+      (season) => season.id === currentSeasonId || season.period === 'upcoming',
+    );
+    const selected =
+      editable.find((season) => season.id === selectedId) ??
+      editable.find((season) => season.id === currentSeasonId) ??
+      editable[0];
+    const requirements =
+      canManage && selected
+        ? {
+            seasonId: selected.id,
+            rules: (await getEligibilityAdminData('rules', selected.id))?.rules ?? null,
+          }
+        : undefined;
+    return <SeasonManager {...result.view} requirements={requirements} />;
+  }
 
   return (
     <main

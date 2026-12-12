@@ -1,6 +1,6 @@
 export async function saveRosterChange(
   path: string,
-  method: 'PATCH' | 'POST',
+  method: 'PATCH' | 'POST' | 'PUT',
   body?: unknown,
 ): Promise<string | null> {
   try {

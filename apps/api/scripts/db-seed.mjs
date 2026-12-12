@@ -155,8 +155,8 @@ try {
       usersAdded += userResult.rowCount;
       const membershipResult = await tx.execute(sql`
         INSERT INTO season_memberships
-          (season_id, user_id, role, student_experience, state, removed_at, ended_at)
-        VALUES (${season.id}, ${userId}, ${role}, ${experience},
+          (season_id, user_id, role, student_experience, leadership_at_start, state, removed_at, ended_at)
+        VALUES (${season.id}, ${userId}, ${role}, ${experience}, ${role === 'student_leader'},
           ${removed ? 'removed' : 'active'},
           ${removed ? new Date().toISOString() : null}::timestamp,
           ${removed ? new Date().toISOString() : null}::timestamp)

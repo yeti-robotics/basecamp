@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   integer,
@@ -45,6 +46,7 @@ export const season_memberships = pgTable(
       .references(() => user.id),
     role: seasonRole('role').notNull(),
     student_experience: studentExperience('student_experience'),
+    leadership_at_start: boolean('leadership_at_start').notNull().default(false),
     state: membershipState('state').notNull().default('active'),
     joined_at: timestamp('joined_at').defaultNow().notNull(),
     removed_at: timestamp('removed_at'),
