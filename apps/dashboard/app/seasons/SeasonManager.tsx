@@ -1,18 +1,17 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
 import { CalendarDays, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
-
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { formatDateOnly } from '@/lib/dates';
 import type { Rule } from '@/lib/eligibility';
 import type { Season } from '@/lib/seasons';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { CompetitionRequirements } from './CompetitionRequirements';
 
 type SeasonManagerProps = {
@@ -152,7 +151,12 @@ function SeasonForm({
   const [startsOn, setStartsOn] = useState(season?.startsOn ?? suggestedDates.startsOn);
   const [endsOn, setEndsOn] = useState(season?.endsOn ?? suggestedDates.endsOn);
   const [message, setMessage] = useState('');
-  const { mutate, isPending: pending } = useMutation({ mutationFn: persist });
+  const { mutate, isPending: pending } = useServerMutation({
+    mutationFn: persist,
+    invalidate: [],
+    onSuccess: onSaved,
+    onError: (error) => setMessage(error.message),
+  });
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -165,20 +169,18 @@ function SeasonForm({
   }
 
   async function persist() {
-    try {
-      const response = await fetch(season ? `/api/seasons/${season.id}` : '/api/seasons', {
-        method: season ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startsOn, endsOn }),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        setMessage(typeof body.message === 'string' ? body.message : 'Season could not be saved.');
-        return;
-      }
-      onSaved();
-    } catch {
-      setMessage('Could not save the season. Check your connection and try again.');
+    const response = await fetch(season ? `/api/seasons/${season.id}` : '/api/seasons', {
+      method: season ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startsOn, endsOn }),
+    }).catch(() => {
+      throw new Error('Could not save the season. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(
+        typeof body?.message === 'string' ? body.message : 'Season could not be saved.',
+      );
     }
   }
   return (

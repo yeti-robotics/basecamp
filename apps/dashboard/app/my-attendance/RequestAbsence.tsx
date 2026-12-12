@@ -1,6 +1,5 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { FormEvent } from 'react';
@@ -8,27 +7,28 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { attendanceDateTime, type OwnAbsenceRequests, saveAbsence } from '@/lib/absence-requests';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'>) {
   const router = useRouter();
-  const request = useMutation({
+  const request = useServerMutation({
     mutationFn: (body: { eventId: number; reason: string }) => saveAbsence('', 'POST', body),
-    onSuccess(failure) {
-      if (!failure) router.refresh();
-    },
+    onSuccess: () => router.refresh(),
   });
-  const { isPending: pending, data: error } = request;
+  const { isPending: pending, error } = request;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const failure = await request.mutateAsync({
-      eventId: Number(data.get('meeting')),
-      reason: String(data.get('reason')).trim(),
-    });
-    if (!failure) form.reset();
+    request.mutate(
+      {
+        eventId: Number(data.get('meeting')),
+        reason: String(data.get('reason')).trim(),
+      },
+      { onSuccess: () => form.reset() },
+    );
   }
 
   return (
@@ -70,7 +70,7 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
         {error && (
           <Alert variant="destructive" className="border-destructive/40">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
         <Button type="submit" variant="outline" className="h-11 w-fit">

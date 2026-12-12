@@ -1,19 +1,17 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { type AbsenceDecision, saveAbsence } from '@/lib/absence-requests';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 export function ReviewAbsence({ id }: { id: number }) {
   const router = useRouter();
-  const review = useMutation({
+  const review = useServerMutation({
     mutationFn: (decision: AbsenceDecision) => saveAbsence(`/${id}`, 'PATCH', { decision }),
-    onSuccess(failure) {
-      if (!failure) router.refresh();
-    },
+    onSuccess: () => router.refresh(),
   });
-  const { data: error, mutate: decide } = review;
+  const { error, mutate: decide } = review;
   const busy = review.isPending || (review.isSuccess && !error);
 
   return (
@@ -39,7 +37,7 @@ export function ReviewAbsence({ id }: { id: number }) {
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error.message}
         </p>
       )}
     </div>

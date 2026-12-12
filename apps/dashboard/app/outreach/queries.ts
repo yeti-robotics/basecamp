@@ -27,26 +27,31 @@ export function useOpportunityPanel<T>(
   });
 }
 
-export function useInvalidateOpportunity() {
-  const viewer = useViewerKey();
-  const client = useQueryClient();
-  return (id: number, records: (number | null)[] = []) => {
-    for (const record of records) {
-      if (record !== null)
-        void client.invalidateQueries({ queryKey: recordHistoryKey(viewer, String(record)) });
-    }
-    // Swap actions close the picker. Defer its next read until it opens again.
-    void client.invalidateQueries({
-      queryKey: [...viewer, 'swap-candidates', id],
-      refetchType: 'none',
-    });
-    return client.invalidateQueries({ queryKey: opportunityKey(viewer, id) });
-  };
-}
+type OutreachChanges = { events: number[]; records?: (number | null)[] };
 
 export function useOutreachAction() {
+  const viewer = useViewerKey();
+  const client = useQueryClient();
   const action = useMutation({
-    mutationFn: (write: () => Promise<void>) => write(),
+    mutationFn: async (write: () => Promise<void> | Promise<OutreachChanges | undefined>) =>
+      (await write()) ?? null,
+    async onSuccess(changes) {
+      if (!changes) return;
+      for (const record of changes.records ?? []) {
+        if (record !== null)
+          void client.invalidateQueries({ queryKey: recordHistoryKey(viewer, String(record)) });
+      }
+      await Promise.all(
+        changes.events.map((id) => {
+          // A swap closes the picker. Read it again only when it opens.
+          void client.invalidateQueries({
+            queryKey: [...viewer, 'swap-candidates', id],
+            refetchType: 'none',
+          });
+          return client.invalidateQueries({ queryKey: opportunityKey(viewer, id) });
+        }),
+      );
+    },
   });
   return { run: action.mutate, pending: action.isPending, error: action.error?.message };
 }

@@ -8,6 +8,7 @@ export default async function BotSettingsPage() {
   await requireMember();
 
   const status = await getBotStatus();
+  const updatedAt = Date.now();
   return (
     <div className="min-h-svh bg-background">
       <main id="main-content" tabIndex={-1} className="dashboard-page space-y-8">
@@ -15,7 +16,7 @@ export default async function BotSettingsPage() {
           <h1 className="text-3xl font-semibold tracking-tight">Discord bot settings</h1>
         </div>
         {status ? (
-          <BotSettings initialStatus={status} updatedAt={Date.now()} />
+          <BotSettings initialStatus={status} updatedAt={updatedAt} />
         ) : (
           <section className="rounded-xl border bg-card p-6" aria-labelledby="unavailable-heading">
             <h2 id="unavailable-heading" className="font-medium">

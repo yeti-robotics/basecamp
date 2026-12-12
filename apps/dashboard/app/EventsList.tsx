@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -34,6 +34,7 @@ import type { TeamEvent } from '@/lib/events';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { OpportunityForm } from './outreach/OpportunityForm';
 
 type EventForm = {
@@ -194,8 +195,19 @@ export function EventsList({
       String(seasons.find((season) => season.period === 'current')?.id ?? seasons[0]?.id ?? ''),
     ),
   );
-  const save = useMutation({ mutationFn: persistEvent });
-  const cancel = useMutation({ mutationFn: cancelScheduledEvent });
+  const save = useServerMutation({
+    mutationFn: persistEvent,
+    onSuccess: () => {
+      closeForm();
+      router.refresh();
+    },
+    onError: (error) => setError(error.message),
+  });
+  const cancel = useServerMutation({
+    mutationFn: cancelScheduledEvent,
+    onSuccess: () => router.refresh(),
+    onError: (error) => setError(error.message),
+  });
   const pending = save.isPending || cancel.isPending;
   const [error, setError] = useState('');
   const creatingOutreach = editingId === null && form.eventType === 'outreach';
@@ -254,32 +266,24 @@ export function EventsList({
 
   async function persistEvent() {
     setError('');
-    try {
-      const response = await fetch(
-        editingId === null ? '/api/events' : `/api/events/${editingId}`,
-        {
-          method: editingId === null ? 'POST' : 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...form,
-            seasonId: Number(form.seasonId),
-            description: form.description.trim() || null,
-            startsAt: new Date(form.startsAt).toISOString(),
-            endsAt: new Date(form.endsAt).toISOString(),
-          }),
-        },
+    const response = await fetch(editingId === null ? '/api/events' : `/api/events/${editingId}`, {
+      method: editingId === null ? 'POST' : 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...form,
+        seasonId: Number(form.seasonId),
+        description: form.description.trim() || null,
+        startsAt: new Date(form.startsAt).toISOString(),
+        endsAt: new Date(form.endsAt).toISOString(),
+      }),
+    }).catch(() => {
+      throw new Error('The event could not be saved. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'The event could not be saved.',
       );
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'The event could not be saved.',
-        );
-        return;
-      }
-      closeForm();
-      router.refresh();
-    } catch {
-      setError('The event could not be saved. Check your connection and try again.');
     }
   }
 
@@ -289,18 +293,14 @@ export function EventsList({
 
   async function cancelScheduledEvent(event: TeamEvent) {
     setError('');
-    try {
-      const response = await fetch(`/api/events/${event.id}/cancel`, { method: 'POST' });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'The event could not be cancelled.',
-        );
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError('The event could not be cancelled. Check your connection and try again.');
+    const response = await fetch(`/api/events/${event.id}/cancel`, { method: 'POST' }).catch(() => {
+      throw new Error('The event could not be cancelled. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'The event could not be cancelled.',
+      );
     }
   }
 

@@ -52,6 +52,7 @@ export function OpportunityForm({
         }),
       );
       onSaved();
+      if (opportunity) return { events: [opportunity.id] };
     });
   }
 

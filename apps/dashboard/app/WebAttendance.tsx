@@ -51,6 +51,11 @@ export function WebAttendance({
   const [error, setError] = useState<{ text: string; invalidCode?: boolean } | null>(null);
   const submitting = useRef(false);
   const transition = useMutation({
+    onSuccess: async ({ ok, status }) => {
+      if (!ok && ![401, 403, 409].includes(status)) return;
+      // Polling is disabled during a write. Reconcile the session before enabling the form.
+      await query.refetch();
+    },
     mutationFn: async (signingOut: boolean) => {
       // Only the direction enters mutation state. Read the code directly from the form.
       const response = await fetch(
@@ -83,7 +88,6 @@ export function WebAttendance({
       const response = await transition.mutateAsync(signingOut);
       if (!response.ok) {
         if (response.status !== 400) setCode('');
-        if ([401, 403, 409].includes(response.status)) await query.refetch();
         setError({ text: failureMessage(response.status), invalidCode: response.status === 400 });
         if (response.status === 400) {
           codeInput.current?.focus();
@@ -93,7 +97,6 @@ export function WebAttendance({
       }
       setCode('');
       setActiveSlot(0);
-      await query.refetch();
       setMessage(signingOut ? 'You signed out.' : 'You signed in.');
       router.refresh();
     } catch {

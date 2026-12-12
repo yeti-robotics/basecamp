@@ -26,19 +26,19 @@ export const attendanceDateTime = new Intl.DateTimeFormat('en-US', {
 });
 
 export async function saveAbsence(path: string, method: 'POST' | 'PATCH', body: object) {
-  try {
-    const response = await fetch(`/api/attendance/absence-requests${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (response.ok) return null;
-    const payload = await response.json();
-    if (typeof payload?.message === 'string' && [400, 403, 404, 409].includes(response.status)) {
-      return payload.message;
-    }
-  } catch {
-    return 'Could not save the absence request. Try again.';
-  }
-  return 'Could not save the absence request. Try again.';
+  const fallback = 'Could not save the absence request. Try again.';
+  const response = await fetch(`/api/attendance/absence-requests${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(fallback);
+  });
+  if (response.ok) return;
+  const payload = await response.json().catch(() => null);
+  throw new Error(
+    typeof payload?.message === 'string' && [400, 403, 404, 409].includes(response.status)
+      ? payload.message
+      : fallback,
+  );
 }

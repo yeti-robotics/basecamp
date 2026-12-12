@@ -35,7 +35,7 @@ type Change =
   | { setting: 'status-message'; statusMessage: string }
   | { setting: 'token' };
 
-export function BotSettings({
+function useBotSettings({
   initialStatus,
   updatedAt,
 }: {
@@ -47,7 +47,8 @@ export function BotSettings({
   const [hasToken, setHasToken] = useState(false);
   const [messageDraft, setMessageDraft] = useState<string | null>(null);
   const [enabledDraft, setEnabledDraft] = useState<boolean | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const pending = pendingCount > 0;
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [statusSaved, setStatusSaved] = useState(false);
@@ -68,6 +69,33 @@ export function BotSettings({
     enabledDraft === null ? status.connection : enabledDraft ? 'connecting' : 'off';
 
   const change = useMutation({
+    onMutate: () => client.cancelQueries({ queryKey }),
+    onSuccess(next, update) {
+      client.setQueryData(queryKey, next);
+      if (update.setting === 'token') setSaved(true);
+      if (update.setting === 'status-message') {
+        setMessageDraft(null);
+        setStatusSaved(true);
+      }
+    },
+    onError(_, update) {
+      setError(
+        {
+          enabled: 'The bot setting could not be updated. Try again.',
+          token: 'The token could not be saved. Check the encryption key and try again.',
+          'status-message': 'The status message could not be saved. Try again.',
+        }[update.setting],
+      );
+    },
+    onSettled(_data, _error, update) {
+      const requests = pendingRequests.current;
+      requests.delete(requestKey(update));
+      setPendingCount(requests.size);
+      if (!requests.size) {
+        setEnabledDraft(null);
+        void query.refetch();
+      }
+    },
     mutationFn: async ({ setting, ...values }: Change) => {
       const body = setting === 'token' ? { token: tokenInput.current?.value } : values;
       if (setting === 'token' && tokenInput.current) {
@@ -84,43 +112,58 @@ export function BotSettings({
     },
   });
 
-  async function save(update: Change) {
-    const key = update.setting === 'enabled' ? `enabled:${update.enabled}` : update.setting;
+  function requestKey(update: Change) {
+    return update.setting === 'enabled' ? `enabled:${update.enabled}` : update.setting;
+  }
+
+  function save(update: Change) {
+    const key = requestKey(update);
     const requests = pendingRequests.current;
     if (requests.has(key)) return;
     requests.add(key);
-    setPending(true);
+    setPendingCount(requests.size);
     setError(null);
     setSaved(false);
     setStatusSaved(false);
     if (update.setting === 'enabled') setEnabledDraft(update.enabled);
-    try {
-      await client.cancelQueries({ queryKey });
-      const next = await change.mutateAsync(update);
-      client.setQueryData(queryKey, next);
-      if (update.setting === 'token') setSaved(true);
-      if (update.setting === 'status-message') {
-        setMessageDraft(null);
-        setStatusSaved(true);
-      }
-    } catch {
-      setError(
-        {
-          enabled: 'The bot setting could not be updated. Try again.',
-          token: 'The token could not be saved. Check the encryption key and try again.',
-          'status-message': 'The status message could not be saved. Try again.',
-        }[update.setting],
-      );
-    } finally {
-      requests.delete(key);
-      if (!requests.size) {
-        setEnabledDraft(null);
-        setPending(false);
-        void query.refetch();
-      }
-    }
+    change.mutate(update);
   }
 
+  return {
+    status,
+    denied: query.error instanceof BotAccessDenied,
+    error,
+    pending,
+    statusMessage,
+    isOn,
+    connection,
+    save,
+    hasToken,
+    setHasToken,
+    tokenInput,
+    setMessageDraft,
+    statusSaved,
+    saved,
+  };
+}
+
+export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: number }) {
+  const {
+    status,
+    denied,
+    error,
+    pending,
+    statusMessage,
+    isOn,
+    connection,
+    save,
+    hasToken,
+    setHasToken,
+    tokenInput,
+    setMessageDraft,
+    statusSaved,
+    saved,
+  } = useBotSettings(props);
   function updateEnabled(enabled: boolean) {
     return save({ setting: 'enabled', enabled });
   }
@@ -137,64 +180,19 @@ export function BotSettings({
       void save({ setting: 'status-message', statusMessage: message });
   }
 
-  if (query.error instanceof BotAccessDenied) {
+  if (denied) {
     return <p role="alert">Bot settings are unavailable. Check your access with a Team Admin.</p>;
   }
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle>Interactive Discord bot</CardTitle>
-            <CardDescription>
-              Control the bot connection used for Discord commands. The Basecamp portal and API
-              remain available when the bot is off.
-            </CardDescription>
-          </div>
-          <Badge variant={connection === 'failed' ? 'destructive' : 'outline'}>
-            {connectionLabels[connection]}
-          </Badge>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <Label htmlFor="bot-enabled">Bot connection</Label>
-            <p className="text-sm text-muted-foreground">
-              {isOn
-                ? 'The bot is set to start and will reconnect after an API restart.'
-                : 'The bot is disabled and will stay off after an API restart.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">{isOn ? 'Enabled' : 'Disabled'}</span>
-            <Switch
-              id="bot-enabled"
-              aria-label="Enable Discord bot"
-              checked={isOn}
-              disabled={!status.tokenConfigured}
-              onCheckedChange={(checked) => void updateEnabled(checked)}
-            />
-          </div>
-        </CardContent>
-        {connection === 'failed' && isOn ? (
-          <CardContent className="border-t pt-4">
-            <Alert variant="destructive">
-              <AlertTitle>Discord could not connect</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                Check the saved bot token, then retry the connection.
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => void updateEnabled(true)}
-                >
-                  Retry connection
-                </Button>
-              </AlertDescription>
-            </Alert>
-          </CardContent>
-        ) : null}
-      </Card>
+      <ConnectionCard
+        isOn={isOn}
+        connection={connection}
+        tokenConfigured={status.tokenConfigured}
+        pending={pending}
+        updateEnabled={updateEnabled}
+      />
 
       <Card>
         <CardHeader>
@@ -275,5 +273,74 @@ export function BotSettings({
         </Alert>
       ) : null}
     </div>
+  );
+}
+
+function ConnectionCard({
+  isOn,
+  connection,
+  tokenConfigured,
+  pending,
+  updateEnabled,
+}: {
+  isOn: boolean;
+  connection: BotStatus['connection'];
+  tokenConfigured: boolean;
+  pending: boolean;
+  updateEnabled: (enabled: boolean) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle>Interactive Discord bot</CardTitle>
+          <CardDescription>
+            Control the bot connection used for Discord commands. The Basecamp portal and API remain
+            available when the bot is off.
+          </CardDescription>
+        </div>
+        <Badge variant={connection === 'failed' ? 'destructive' : 'outline'}>
+          {connectionLabels[connection]}
+        </Badge>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <Label htmlFor="bot-enabled">Bot connection</Label>
+          <p className="text-sm text-muted-foreground">
+            {isOn
+              ? 'The bot is set to start and will reconnect after an API restart.'
+              : 'The bot is disabled and will stay off after an API restart.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-muted-foreground">{isOn ? 'Enabled' : 'Disabled'}</span>
+          <Switch
+            id="bot-enabled"
+            aria-label="Enable Discord bot"
+            checked={isOn}
+            disabled={!tokenConfigured}
+            onCheckedChange={updateEnabled}
+          />
+        </div>
+      </CardContent>
+      {connection === 'failed' && isOn ? (
+        <CardContent className="border-t pt-4">
+          <Alert variant="destructive">
+            <AlertTitle>Discord could not connect</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              Check the saved bot token, then retry the connection.
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => void updateEnabled(true)}
+              >
+                Retry connection
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </CardContent>
+      ) : null}
+    </Card>
   );
 }

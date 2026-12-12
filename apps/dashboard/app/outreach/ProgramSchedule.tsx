@@ -19,7 +19,6 @@ import {
   selectStyle,
   useProgramAction,
 } from './ProgramForms';
-import { useInvalidateOpportunity } from './queries';
 import { SwapRequests } from './SwapRequests';
 
 const eastern = { timeZone: 'America/New_York' };
@@ -460,14 +459,13 @@ export function ProgramSchedule(props: ScheduleProps) {
     .filter((item) => item.status !== 'scheduled' || Date.parse(item.startsAt) <= currentTime)
     .reverse();
   const open = program.status === 'active';
-  const invalidate = useInvalidateOpportunity();
   function signup() {
     void run(async () => {
       const reports = await registerDates(upcoming.filter((item) => selectedIds.has(item.id)));
-      for (const id of selectedIds) void invalidate(id);
       setResults(reports);
       setSelected([]);
       await refresh();
+      return { events: [...selectedIds] };
     });
   }
   function row(session: OutreachOpportunity) {

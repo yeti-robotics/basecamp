@@ -15,7 +15,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
-import { useInvalidateOpportunity, useOpportunityPanel, useOutreachAction } from './queries';
+import { useOpportunityPanel, useOutreachAction } from './queries';
 
 export function Participants({
   opportunity,
@@ -40,7 +40,6 @@ export function Participants({
   const participants = rows.isError ? undefined : rows.data;
   const history = useRecordHistory(historyId ? String(historyId) : null);
   const { run, pending, error } = useOutreachAction();
-  const invalidate = useInvalidateOpportunity();
 
   function action(operation: () => Promise<number | null>) {
     run(async () => {
@@ -48,7 +47,7 @@ export function Participants({
       setEditing(null);
       setHistoryId(null);
       onChanged();
-      await invalidate(opportunity.id, [record]);
+      return { events: [opportunity.id], records: [record] };
     });
   }
 

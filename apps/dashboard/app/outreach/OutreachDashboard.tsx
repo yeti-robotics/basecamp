@@ -18,7 +18,7 @@ import {
 import { programUrl } from '@/lib/programs';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
-import { useInvalidateOpportunity, useOutreachAction } from './queries';
+import { useOutreachAction } from './queries';
 import { SwapRequests } from './SwapRequests';
 
 const easternTime = { timeZone: 'America/New_York' };
@@ -52,7 +52,6 @@ export function OutreachDashboard({
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
   const { pending, run, error } = useOutreachAction();
-  const invalidate = useInvalidateOpportunity();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   useEffect(() => {
@@ -97,8 +96,8 @@ export function OutreachDashboard({
   function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
     run(async () => {
       await outreachRequest(`/${event.id}/${action}`, outreachBody('POST'));
-      void invalidate(event.id);
       router.refresh();
+      return { events: [event.id] };
     });
   }
 
@@ -252,10 +251,7 @@ export function OutreachDashboard({
                 }
                 setForm(null);
                 if (form === 'create' && programs) router.push('/outreach');
-                else {
-                  if (form !== 'create') void invalidate(form.id);
-                  router.refresh();
-                }
+                else router.refresh();
               }}
             />
           </div>

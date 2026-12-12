@@ -11,7 +11,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import type { Mark } from '@/lib/programs';
-import { useInvalidateOpportunity, useOpportunityPanel, useOutreachAction } from './queries';
+import { useOpportunityPanel, useOutreachAction } from './queries';
 
 type Participant = Pick<Mark, 'userId' | 'name' | 'source' | 'outcome'> & {
   note: string | null;
@@ -46,7 +46,6 @@ type Props = {
 export function RollCall({ session, ended, onSaved }: Props) {
   const query = useOpportunityPanel<Roll>(session.id, 'roll');
   const roll = query.data;
-  const invalidate = useInvalidateOpportunity();
   const { run, pending, error } = useOutreachAction();
   const [saved, setSaved] = useState(false);
 
@@ -55,13 +54,8 @@ export function RollCall({ session, ended, onSaved }: Props) {
     run(async () => {
       await outreachRequest(`/${session.id}/roll`, outreachBody('PUT', payload));
       setSaved(true);
-      await Promise.all([
-        invalidate(
-          session.id,
-          roll?.participants.map((row) => row.attendanceId),
-        ),
-        onSaved(),
-      ]);
+      await onSaved();
+      return { events: [session.id], records: roll?.participants.map((row) => row.attendanceId) };
     });
   }
 
