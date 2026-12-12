@@ -39,7 +39,10 @@ export class RosterController {
       throw new ForbiddenException('Only Team Admins can view removed members');
     }
     const [roster, seasons] = await Promise.all([
-      this.roster.currentRoster(includeRemoved === 'true'),
+      this.roster.currentRoster({
+        includeRemoved: includeRemoved === 'true',
+        includeLinkedProviders: canManage,
+      }),
       canManage ? this.roster.listSeasons() : Promise.resolve([]),
     ]);
     return { ...roster, canManage, seasons };
@@ -56,7 +59,10 @@ export class RosterController {
     const access = await this.authorization.accessFor(userId);
     if (!access.has('team.manage'))
       throw new ForbiddenException('Only Team Admins can view past rosters');
-    return this.roster.seasonRoster(seasonId, includeRemoved === 'true');
+    return this.roster.seasonRoster(seasonId, {
+      includeRemoved: includeRemoved === 'true',
+      includeLinkedProviders: true,
+    });
   }
 
   @Get('me')

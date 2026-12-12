@@ -5,6 +5,7 @@ import {
   recordQuery,
 } from '@/lib/attendance-records';
 import { getEvents } from '@/lib/events';
+import { memberLabel } from '@/lib/member-name';
 import { requireMember } from '@/lib/require-member';
 import { getRosterView } from '@/lib/roster';
 import { AttendanceManager } from './AttendanceManager';
@@ -42,10 +43,7 @@ export default async function AttendancePage({
     .filter((member) => member.state === 'active')
     .map((member) => ({
       userId: member.userId,
-      name:
-        member.preferredName && member.preferredName !== member.name
-          ? `${member.preferredName} (Discord: ${member.name})`
-          : member.name,
+      name: memberLabel(member),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 

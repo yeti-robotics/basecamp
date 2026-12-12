@@ -97,6 +97,7 @@ export function ProgramForm({
               leadUserId: form.get('leadUserId') || null,
               firstProgram: form.get('firstProgram') || null,
               teamNumber: form.get('teamNumber') || null,
+              allowSwaps: form.has('allowSwaps'),
             }),
           );
           await saved(program?.id ?? result.id);
@@ -191,6 +192,22 @@ export function ProgramForm({
             </select>
           </label>
         )}
+        <div className="space-y-1.5 text-sm sm:col-span-2">
+          <label className="flex items-center gap-2 font-medium">
+            <input
+              className="size-4 accent-primary"
+              type="checkbox"
+              name="allowSwaps"
+              defaultChecked={program?.allowSwaps ?? true}
+              aria-describedby="program-swaps-help"
+            />
+            Allow volunteer swaps
+          </label>
+          <p id="program-swaps-help" className="text-muted-foreground">
+            Turning this off expires pending swap requests. Volunteers keep their spots, and open
+            spots are still available for signup.
+          </p>
+        </div>
         <label className={`${fieldStyle} sm:col-span-2`}>
           Description
           <textarea

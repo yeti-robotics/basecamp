@@ -1,5 +1,5 @@
 {
-  "id": "e38d2ebb-d68f-4484-a307-d256826baaf7",
+  "id": "8d0b5419-9463-47da-bd3c-f2ccea2e9458",
   "prevId": "28d2ea4a-522f-44da-a143-976e9904b7f1",
   "version": "7",
   "dialect": "postgresql",
@@ -2008,6 +2008,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "allow_swaps": {
+          "name": "allow_swaps",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2536,11 +2543,7 @@
           "name": "name",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "generated": {
-            "as": "\n      lpad(extract(year from starts_on)::text, 4, '0') ||\n      case when extract(year from starts_on) = extract(year from ends_on)\n        then ''\n        else '–' || right('0' || extract(year from ends_on)::text, 2)\n      end",
-            "type": "stored"
-          }
+          "notNull": true
         },
         "starts_on": {
           "name": "starts_on",

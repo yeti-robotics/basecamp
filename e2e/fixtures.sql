@@ -11,6 +11,12 @@ UPDATE "user" SET role = 'local_maintainer' WHERE id = 'mentor';
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('admin-discord', '100000000000000005', 'discord', 'admin', now()),
        ('mentor-discord', '100000000000000002', 'discord', 'mentor', now());
+-- Multiple linked accounts must not duplicate season memberships or expose credentials.
+INSERT INTO account (id, account_id, provider_id, user_id, updated_at) VALUES
+  ('export-google-1', 'example-google-1', 'google', 'export', now()),
+  ('export-google-2', 'example-google-2', 'google', 'export', now()),
+  ('export-github', 'example-github', 'github', 'export', now()),
+  ('export-local', 'export', 'credential', 'export', now());
 INSERT INTO season_memberships (season_id, user_id, role, student_experience)
 SELECT id, 'mentor', 'mentor', NULL FROM seasons;
 INSERT INTO season_memberships (season_id, user_id, role, student_experience)

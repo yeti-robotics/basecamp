@@ -18,6 +18,7 @@ const club: Program = {
   firstProgram: 'FTC',
   teamNumber: '123',
   leadUserId: 'lead',
+  allowSwaps: true,
   status: 'active',
   peopleReached: 25,
 };

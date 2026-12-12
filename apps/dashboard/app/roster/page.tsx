@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { typographyVariants } from '@/components/ui/typography';
@@ -17,7 +18,8 @@ export default async function RosterPage({
     parsedSeasonId && Number.isSafeInteger(parsedSeasonId) ? parsedSeasonId : undefined;
   const view = await getRosterView(seasonId);
 
-  if (!view) {
+  // A failed historical lookup can leave the current roster in the response.
+  if (!view || (seasonId && view.canManage && view.selectedSeasonId !== seasonId)) {
     return (
       <main
         id="main-content"
@@ -31,10 +33,10 @@ export default async function RosterPage({
         </Alert>
         <div className="mt-4 flex gap-3">
           <Button asChild>
-            <a href="/roster">Reload roster</a>
+            <Link href={seasonId ? `/roster?seasonId=${seasonId}` : '/roster'}>Reload roster</Link>
           </Button>
           <Button asChild variant="outline">
-            <a href="/">Dashboard</a>
+            <Link href="/">Dashboard</Link>
           </Button>
         </div>
       </main>
@@ -48,6 +50,7 @@ export default async function RosterPage({
     <RosterTable
       {...view}
       ownMember={ownMember}
+      viewerId={session.user.id}
       impersonatorId={session.canImpersonate ? session.user.id : undefined}
     />
   );
