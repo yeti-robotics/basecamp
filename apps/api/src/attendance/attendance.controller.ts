@@ -16,7 +16,11 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { IsString, Matches } from 'class-validator';
 import type { Request } from 'express';
-import { AuthenticatedActorId } from '../access/authenticated-actor-id.decorator.js';
+import {
+  AuthenticatedActor,
+  AuthenticatedActorId,
+  type SessionActor,
+} from '../access/authenticated-actor.decorator.js';
 import { SessionGuard } from '../access/session.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceService } from './attendance.service.js';
@@ -64,9 +68,10 @@ export class AttendanceController {
   ) {}
 
   @Get('overview')
+  @UseGuards(SessionGuard)
   @Header('Cache-Control', 'private, no-store')
-  async overview(@Req() request: Request) {
-    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
+  async overview(@AuthenticatedActor() actor: SessionActor) {
+    const userId = await this.memberContext.ensureMembership(actor);
     return this.attendance.overview(userId);
   }
 

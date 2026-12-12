@@ -76,7 +76,7 @@ describe('EventsController authentication over HTTP', () => {
       .useValue({
         canActivate(context: ExecutionContext) {
           const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-          request.authUserId = sessionActorId;
+          if (sessionActorId) request.actor = { userId: sessionActorId, impersonatedBy: null };
           return true;
         },
       })

@@ -25,15 +25,15 @@ describe('TeamAdminGuard', () => {
   it('rejects users without effective Team Admin access', async () => {
     allows.mockResolvedValue(false);
     await expect(
-      guard.canActivate(executionContext({ authUserId: 'member-1' })),
+      guard.canActivate(executionContext({ actor: { userId: 'member-1', impersonatedBy: null } })),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(allows).toHaveBeenCalledWith('member-1', 'team.manage');
   });
 
   it('allows an effective active Team Admin', async () => {
     allows.mockResolvedValue(true);
-    await expect(guard.canActivate(executionContext({ authUserId: 'admin-1' }))).resolves.toBe(
-      true,
-    );
+    await expect(
+      guard.canActivate(executionContext({ actor: { userId: 'admin-1', impersonatedBy: null } })),
+    ).resolves.toBe(true);
   });
 });

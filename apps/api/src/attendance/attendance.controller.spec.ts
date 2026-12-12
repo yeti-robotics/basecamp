@@ -2,10 +2,9 @@ import 'reflect-metadata';
 import {
   BadRequestException,
   ConflictException,
-  UnauthorizedException,
+  ForbiddenException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import type { Request } from 'express';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MemberContextService } from '../roster/member-context.service.js';
@@ -13,33 +12,31 @@ import { AttendanceController } from './attendance.controller.js';
 import type { AttendanceService } from './attendance.service.js';
 
 describe('AttendanceController', () => {
-  it('rejects unauthenticated requests before querying attendance', async () => {
-    const authenticateAndEnsureMembership = vi.fn().mockRejectedValue(new UnauthorizedException());
+  it('does not query attendance when enrollment fails', async () => {
+    const ensureMembership = vi.fn().mockRejectedValue(new ForbiddenException());
     const overview = vi.fn();
     const controller = new AttendanceController(
-      { authenticateAndEnsureMembership } as unknown as MemberContextService,
+      { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    await expect(controller.overview({ headers: {} } as Request)).rejects.toThrow(
-      UnauthorizedException,
+    await expect(controller.overview({ userId: 'member-a', impersonatedBy: null })).rejects.toThrow(
+      ForbiddenException,
     );
     expect(overview).not.toHaveBeenCalled();
   });
 
-  it('uses the authenticated user even if another user ID is supplied', async () => {
-    const authenticateAndEnsureMembership = vi.fn().mockResolvedValue('member-a');
+  it('passes the authenticated actor to enrollment before querying their attendance', async () => {
+    const actor = { userId: 'member-a', impersonatedBy: null };
+    const ensureMembership = vi.fn().mockResolvedValue('member-a');
     const overview = vi.fn().mockResolvedValue({ hours: { total: 2.5 } });
     const controller = new AttendanceController(
-      { authenticateAndEnsureMembership } as unknown as MemberContextService,
+      { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    const result = await controller.overview({
-      headers: { cookie: 'session=test' },
-      query: { userId: 'member-b' },
-    } as unknown as Request);
+    const result = await controller.overview(actor);
     expect(overview).toHaveBeenCalledWith('member-a');
     expect(result.hours.total).toBe(2.5);
-    expect(authenticateAndEnsureMembership).toHaveBeenCalledWith({ cookie: 'session=test' });
+    expect(ensureMembership).toHaveBeenCalledWith(actor);
   });
 
   it('passes the actor into web check-in and check-out', async () => {

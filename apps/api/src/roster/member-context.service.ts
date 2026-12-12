@@ -1,17 +1,12 @@
-import type { IncomingHttpHeaders } from 'node:http';
 import { Injectable } from '@nestjs/common';
-import { SessionValidationService } from '../access/session-validation.service.js';
+import type { SessionActor } from '../access/authenticated-actor.decorator.js';
 import { RosterService } from './roster.service.js';
 
 @Injectable()
 export class MemberContextService {
-  constructor(
-    private readonly sessions: SessionValidationService,
-    private readonly roster: RosterService,
-  ) {}
+  constructor(private readonly roster: RosterService) {}
 
-  async authenticateAndEnsureMembership(headers: IncomingHttpHeaders): Promise<string> {
-    const { userId, impersonatedBy } = await this.sessions.requireSession(headers);
+  async ensureMembership({ userId, impersonatedBy }: SessionActor): Promise<string> {
     if (!impersonatedBy) {
       await this.roster.ensureCurrentMembership(userId, new Date());
     }

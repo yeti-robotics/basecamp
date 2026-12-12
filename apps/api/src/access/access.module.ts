@@ -7,25 +7,12 @@ import { SeasonAuthorizationService } from '../seasons/season-authorization.serv
 import { AccessController } from './access.controller.js';
 import { BootstrapService } from './bootstrap.service.js';
 import { SessionGuard } from './session.guard.js';
-import { SessionValidationService } from './session-validation.service.js';
 import { TeamAdminGuard } from './team-admin.guard.js';
 
 @Module({
   imports: [ConfigModule, DatabaseModule, AuthModule, LinkedDiscordAdmissionModule],
   controllers: [AccessController],
-  providers: [
-    BootstrapService,
-    SeasonAuthorizationService,
-    SessionGuard,
-    SessionValidationService,
-    TeamAdminGuard,
-  ],
-  exports: [
-    BootstrapService,
-    SeasonAuthorizationService,
-    SessionGuard,
-    SessionValidationService,
-    TeamAdminGuard,
-  ],
+  providers: [BootstrapService, SeasonAuthorizationService, SessionGuard, TeamAdminGuard],
+  exports: [BootstrapService, SeasonAuthorizationService, SessionGuard, TeamAdminGuard],
 })
 export class AccessModule {}

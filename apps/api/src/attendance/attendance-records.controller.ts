@@ -10,7 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { AuthenticatedActorId } from '../access/authenticated-actor-id.decorator.js';
+import { AuthenticatedActorId } from '../access/authenticated-actor.decorator.js';
 import { SessionGuard } from '../access/session.guard.js';
 import {
   type AttendanceRecordFilter,
