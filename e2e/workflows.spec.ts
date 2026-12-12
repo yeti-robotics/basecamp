@@ -2069,15 +2069,30 @@ test('a Team Admin switches admission from Discord server membership to invitati
     expect(await (await outsider.request.get(membershipPath)).json()).toEqual(membership);
 
     expect(await outsiderGuildChecks()).toBe(checksBeforeInvitations);
+    const promoted = await page.request.patch(`/api/roster/members/${membership.id}`, {
+      data: { role: 'team_admin' },
+    });
+    expect(promoted.ok()).toBe(true);
+    const deniedSwitch = await outsider.request.put('/api/access/admission', {
+      data: { policy: 'guild' },
+    });
+    expect(deniedSwitch.status()).toBe(403);
+    await page.reload();
+    await expect(invite).toBeChecked();
     await guild.click();
     await save.click();
     await expect(page.getByLabel('Discord user ID')).toBeHidden();
     expect((await outsider.request.get(membershipPath)).status()).toBe(401);
     await page.reload();
     await expect(guild).toBeChecked();
+    // The other Team Admin only had an invitation and cannot sign in under the guild rule.
+    const suspend = await page.request.post('/api/access/users/admin/suspend', { data: {} });
+    expect(suspend.status()).toBe(409);
+    expect((await page.request.get('/api/access/admission')).status()).toBe(200);
+    const checksAfterSwitch = await outsiderGuildChecks();
     await signIn(outsider, 'outsider', { landingPage: denied });
     expect((await outsider.request.get(membershipPath)).status()).toBe(401);
-    expect(await outsiderGuildChecks()).toBeGreaterThan(checksBeforeInvitations);
+    expect(await outsiderGuildChecks()).toBeGreaterThan(checksAfterSwitch);
   } finally {
     await Promise.all([outsider.close(), uninvited.close()]);
   }

@@ -157,7 +157,13 @@ describe('SeasonsService', () => {
 
   it('keeps prior admin access when an adjacent season becomes current before anyone joins', async () => {
     const previous = { ...season, id: 3, startsOn: '2026-05-15', endsOn: '2027-05-14' };
-    const admin = { userId: 'admin', role: 'team_admin', state: 'active', banned: false };
+    const admin = {
+      userId: 'admin',
+      role: 'team_admin',
+      state: 'active',
+      banned: false,
+      admitted: true,
+    };
     const { tx } = transaction();
     const adminAccess = new AccessService({ db: database } as never, new ConfigService());
     tx.select
@@ -177,7 +183,13 @@ describe('SeasonsService', () => {
     async (action) => {
       const previous = { ...season, id: 3, startsOn: '2026-05-15', endsOn: '2027-05-13' };
       const emptySeason = { ...season, startsOn: '2027-05-14', endsOn: '2027-05-14' };
-      const admin = { userId: 'admin', role: 'team_admin', state: 'active', banned: false };
+      const admin = {
+        userId: 'admin',
+        role: 'team_admin',
+        state: 'active',
+        banned: false,
+        admitted: true,
+      };
       const { tx, returning } = transaction([], emptySeason);
       const adminAccess = new AccessService({ db: database } as never, new ConfigService());
       tx.select
