@@ -109,12 +109,27 @@ describe('RosterController', () => {
     const profile = { name: 'Alex Member', preferredName: 'Sam Rivers' };
     roster.profile.mockResolvedValue(profile);
     roster.setPreferredName.mockResolvedValue(profile);
+    const cookie = vi.fn();
 
     await expect(makeController().profile(session)).resolves.toEqual(profile);
     await expect(
-      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }),
+      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }, '1', {
+        cookie,
+      } as never),
     ).resolves.toEqual(profile);
     expect(memberContext.ensureMembership).toHaveBeenCalledWith(session);
+    expect(cookie).toHaveBeenCalledWith(
+      'basecamp-welcome',
+      '1',
+      expect.objectContaining({ httpOnly: true, sameSite: 'lax', maxAge: 60_000, path: '/' }),
+    );
+    await makeController().updateProfile(
+      session,
+      { firstName: 'Sam', lastName: 'Rivers' },
+      undefined,
+      { cookie } as never,
+    );
+    expect(cookie).toHaveBeenCalledOnce();
     expect(roster.profile).toHaveBeenCalledWith('member-1');
     expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
     expect(authorization.accessFor).not.toHaveBeenCalled();
@@ -122,10 +137,14 @@ describe('RosterController', () => {
 
   it('reports a profile update that does not match a member', async () => {
     roster.setPreferredName.mockResolvedValue(null);
+    const cookie = vi.fn();
 
     await expect(
-      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }),
+      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }, '1', {
+        cookie,
+      } as never),
     ).rejects.toBeInstanceOf(NotFoundException);
+    expect(cookie).not.toHaveBeenCalled();
   });
 
   it('does not include removed members unless a Team Admin explicitly requests them', async () => {
@@ -142,6 +161,19 @@ describe('RosterController', () => {
       includeLinkedProviders: true,
     });
   });
+
+  it.each([false, true])(
+    'limits optional removed members and providers to admins (canManage=%s)',
+    async (canManage) => {
+      if (canManage)
+        authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'team.manage']));
+      await makeController().current(session, 'ifAllowed');
+      expect(roster.currentRoster).toHaveBeenCalledWith({
+        includeRemoved: canManage,
+        includeLinkedProviders: canManage,
+      });
+    },
+  );
 
   it('returns an empty roster when the current season has no members', async () => {
     roster.currentRoster.mockResolvedValue({ season: current.season, members: [] });

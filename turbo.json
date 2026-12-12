@@ -25,8 +25,7 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["^build", "^test"],
-      "outputs": ["coverage/**"]
+      "dependsOn": ["^build", "^test"]
     },
     "start": {
       "dependsOn": ["build"],

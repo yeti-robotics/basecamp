@@ -4,19 +4,23 @@ import {
   ForbiddenException,
   Get,
   Header,
+  Headers,
   NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { CurrentRoster, MembershipCorrection, OwnMembership } from '@repo/contracts/roster';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import type { Response } from 'express';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { MemberContextService } from './member-context.service.js';
-import { type MembershipCorrection, RosterService } from './roster.service.js';
+import { RosterService } from './roster.service.js';
 
 @Controller('api/roster')
 @UseGuards(ActiveAccountGuard)
@@ -29,7 +33,10 @@ export class RosterController {
 
   @Get('current')
   @Header('Cache-Control', 'private, no-store')
-  async current(@Session() session: UserSession, @Query('includeRemoved') includeRemoved?: string) {
+  async current(
+    @Session() session: UserSession,
+    @Query('includeRemoved') includeRemoved?: string,
+  ): Promise<CurrentRoster<Date>> {
     const userId = await this.memberContext.ensureMembership(session);
     const access = await this.authorization.accessFor(userId);
     if (!access.has('roster.view'))
@@ -40,7 +47,7 @@ export class RosterController {
     }
     const [roster, seasons] = await Promise.all([
       this.roster.currentRoster({
-        includeRemoved: includeRemoved === 'true',
+        includeRemoved: canManage && (includeRemoved === 'true' || includeRemoved === 'ifAllowed'),
         includeLinkedProviders: canManage,
       }),
       canManage ? this.roster.listSeasons() : Promise.resolve([]),
@@ -67,7 +74,7 @@ export class RosterController {
 
   @Get('me')
   @Header('Cache-Control', 'private, no-store')
-  async me(@Session() session: UserSession) {
+  async me(@Session() session: UserSession): Promise<OwnMembership<Date> | null> {
     const userId = await this.memberContext.ensureMembership(session);
     const membership = await this.roster.getOwnCurrent(userId, new Date());
     if (!membership) return null;
@@ -94,10 +101,21 @@ export class RosterController {
   async updateProfile(
     @Session() session: UserSession,
     @Body() input: { firstName?: unknown; lastName?: unknown },
+    @Headers('x-basecamp-onboarding') onboarding: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ) {
     const userId = await this.memberContext.ensureMembership(session);
     const updated = await this.roster.setPreferredName(userId, input?.firstName, input?.lastName);
     if (!updated) throw new NotFoundException('Member profile could not be updated');
+    if (onboarding === '1') {
+      response.cookie('basecamp-welcome', '1', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 60_000,
+      });
+    }
     return updated;
   }
 

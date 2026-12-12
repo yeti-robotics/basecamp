@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { ProgramsView } from '@repo/contracts/outreach';
 import {
   and,
   asc,
@@ -19,7 +20,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
-import { type AppDatabase, DatabaseService } from '../database/database.service.js';
+import { DatabaseService } from '../database/database.service.js';
 import {
   attendance,
   events,
@@ -31,10 +32,9 @@ import {
   user,
 } from '../database/schema/index.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
-import { OutreachService } from './outreach.service.js';
+import { isStaff, isStudent, OutreachService, type Transaction as Tx } from './outreach.service.js';
 import { planSessions } from './programs-schedule.js';
 
-type Tx = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
 type Season = { id: number; starts_on: string; ends_on: string };
 const eastern = 'America/New_York';
 const time = new Intl.DateTimeFormat('en-GB', {
@@ -101,17 +101,17 @@ export class ProgramsService {
     private readonly outreach: OutreachService,
   ) {}
 
-  async list(actor: string) {
+  async list(actor: string): Promise<ProgramsView<Date>> {
     const db = this.database.db;
     const now = new Date();
     const current = await this.outreach.currentSeason(db, now);
     const role = current && (await this.outreach.role(db, actor, current.id, now));
-    const staff = role === 'mentor' || role === 'team_admin';
-    if (!current || (!staff && role !== 'student' && role !== 'student_leader')) {
+    const staff = isStaff(role);
+    if (!current || (!staff && !isStudent(role))) {
       return { season: null, programs: [], students: [], memberships: [], marks: [] };
     }
     const season = { id: current.id, ...seasonRange(current) };
-    const directory = await db
+    const directory = db
       .select({
         id: programs.id,
         name: programs.name,
@@ -129,8 +129,10 @@ export class ProgramsService {
       .from(programs)
       .where(staff ? undefined : eq(programs.status, 'active'))
       .orderBy(asc(programs.name), asc(programs.id));
-    if (!staff) return { season, programs: directory, students: [], memberships: [], marks: [] };
-    const [students, roster, marks] = await Promise.all([
+    if (!staff)
+      return { season, programs: await directory, students: [], memberships: [], marks: [] };
+    const [programsList, students, roster, marks] = await Promise.all([
+      directory,
       this.outreach.eligibleStudents(db, season.id, now),
       db
         .select({
@@ -169,14 +171,13 @@ export class ProgramsService {
         )
         .orderBy(asc(events.starts_at), asc(user.name)),
     ]);
-    return { season, programs: directory, students, memberships: roster, marks };
+    return { season, programs: programsList, students, memberships: roster, marks };
   }
 
   private async checkStaff(tx: Tx, seasonId: number, now: Date, id?: string | null) {
     if (!id) return;
     const role = await this.outreach.role(tx, id, seasonId, now);
-    if (role !== 'mentor' && role !== 'team_admin')
-      throw new BadRequestException('Choose an active mentor or Team Admin');
+    if (!isStaff(role)) throw new BadRequestException('Choose an active mentor or Team Admin');
   }
 
   private async find(tx: Tx, id: number, active = false) {
@@ -406,8 +407,7 @@ export class ProgramsService {
         throw new BadRequestException('Choose a valid roster period within the current season');
       }
       const role = await this.outreach.role(tx, data.userId, season.id, now);
-      if (role !== 'student' && role !== 'student_leader')
-        throw new BadRequestException('Choose an active student');
+      if (!isStudent(role)) throw new BadRequestException('Choose an active student');
       const [existing] = await tx
         .select()
         .from(memberships)

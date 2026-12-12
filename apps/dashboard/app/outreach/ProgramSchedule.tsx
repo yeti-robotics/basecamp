@@ -4,19 +4,21 @@ import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Input } from '@/components/ui/input';
 import {
   formatOutreachDate,
+  groupOpportunities,
+  hasOpening,
+  isRegistered,
   type OutreachOpportunity,
   type OutreachView,
-  outreachBody,
-  outreachRequest,
+  writeOutreach,
 } from '@/lib/outreach';
 import type { Program, ProgramsView } from '@/lib/programs';
 import { stringField, submitForm } from '@/lib/submit-form';
 import {
   fieldStyle,
   PersonSelect,
+  ProgramInput,
   panelStyle,
   selectStyle,
   useProgramAction,
@@ -113,12 +115,25 @@ function ScheduleDates({
         </form.Field>
       )}
       {scope === 'one' && (
-        <label htmlFor="program-startsOn" className={fieldStyle}>
-          Starts on
-          <form.Field name="startsOn">
+        <form.Field name="startsOn">
+          {(input) => (
+            <ProgramInput
+              label="Starts on"
+              type="date"
+              {...stringField(input)}
+              min={today}
+              max={season?.endsOn}
+              required
+            />
+          )}
+        </form.Field>
+      )}
+      {!session && !once && (
+        <>
+          <form.Field name="endsOn">
             {(input) => (
-              <Input
-                id="program-startsOn"
+              <ProgramInput
+                label="Ends on"
                 type="date"
                 {...stringField(input)}
                 min={today}
@@ -127,25 +142,6 @@ function ScheduleDates({
               />
             )}
           </form.Field>
-        </label>
-      )}
-      {!session && !once && (
-        <>
-          <label htmlFor="program-endsOn" className={fieldStyle}>
-            Ends on
-            <form.Field name="endsOn">
-              {(input) => (
-                <Input
-                  id="program-endsOn"
-                  type="date"
-                  {...stringField(input)}
-                  min={today}
-                  max={season?.endsOn}
-                  required
-                />
-              )}
-            </form.Field>
-          </label>
           <fieldset className="col-span-full flex flex-wrap gap-3">
             <legend className="mb-2 text-sm font-medium">Days of the week</legend>
             {weekdays.map((day, index) => (
@@ -184,54 +180,41 @@ function SessionFields({
 }) {
   return (
     <>
-      <label htmlFor="program-startsAt" className={fieldStyle}>
-        Start time
-        <form.Field name="startsAt">
-          {(input) => <Input id="program-startsAt" {...stringField(input)} type="time" required />}
-        </form.Field>
-      </label>
-      <label htmlFor="program-endsAt" className={fieldStyle}>
-        End time
-        <form.Field name="endsAt">
-          {(input) => <Input id="program-endsAt" {...stringField(input)} type="time" required />}
-        </form.Field>
-      </label>
-      <label htmlFor="program-location" className={fieldStyle}>
-        Location
-        <form.Field name="location">
-          {(input) => <Input id="program-location" {...stringField(input)} required />}
-        </form.Field>
-      </label>
-      <label htmlFor="program-capacity" className={fieldStyle}>
-        Capacity
-        <form.Field name="capacity">
-          {(input) => (
-            <Input
-              id="program-capacity"
-              {...stringField(input)}
-              type="number"
-              min={1}
-              max={10000}
-              required
-            />
-          )}
-        </form.Field>
-      </label>
-      <label htmlFor="program-leadMinutes" className={fieldStyle}>
-        Close signup (minutes before start)
-        <form.Field name="leadMinutes">
-          {(input) => (
-            <Input
-              id="program-leadMinutes"
-              {...stringField(input)}
-              type="number"
-              min={0}
-              max={525600}
-              required
-            />
-          )}
-        </form.Field>
-      </label>
+      <form.Field name="startsAt">
+        {(input) => (
+          <ProgramInput label="Start time" {...stringField(input)} type="time" required />
+        )}
+      </form.Field>
+      <form.Field name="endsAt">
+        {(input) => <ProgramInput label="End time" {...stringField(input)} type="time" required />}
+      </form.Field>
+      <form.Field name="location">
+        {(input) => <ProgramInput label="Location" {...stringField(input)} required />}
+      </form.Field>
+      <form.Field name="capacity">
+        {(input) => (
+          <ProgramInput
+            label="Capacity"
+            {...stringField(input)}
+            type="number"
+            min={1}
+            max={10000}
+            required
+          />
+        )}
+      </form.Field>
+      <form.Field name="leadMinutes">
+        {(input) => (
+          <ProgramInput
+            label="Close signup (minutes before start)"
+            {...stringField(input)}
+            type="number"
+            min={0}
+            max={525600}
+            required
+          />
+        )}
+      </form.Field>
       <form.Field name="supervisorUserId">
         {(input) => (
           <PersonSelect
@@ -287,20 +270,18 @@ function useScheduleForm(
       };
       void run(async () => {
         if (session) {
-          await outreachRequest(
-            `${path}/sessions/${session.id}`,
-            outreachBody('POST', {
-              ...settings,
-              scope,
-              cancel: false,
-              date: scope === 'one' ? value.startsOn : undefined,
-            }),
-          );
+          await writeOutreach(`${path}/sessions/${session.id}`, 'POST', {
+            ...settings,
+            scope,
+            cancel: false,
+            date: scope === 'one' ? value.startsOn : undefined,
+          });
         } else {
           const { startsOn } = value;
-          const result = await outreachRequest<{ dates: string[] }>(
+          const result = await writeOutreach<{ dates: string[] }>(
             `${path}/schedules${preview ? '' : '/preview'}`,
-            outreachBody('POST', {
+            'POST',
+            {
               ...settings,
               startsOn,
               endsOn: once ? startsOn : value.endsOn,
@@ -309,7 +290,7 @@ function useScheduleForm(
               breaks: once
                 ? []
                 : value.breaks.map(({ name, startsOn, endsOn }) => ({ name, startsOn, endsOn })),
-            }),
+            },
           );
           if (!preview) {
             setPreview(result.dates);
@@ -367,40 +348,24 @@ function ScheduleForm(props: ScheduleEditorProps) {
                 key={key}
                 className="col-span-full grid items-end gap-2 rounded-lg bg-muted/50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
               >
-                <label htmlFor={`program-name${key}`} className={fieldStyle}>
-                  Break name
-                  <form.Field name={`breaks[${index}].name`}>
-                    {(input) => (
-                      <Input id={`program-name${key}`} {...stringField(input)} required />
-                    )}
-                  </form.Field>
-                </label>
-                <label htmlFor={`program-start${key}`} className={fieldStyle}>
-                  Break starts
-                  <form.Field name={`breaks[${index}].startsOn`}>
-                    {(input) => (
-                      <Input
-                        id={`program-start${key}`}
-                        type="date"
-                        {...stringField(input)}
-                        required
-                      />
-                    )}
-                  </form.Field>
-                </label>
-                <label htmlFor={`program-end${key}`} className={fieldStyle}>
-                  Break ends
-                  <form.Field name={`breaks[${index}].endsOn`}>
-                    {(input) => (
-                      <Input
-                        id={`program-end${key}`}
-                        type="date"
-                        {...stringField(input)}
-                        required
-                      />
-                    )}
-                  </form.Field>
-                </label>
+                <form.Field name={`breaks[${index}].name`}>
+                  {(input) => <ProgramInput label="Break name" {...stringField(input)} required />}
+                </form.Field>
+                <form.Field name={`breaks[${index}].startsOn`}>
+                  {(input) => (
+                    <ProgramInput
+                      label="Break starts"
+                      type="date"
+                      {...stringField(input)}
+                      required
+                    />
+                  )}
+                </form.Field>
+                <form.Field name={`breaks[${index}].endsOn`}>
+                  {(input) => (
+                    <ProgramInput label="Break ends" type="date" {...stringField(input)} required />
+                  )}
+                </form.Field>
                 <Button
                   type="button"
                   aria-label="Remove break"
@@ -484,10 +449,10 @@ function ScheduleForm(props: ScheduleEditorProps) {
           onClose={() => setConfirmCancel(false)}
           onConfirm={() => {
             void run(async () => {
-              await outreachRequest(
-                `${path}/sessions/${session.id}`,
-                outreachBody('POST', { scope, cancel: true }),
-              );
+              await writeOutreach(`${path}/sessions/${session.id}`, 'POST', {
+                scope,
+                cancel: true,
+              });
               await refresh();
               close();
             });
@@ -501,7 +466,7 @@ function ScheduleForm(props: ScheduleEditorProps) {
 async function registerDate(session: OutreachOpportunity) {
   const date = formatOutreachDate(session.startsAt);
   try {
-    await outreachRequest(`/${session.id}/register`, outreachBody('POST'));
+    await writeOutreach(`/${session.id}/register`);
     return `${date} · Registered`;
   } catch (error) {
     return `${date} · ${error instanceof Error ? error.message : 'Unable to register'}`;
@@ -522,12 +487,11 @@ export function ProgramSchedule(props: ScheduleProps) {
   const [results, setResults] = useState<string[]>([]);
   const { run, pending, alert } = useProgramAction();
   const currentTime = Date.parse(now);
-  const upcoming = sessions.filter(
-    (item) => item.status === 'scheduled' && Date.parse(item.startsAt) > currentTime,
+  const { upcoming, past, upcomingIds, swapsByEvent } = groupOpportunities(
+    sessions,
+    view.swaps,
+    currentTime,
   );
-  const past = sessions
-    .filter((item) => item.status !== 'scheduled' || Date.parse(item.startsAt) <= currentTime)
-    .reverse();
   const open = program.status === 'active';
   const signup = useForm({
     defaultValues: { selected: [] as number[] },
@@ -545,14 +509,11 @@ export function ProgramSchedule(props: ScheduleProps) {
   const selected = useStore(signup.store, (state) => state.values.selected);
   const selectedIds = new Set(selected);
   function row(session: OutreachOpportunity) {
-    const future = session.status === 'scheduled' && Date.parse(session.startsAt) > currentTime;
-    const registered = session.registeredAt !== null && !session.withdrawnAt;
+    const future = upcomingIds.has(session.id);
+    const registered = isRegistered(session);
     const canRegister = view.canRegister && future && session.seasonId === view.seasonId;
     const canSwap = canRegister && program.allowSwaps;
-    const available =
-      future &&
-      session.capacity > session.registeredCount &&
-      Date.parse(session.registrationClosesAt) > currentTime;
+    const available = future && hasOpening(session, currentTime);
     const start = formatOutreachDate(session.startsAt);
     return (
       <li key={session.id} className="space-y-3 p-4">
@@ -620,7 +581,7 @@ export function ProgramSchedule(props: ScheduleProps) {
           canRequest={canSwap && registered}
           canRespond={canSwap}
           ready={!pending}
-          swaps={view.swaps.filter((swap) => swap.eventId === session.id)}
+          swaps={swapsByEvent.get(session.id) ?? []}
           onChanged={() => {
             signup.setFieldValue('selected', (ids) => ids.filter((id) => id !== session.id));
             void refresh();

@@ -80,7 +80,7 @@ function setupTransaction(
     select: vi.fn(() => builder(reads.shift() ?? [])),
     insert: vi.fn(() => ({ values: insertValues })),
   };
-  database.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
+  database.transaction.mockImplementation(async (callback: (transaction: typeof tx) => unknown) =>
     callback(tx),
   );
   return { tx, insertValues };
@@ -97,7 +97,7 @@ function setupMutationTransaction(queries: unknown[][], updated = membership()) 
     update: vi.fn(() => ({ set: updateSet })),
     insert: vi.fn(() => ({ values: insertValues })),
   };
-  database.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
+  database.transaction.mockImplementation(async (callback: (transaction: typeof tx) => unknown) =>
     callback(tx),
   );
   return { tx, updateSet, insertValues };
@@ -486,6 +486,30 @@ describe('RosterService', () => {
       expect.objectContaining({ action: 'membership_restored' }),
     );
   });
+
+  it('rejects an invalid removal reason before requesting a transaction', async () => {
+    await expect(
+      makeService().removeCurrentMember(15, 'admin-1', 1 as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(database.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['active', 'removed'])(
+    'does not write or audit an already %s membership',
+    async (state) => {
+      const before = membership({ state });
+      const { tx } = setupMutationTransaction([[currentSeason], [before]]);
+      const service = makeService();
+      const result =
+        state === 'active'
+          ? await service.restoreCurrentMember(15, 'admin-1')
+          : await service.removeCurrentMember(15, 'admin-1');
+      expect(result).toEqual(before);
+      expect(access.assertTeamAdmin).toHaveBeenCalledOnce();
+      expect(tx.update).not.toHaveBeenCalled();
+      expect(tx.insert).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not remove the only effective Team Admin', async () => {
     const admin = membership({ role: 'team_admin', student_experience: null });

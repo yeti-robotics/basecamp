@@ -1,7 +1,8 @@
+import type { OpportunityInput } from '@repo/contracts/outreach';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { describe, expect, it, vi } from 'vitest';
 import { OutreachController } from './outreach.controller.js';
-import type { OpportunityInput, OutreachService } from './outreach.service.js';
+import type { OutreachService } from './outreach.service.js';
 
 describe('OutreachController', () => {
   it('passes the actor into outreach operations', () => {

@@ -11,12 +11,11 @@ import {
   formatOutreachDate,
   type OutreachOpportunity,
   type OutreachParticipant,
-  type OutreachPerson,
-  outreachBody,
-  outreachRequest,
+  writeOutreach,
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
 export function Participants({
@@ -33,12 +32,8 @@ export function Participants({
   const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const path = `/${opportunity.id}`;
-  const rows = useOpportunityPanel<OutreachParticipant[]>(opportunity.id, 'participants');
-  const picker = useOpportunityPanel<OutreachPerson[]>(
-    opportunity.id,
-    'eligible-participants',
-    canChange,
-  );
+  const rows = useOpportunityPanel(opportunity.id, 'participants');
+  const picker = useOpportunityPanel(opportunity.id, 'eligible-participants', canChange);
   const participants = rows.isError ? undefined : rows.data;
   const history = useRecordHistory(historyId ? String(historyId) : null);
   const { run, pending, error } = useOutreachAction();
@@ -58,23 +53,21 @@ export function Participants({
     defaultValues: { member: '' },
     onSubmit: ({ value, formApi }) =>
       action(async () => {
-        await outreachRequest(
-          participantPath(value.member),
-          outreachBody('POST', { registered: true }),
-        );
+        await writeOutreach(participantPath(value.member), 'POST', { registered: true });
         formApi.reset();
         return null;
       }),
   });
   function approve(participant: OutreachParticipant, value: CreditValues) {
     action(async () => {
-      const credit = await outreachRequest<{ attendanceId: number }>(
+      const credit = await writeOutreach<{ attendanceId: number }>(
         `${participantPath(participant.userId)}/credit`,
-        outreachBody(participant.attendanceId ? 'PATCH' : 'POST', {
+        participant.attendanceId ? 'PATCH' : 'POST',
+        {
           checkedInAt: new Date(value.start).toISOString(),
           checkedOutAt: new Date(value.end).toISOString(),
           reason: value.reason,
-        }),
+        },
       );
       return credit.attendanceId;
     });
@@ -294,34 +287,17 @@ function CreditForm({
   });
   return (
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitForm(form)}>
-      <label htmlFor="credit-start" className="grid min-w-0 gap-2 text-sm">
-        Actual start
-        <form.Field name="start">
+      {(['start', 'end'] as const).map((name) => (
+        <form.Field key={name} name={name}>
           {(input) => (
-            <Input
+            <CreditTime
+              label={`Actual ${name}`}
+              className="grid min-w-0 gap-2 text-sm"
               {...stringField(input)}
-              id="credit-start"
-              type="datetime-local"
-              step={0.001}
-              required
             />
           )}
         </form.Field>
-      </label>
-      <label htmlFor="credit-end" className="grid min-w-0 gap-2 text-sm">
-        Actual end
-        <form.Field name="end">
-          {(input) => (
-            <Input
-              {...stringField(input)}
-              id="credit-end"
-              type="datetime-local"
-              step={0.001}
-              required
-            />
-          )}
-        </form.Field>
-      </label>
+      ))}
       <label htmlFor="credit-reason" className="grid gap-2 text-sm sm:col-span-2">
         Reason
         <form.Field name="reason">

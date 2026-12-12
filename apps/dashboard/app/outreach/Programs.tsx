@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatOutreachDate, type OutreachView } from '@/lib/outreach';
+import { chronologicalEvents, formatOutreachDate, type OutreachView } from '@/lib/outreach';
 import type { OutreachResult } from '@/lib/outreach-server';
 import { missingAttendance, type Program, type ProgramsView, programUrl } from '@/lib/programs';
 import { ProgramAttendance } from './ProgramAttendance';
@@ -88,9 +88,7 @@ export function Programs({
         }}
       />
     );
-  const chronological = [...view.opportunities].sort(
-    (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
-  );
+  const chronological = chronologicalEvents(view.opportunities);
   if (!program) {
     return (
       <ProgramDirectory

@@ -1,25 +1,32 @@
 'use client';
 
+import type {
+  MeetingSchedule,
+  PublishResult,
+  DateRange as Range,
+  ScheduleBreak,
+  WeeklyTime as Time,
+} from '@repo/contracts/events';
 import { useForm, useStore } from '@tanstack/react-form';
 import { Check, ChevronRight, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useHydrated } from '@/hooks/use-hydrated';
 import type { Season } from '@/lib/seasons';
 import { stringField } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
-type Range = { startsOn: string; endsOn: string };
-type WeeklyTime = { id: number; days: number[]; startsAt: string; endsAt: string };
+type WeeklyTime = Time & { id: number };
 type Period = Range & {
   id: number;
   initialStartsOn: string;
   collapsed: boolean;
   times: WeeklyTime[];
 };
-type Break = Range & { id: number; name: string };
+type Break = ScheduleBreak & { id: number };
 
 type Schedule = {
   season: Season;
@@ -285,12 +292,8 @@ export function MeetingScheduleForm({
     null,
   );
   const [preview, setPreview] = useState<MeetingPreview | null>(null);
-  const [published, setPublished] = useState<{
-    published: number;
-    alreadyScheduled: number;
-  } | null>(null);
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const [published, setPublished] = useState<PublishResult | null>(null);
+  const ready = useHydrated();
   const { mutate: submit, isPending: pending } = useServerMutation({
     mutationFn: submitSchedule,
     onSuccess: (result) => {
@@ -403,7 +406,7 @@ export function MeetingScheduleForm({
             startsOn,
             endsOn: endsOn || startsOn,
           })),
-        }),
+        } satisfies MeetingSchedule),
       },
     ).catch(() => {
       throw new Error('Basecamp could not reach the calendar service. Try again.');

@@ -51,3 +51,9 @@ it('never labels current data as historical on failure', async () => {
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   expect((await getRosterView(1))?.selectedSeasonId).toBeUndefined();
 });
+
+it('loads the full authorized roster in a single request', async () => {
+  request.mockResolvedValueOnce(Response.json(current));
+  expect(await getRosterView()).toEqual({ ...current, ownMember: null });
+  expect(request.mock.calls).toEqual([['/api/roster/current?includeRemoved=ifAllowed']]);
+});

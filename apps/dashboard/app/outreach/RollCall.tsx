@@ -1,44 +1,16 @@
+import type { Roll, RollParticipant } from '@repo/contracts/outreach';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toLocalDateTimeInput } from '@/lib/dates';
-import {
-  formatOutreachDate,
-  type OutreachOpportunity,
-  type OutreachPerson,
-  outreachBody,
-  outreachRequest,
-} from '@/lib/outreach';
-import type { Mark } from '@/lib/programs';
+import { formatOutreachDate, type OutreachOpportunity, writeOutreach } from '@/lib/outreach';
 import { stringField } from '@/lib/submit-form';
+import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
-type Participant = Pick<Mark, 'userId' | 'name' | 'source' | 'outcome'> & {
-  note: string | null;
-  attendanceId: number | null;
-  checkedInAt: string | null;
-  checkedOutAt: string | null;
-  substitute?: boolean;
-};
-
-type Roll = {
-  version: string;
-  participants: Participant[];
-  eligible: OutreachPerson[];
-  impactNotes: string | null;
-  held: boolean;
-  history: {
-    userId: string;
-    actorName: string | null;
-    before: Pick<Participant, 'outcome' | 'note'> | null;
-    after: Pick<Participant, 'outcome' | 'note'> | null;
-    reason: string | null;
-    createdAt: string;
-  }[];
-};
-
+type Participant = RollParticipant & { substitute?: boolean };
 type Props = {
   session: OutreachOpportunity;
   ended: boolean;
@@ -46,7 +18,7 @@ type Props = {
 };
 
 export function RollCall({ session, ended, onSaved }: Props) {
-  const query = useOpportunityPanel<Roll>(session.id, 'roll');
+  const query = useOpportunityPanel(session.id, 'roll');
   const roll = query.data;
   const { run, pending, error } = useOutreachAction();
   const [saved, setSaved] = useState(false);
@@ -54,7 +26,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
   function save(payload: object) {
     setSaved(false);
     run(async () => {
-      await outreachRequest(`/${session.id}/roll`, outreachBody('PUT', payload));
+      await writeOutreach(`/${session.id}/roll`, 'PUT', payload);
       setSaved(true);
       await onSaved();
       return { events: [session.id], records: roll?.participants.map((row) => row.attendanceId) };
@@ -126,10 +98,11 @@ type EditorProps = Pick<Props, 'session' | 'ended'> & {
 };
 
 function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps) {
+  const initialRows: Participant[] = roll.participants;
   const originals = new Map(roll.participants.map((r) => [r.userId, r]));
   const form = useForm({
     defaultValues: {
-      rows: roll.participants,
+      rows: initialRows,
       substitute: '',
       held: roll.held,
       impactNotes: roll.impactNotes ?? '',
@@ -181,7 +154,8 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
       row.checkedInAt !== (originals.get(row.userId)?.checkedInAt ?? null) ||
       row.checkedOutAt !== (originals.get(row.userId)?.checkedOutAt ?? null),
   );
-  const eligible = roll.eligible.filter((person) => !rows.some((r) => r.userId === person.id));
+  const selected = new Set(rows.map((row) => row.userId));
+  const eligible = roll.eligible.filter((person) => !selected.has(person.id));
 
   function update(userId: string, patch: Partial<Participant>) {
     onEdit();
@@ -413,42 +387,26 @@ function ParticipantRow({
             {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
           </summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {ended && row.outcome === 'present' && (
-              <>
-                <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
-                  Actual start (local)
-                  <Input
-                    id={`roll-0-${row.userId}`}
-                    type="datetime-local"
-                    step={0.001}
-                    required
-                    defaultValue={toLocalDateTimeInput(row.checkedInAt ?? session.startsAt, 23)}
-                    onChange={(e) =>
-                      onChange({
-                        checkedInAt: e.target.value ? new Date(e.target.value).toISOString() : null,
-                      })
-                    }
-                  />
-                </label>
-                <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
-                  Actual end (local)
-                  <Input
-                    id={`roll-1-${row.userId}`}
-                    type="datetime-local"
-                    step={0.001}
-                    required
-                    defaultValue={toLocalDateTimeInput(row.checkedOutAt ?? session.endsAt, 23)}
-                    onChange={(e) =>
-                      onChange({
-                        checkedOutAt: e.target.value
-                          ? new Date(e.target.value).toISOString()
-                          : null,
-                      })
-                    }
-                  />
-                </label>
-              </>
-            )}
+            {ended &&
+              row.outcome === 'present' &&
+              (
+                [
+                  ['start', 'checkedInAt', session.startsAt],
+                  ['end', 'checkedOutAt', session.endsAt],
+                ] as const
+              ).map(([name, key, fallback]) => (
+                <CreditTime
+                  key={key}
+                  label={`Actual ${name} (local)`}
+                  className="grid min-w-0 gap-1"
+                  defaultValue={toLocalDateTimeInput(row[key] ?? fallback, 23)}
+                  onChange={(e) =>
+                    onChange({
+                      [key]: e.target.value ? new Date(e.target.value).toISOString() : null,
+                    })
+                  }
+                />
+              ))}
             <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
               Note
               <Input

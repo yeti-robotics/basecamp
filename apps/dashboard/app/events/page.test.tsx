@@ -122,6 +122,7 @@ it('displays the calendar by default', async () => {
   expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
 
   expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByText('Upcoming events')).not.toBeInTheDocument();
 });
 
 describe('linked calendar dates', () => {

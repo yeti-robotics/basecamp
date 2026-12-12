@@ -1,5 +1,6 @@
 'use client';
 
+import type { OpportunityInput } from '@repo/contracts/outreach';
 import { useForm } from '@tanstack/react-form';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -7,12 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toLocalDateTimeInput } from '@/lib/dates';
-import {
-  type OutreachOpportunity,
-  type OutreachPerson,
-  outreachBody,
-  outreachRequest,
-} from '@/lib/outreach';
+import { type OutreachOpportunity, type OutreachPerson, writeOutreach } from '@/lib/outreach';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useOutreachAction } from './queries';
 
@@ -58,19 +54,16 @@ export function OpportunityForm({
     onSubmit: ({ value }) => {
       const supervisorId = value.supervisor || null;
       run(async () => {
-        await outreachRequest(
-          opportunity ? `/${opportunity.id}` : '',
-          outreachBody(opportunity ? 'PUT' : 'POST', {
-            name: value.name,
-            location: value.location,
-            description: value.description,
-            startsAt: new Date(value.startsAt).toISOString(),
-            endsAt: new Date(value.endsAt).toISOString(),
-            registrationClosesAt: new Date(value.registrationClosesAt).toISOString(),
-            capacity: Number(value.capacity),
-            supervisorUserId: supervisorId === currentSupervisorId ? undefined : supervisorId,
-          }),
-        );
+        await writeOutreach(opportunity ? `/${opportunity.id}` : '', opportunity ? 'PUT' : 'POST', {
+          name: value.name,
+          location: value.location,
+          description: value.description,
+          startsAt: new Date(value.startsAt).toISOString(),
+          endsAt: new Date(value.endsAt).toISOString(),
+          registrationClosesAt: new Date(value.registrationClosesAt).toISOString(),
+          capacity: Number(value.capacity),
+          supervisorUserId: supervisorId === currentSupervisorId ? undefined : supervisorId,
+        } satisfies OpportunityInput);
         onSaved();
         if (opportunity) return { events: [opportunity.id] };
       });

@@ -8,6 +8,7 @@ import {
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
+import type { AttendanceSettings } from '@repo/contracts/attendance';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { IsString, Length, Matches } from 'class-validator';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
@@ -30,7 +31,7 @@ export class AttendanceSettingsController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  getStatus() {
+  getStatus(): Promise<AttendanceSettings<Date>> {
     return this.settings.status();
   }
 

@@ -1,23 +1,8 @@
+import type { SeasonView } from '@repo/contracts/seasons';
 import { cache } from 'react';
 import { apiFetch } from './api-server';
 
-export interface Season {
-  id: number;
-  name: string;
-  startsOn: string;
-  endsOn: string;
-  period?: 'past' | 'current' | 'upcoming';
-}
-
-export interface SeasonView {
-  seasons: Season[];
-  currentSeasonId: number | null;
-  canManage: boolean;
-  canManageAttendance: boolean;
-  canBootstrap: boolean;
-  canView: boolean;
-  suggestedDates: { startsOn: string; endsOn: string };
-}
+export type { Season, SeasonView } from '@repo/contracts/seasons';
 
 type SeasonResult =
   | { status: 'ok'; view: SeasonView }

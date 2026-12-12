@@ -5,10 +5,11 @@ import MemberProgressPage from '../reports/member-progress/page';
 import MyAttendancePage from './page';
 import { RequestAbsence } from './RequestAbsence';
 
-const refresh = vi.fn();
+const refresh = vi.hoisted(() => vi.fn());
 const fetchApi = vi.fn<typeof fetch>();
 
 vi.mock('next/headers', () => ({ headers: () => new Headers({ cookie: 'session=fixture' }) }));
+vi.mock('next/cache', () => ({ refresh }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 vi.mock('@/lib/require-member', () => ({ requireMember: vi.fn() }));
 vi.mock('@/app/WebAttendance', () => ({ WebAttendance: () => <h2>Sign in</h2> }));
@@ -119,7 +120,7 @@ it('shows meeting-only history, season pace, and past requests, then submits a n
   fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
   expect(await screen.findByText('Absence request sent.')).toBeVisible();
   expect(fetchApi).toHaveBeenLastCalledWith(
-    '/api/attendance/absence-requests',
+    expect.stringMatching(/\/api\/attendance\/absence-requests$/),
     expect.objectContaining({
       method: 'POST',
       body: '{"eventId":17,"reason":"Family event"}',
@@ -175,7 +176,7 @@ it('shows a pending student’s shortfall and sends the reviewer’s decision', 
   expect(await queue.findByRole('status')).toHaveTextContent('Saving decision');
   await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(fetchApi).toHaveBeenLastCalledWith(
-    '/api/attendance/absence-requests/7',
+    expect.stringMatching(/\/api\/attendance\/absence-requests\/7$/),
     expect.objectContaining({
       method: 'PATCH',
       body: '{"decision":"approved"}',
@@ -306,7 +307,11 @@ it('keeps the absence draft after a rejected write and resets it on successful r
   fetchApi
     .mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(Response.json({ id: 13 }, { status: 201 }));
-  renderDashboard(<RequestAbsence meetings={ownRequests.meetings} />);
+  renderDashboard(
+    <RequestAbsence
+      meetings={[{ id: 10, name: 'Earlier', startsAt: buildAt }, ...ownRequests.meetings]}
+    />,
+  );
   const meeting = screen.getByLabelText('Meeting', { exact: true });
   const reason = screen.getByLabelText('Reason');
   const submit = screen.getByRole('button', { name: 'Send request' });
@@ -323,4 +328,14 @@ it('keeps the absence draft after a rejected write and resets it on successful r
   expect(meeting).toHaveValue('');
   expect(refresh).toHaveBeenCalledOnce();
   expect(fetchApi).toHaveBeenCalledTimes(2);
+});
+
+it('rejects whitespace-only absence reasons before sending a write', async () => {
+  renderDashboard(<RequestAbsence meetings={ownRequests.meetings} />);
+  fireEvent.change(screen.getByLabelText('Meeting', { exact: true }), { target: { value: '17' } });
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('enter a reason');
+  expect(fetchApi).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
 });

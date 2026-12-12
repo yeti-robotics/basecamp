@@ -4,40 +4,23 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type {
+  EventInput,
+  MeetingPreview,
+  MeetingSchedule,
+  PublishResult,
+  TeamEvent,
+} from '@repo/contracts/events';
 import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { eventHourCategory, eventType } from '../database/schema/enums.js';
 import { events } from '../database/schema/events.js';
 import { seasons } from '../database/schema/seasons.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
-import { expandMeetingSchedule, type MeetingSchedule } from './recurring-meetings.js';
+import { expandMeetingSchedule } from './recurring-meetings.js';
 
-type EventType = (typeof eventType.enumValues)[number];
-type EventHourCategory = (typeof eventHourCategory.enumValues)[number];
-
-export interface EventInput {
-  seasonId: number;
-  name: string;
-  description?: string | null;
-  location: string;
-  startsAt: string;
-  endsAt: string;
-  eventType: EventType;
-  hourCategory: EventHourCategory;
-}
-
+export type { EventInput } from '@repo/contracts/events';
 export type EventUpdate = Partial<EventInput>;
-
-type NormalizedEvent = {
-  seasonId: number;
-  name: string;
-  description: string | null;
-  location: string;
-  startsAt: Date;
-  endsAt: Date;
-  eventType: EventType;
-  hourCategory: EventHourCategory;
-};
 
 @Injectable()
 export class EventsService {
@@ -46,7 +29,7 @@ export class EventsService {
     private readonly authorization: SeasonAuthorizationService,
   ) {}
 
-  async list() {
+  private selectEvents() {
     return this.database.db
       .select({
         id: events.id,
@@ -66,8 +49,11 @@ export class EventsService {
         updatedAt: events.updated_at,
       })
       .from(events)
-      .innerJoin(seasons, eq(events.season_id, seasons.id))
-      .orderBy(asc(events.starts_at), asc(events.id));
+      .innerJoin(seasons, eq(events.season_id, seasons.id));
+  }
+
+  async list(): Promise<TeamEvent<Date>[]> {
+    return this.selectEvents().orderBy(asc(events.starts_at), asc(events.id));
   }
 
   async create(input: EventInput, actorId: string) {
@@ -98,7 +84,7 @@ export class EventsService {
     return this.planRecurring(input, this.database.db);
   }
 
-  async publishRecurring(input: unknown, actorId: string) {
+  async publishRecurring(input: unknown, actorId: string): Promise<PublishResult> {
     await this.requireTeamAdmin(actorId);
     return this.database.db.transaction(async (tx) => {
       const seasonId = this.scheduleSeasonId(input);
@@ -107,7 +93,7 @@ export class EventsService {
         sql`SELECT pg_advisory_xact_lock(hashtext('recurring-meetings'), ${seasonId})`,
       );
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext('basecamp-season-dates'))`);
-      const plan = await this.planRecurring(input, tx);
+      const plan = await this.planRecurring(input, tx, seasonId);
       const pending = plan.meetings.filter((meeting) => !meeting.alreadyScheduled);
       if (pending.length) {
         await tx.insert(events).values(
@@ -128,13 +114,14 @@ export class EventsService {
   }
 
   private scheduleSeasonId(input: unknown) {
-    const seasonId = this.validateSeasonId((input as { seasonId?: unknown } | null)?.seasonId);
-    if (seasonId > 2_147_483_647) throw new BadRequestException('Choose a valid season');
-    return seasonId;
+    return this.validateSeasonId((input as Partial<MeetingSchedule> | null)?.seasonId);
   }
 
-  private async planRecurring(input: unknown, db: Pick<AppDatabase, 'select'>) {
-    const seasonId = this.scheduleSeasonId(input);
+  private async planRecurring(
+    input: unknown,
+    db: Pick<AppDatabase, 'select'>,
+    seasonId = this.scheduleSeasonId(input),
+  ): Promise<MeetingPreview<Date>> {
     const details = input as Partial<MeetingSchedule>;
     const name = this.requiredText(details.name, 'Meeting name');
     const location = this.requiredText(details.location, 'Location');
@@ -224,29 +211,8 @@ export class EventsService {
     if (!season) throw new NotFoundException('Season not found');
   }
 
-  private async findById(id: number) {
-    const [event] = await this.database.db
-      .select({
-        id: events.id,
-        seasonId: events.season_id,
-        seasonName: seasons.name,
-        name: events.name,
-        description: events.description,
-        location: events.location,
-        startsAt: events.starts_at,
-        endsAt: events.ends_at,
-        eventType: events.event_type,
-        hourCategory: events.hour_category,
-        status: events.status,
-        managedOutreach: sql<boolean>`${events.outreach_capacity} IS NOT NULL`,
-        createdBy: events.created_by,
-        createdAt: events.created_at,
-        updatedAt: events.updated_at,
-      })
-      .from(events)
-      .innerJoin(seasons, eq(events.season_id, seasons.id))
-      .where(eq(events.id, id))
-      .limit(1);
+  private async findById(id: number): Promise<TeamEvent<Date>> {
+    const [event] = await this.selectEvents().where(eq(events.id, id)).limit(1);
     if (!event) throw new NotFoundException('Event not found');
     return event;
   }
@@ -257,35 +223,36 @@ export class EventsService {
     return event;
   }
 
-  normalizeCreate(input: EventInput): NormalizedEvent {
+  normalizeCreate(input: EventInput): Required<EventInput<Date>> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new BadRequestException('Event details are required');
     }
-    const seasonId = this.validateSeasonId(input.seasonId);
-    const name = this.requiredText(input.name, 'Name');
-    const location = this.requiredText(input.location, 'Location');
-    const description = this.optionalDescription(input.description);
-    const startsAt = this.timestamp(input.startsAt, 'Start time');
-    const endsAt = this.timestamp(input.endsAt, 'End time');
-    if (endsAt <= startsAt) {
-      throw new BadRequestException('End time must be after start time');
-    }
-    if (!eventType.enumValues.includes(input.eventType)) {
-      throw new BadRequestException('Choose a valid event type');
-    }
-    if (!eventHourCategory.enumValues.includes(input.hourCategory)) {
-      throw new BadRequestException('Choose a valid hour contribution');
-    }
-    return {
-      seasonId,
-      name,
-      description,
-      location,
-      startsAt,
-      endsAt,
+    const event = {
+      seasonId: this.validateSeasonId(input.seasonId),
+      name: this.requiredText(input.name, 'Name'),
+      location: this.requiredText(input.location, 'Location'),
+      description: this.optionalDescription(input.description),
+      startsAt: this.timestamp(input.startsAt, 'Start time'),
+      endsAt: this.timestamp(input.endsAt, 'End time'),
       eventType: input.eventType,
       hourCategory: input.hourCategory,
     };
+    this.validateEvent(event);
+    return event;
+  }
+
+  private validateEvent(
+    event: Pick<EventInput<Date>, 'startsAt' | 'endsAt' | 'eventType' | 'hourCategory'>,
+  ) {
+    if (event.endsAt <= event.startsAt) {
+      throw new BadRequestException('End time must be after start time');
+    }
+    if (!eventType.enumValues.includes(event.eventType)) {
+      throw new BadRequestException('Choose a valid event type');
+    }
+    if (!eventHourCategory.enumValues.includes(event.hourCategory)) {
+      throw new BadRequestException('Choose a valid hour contribution');
+    }
   }
 
   private normalizeUpdate(
@@ -302,37 +269,29 @@ export class EventsService {
       update.description = this.optionalDescription(input.description);
     if (input.location !== undefined)
       update.location = this.requiredText(input.location, 'Location');
-    if (input.eventType !== undefined) {
-      if (!eventType.enumValues.includes(input.eventType)) {
-        throw new BadRequestException('Choose a valid event type');
-      }
-      update.event_type = input.eventType;
-    }
-    if (input.hourCategory !== undefined) {
-      if (!eventHourCategory.enumValues.includes(input.hourCategory)) {
-        throw new BadRequestException('Choose a valid hour contribution');
-      }
-      update.hour_category = input.hourCategory;
-    }
-
-    const startsAt =
-      input.startsAt === undefined
-        ? before.starts_at
-        : this.timestamp(input.startsAt, 'Start time');
-    const endsAt =
-      input.endsAt === undefined ? before.ends_at : this.timestamp(input.endsAt, 'End time');
-    if (endsAt <= startsAt) {
-      throw new BadRequestException('End time must be after start time');
-    }
-    if (input.startsAt !== undefined) update.starts_at = startsAt;
-    if (input.endsAt !== undefined) update.ends_at = endsAt;
+    if (input.eventType !== undefined) update.event_type = input.eventType;
+    if (input.hourCategory !== undefined) update.hour_category = input.hourCategory;
+    if (input.startsAt !== undefined)
+      update.starts_at = this.timestamp(input.startsAt, 'Start time');
+    if (input.endsAt !== undefined) update.ends_at = this.timestamp(input.endsAt, 'End time');
+    this.validateEvent({
+      startsAt: update.starts_at ?? before.starts_at,
+      endsAt: update.ends_at ?? before.ends_at,
+      eventType: input.eventType === undefined ? before.event_type : input.eventType,
+      hourCategory: input.hourCategory === undefined ? before.hour_category : input.hourCategory,
+    });
     if (Object.keys(update).length === 0)
       throw new BadRequestException('Event changes are required');
     return update;
   }
 
   private validateSeasonId(value: unknown): number {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < 1 ||
+      value > 2_147_483_647
+    ) {
       throw new BadRequestException('Choose a valid season');
     }
     return value;

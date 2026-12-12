@@ -1,13 +1,14 @@
 'use client';
 
 import { useForm } from '@tanstack/react-form';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
@@ -45,15 +46,12 @@ function NameActions({
 }
 
 function NameForm({ firstName, lastName, editing }: NameProps) {
-  const [ready, setReady] = useState(false);
+  const ready = useHydrated();
   const [error, setError] = useState('');
   const { mutate, isPending: pending } = useServerMutation({
     mutationFn: persist,
     onError: (error) => setError(error.message),
     onSuccess: () => {
-      if (!editing) {
-        document.cookie = 'basecamp-welcome=1; Path=/; Max-Age=60; SameSite=Lax';
-      }
       // Re-run the member gate with the saved profile in a fresh document.
       navigateAfterAuth('/', 'replace');
     },
@@ -61,9 +59,6 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
 
   const inputHeight = editing ? 'h-10' : 'h-11';
   const readOnly = !ready || pending;
-
-  // The server-rendered form can appear before React attaches its submit handler.
-  useEffect(() => setReady(true), []);
 
   const form = useForm({
     defaultValues: { firstName, lastName },
@@ -83,7 +78,10 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   async function persist({ firstName, lastName }: { firstName: string; lastName: string }) {
     const response = await fetch('/api/roster/profile', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(!editing && { 'X-Basecamp-Onboarding': '1' }),
+      },
       body: JSON.stringify({ firstName, lastName }),
     }).catch(() => {
       throw new Error('Could not save your name. Check your connection and try again.');

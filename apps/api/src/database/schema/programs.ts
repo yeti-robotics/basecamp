@@ -1,3 +1,4 @@
+import type { Membership, Program } from '@repo/contracts/outreach';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -27,15 +28,15 @@ export const outreachPrograms = pgTable(
     id: serial('id').primaryKey(),
     name: text('name').notNull(),
     description: text('description'),
-    program_type: text('program_type').notNull(),
+    program_type: text('program_type').$type<Program['type']>().notNull(),
     people_reached: integer('people_reached'),
     partner_name: text('partner_name').notNull(),
-    first_program: text('first_program'),
+    first_program: text('first_program').$type<NonNullable<Program['firstProgram']>>(),
     team_number: text('team_number'),
     default_location: text('default_location').notNull(),
     lead_user_id: text('lead_user_id').references(() => user.id),
     allow_swaps: boolean('allow_swaps').default(true).notNull(),
-    status: text('status').default('active').notNull(),
+    status: text('status').$type<Program['status']>().default('active').notNull(),
     updated_at: timestamp('updated_at').defaultNow().notNull(),
     ...auditFields(),
   },
@@ -86,7 +87,7 @@ export const outreachProgramMemberships = pgTable(
     user_id: text('user_id')
       .notNull()
       .references(() => user.id),
-    role: text('role').notNull().default('regular'),
+    role: text('role').$type<Membership['role']>().notNull().default('regular'),
     ends_on: date('ends_on'),
     ended_at: timestamp('ended_at'),
   },

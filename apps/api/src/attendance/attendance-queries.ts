@@ -1,7 +1,29 @@
-import { and, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import type { DatabaseService } from '../database/database.service.js';
 import { attendance } from '../database/schema/attendance.js';
 import { events } from '../database/schema/events.js';
+import { seasons } from '../database/schema/seasons.js';
+
+export async function attendanceSeason(db: DatabaseService['db'], now: Date) {
+  const [season] = await db
+    .select()
+    .from(seasons)
+    .where(and(lte(seasons.started_at, now), gte(seasons.ended_at, now)))
+    .orderBy(desc(seasons.started_at))
+    .limit(1);
+  return season;
+}
+
+export function groupByUser<T extends { userId: string | null }>(records: T[]) {
+  const byUser = new Map<string, T[]>();
+  for (const record of records) {
+    if (record.userId === null) continue;
+    const group = byUser.get(record.userId);
+    if (group) group.push(record);
+    else byUser.set(record.userId, [record]);
+  }
+  return byUser;
+}
 
 export function attendanceThroughDate(seasonStart: Date, now: Date) {
   return and(
