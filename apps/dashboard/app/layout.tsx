@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
 import { getSession } from '@/lib/auth';
-import { getOwnRosterMembership } from '@/lib/roster';
-import { getSeasons } from '@/lib/seasons';
+import { getDashboardAccess } from '@/lib/dashboard-access';
 import { DashboardNav } from './DashboardNav';
+import { DashboardQueries } from './DashboardQueries';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import './globals.css';
 
@@ -38,31 +38,24 @@ export default async function RootLayout({
 }>) {
   const auth = await getSession().catch(() => null);
   const user = auth?.user;
-  const seasonResult = user ? await getSeasons() : null;
-  const seasonAccess = seasonResult?.status === 'ok' ? seasonResult.view : null;
-  const ownMembership =
-    user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
+  const access = user ? await getDashboardAccess() : null;
 
   return (
     <html lang="en" className="dark" data-scroll-behavior="smooth">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        {user ? (
-          <DashboardNav
-            user={user}
-            impersonationBanner={
-              auth.session.impersonatedBy && <ImpersonationBanner name={user.name} />
-            }
-            seasonAccess={
-              seasonAccess && {
-                canView: seasonAccess.canView,
-                canManage: seasonAccess.canManage,
-                canManageAttendance: seasonAccess.canManageAttendance,
+        {user && access ? (
+          <DashboardQueries viewer={[user.id, auth.session.impersonatedBy ?? '', ...access.scope]}>
+            <DashboardNav
+              user={user}
+              impersonationBanner={
+                auth.session.impersonatedBy && <ImpersonationBanner name={user.name} />
               }
-            }
-            hasOwnRosterMembership={Boolean(ownMembership)}
-          >
-            {children}
-          </DashboardNav>
+              seasonAccess={access.navigation}
+              hasOwnRosterMembership={access.hasMembership}
+            >
+              {children}
+            </DashboardNav>
+          </DashboardQueries>
         ) : (
           children
         )}

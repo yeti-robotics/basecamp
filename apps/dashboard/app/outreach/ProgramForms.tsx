@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { type OutreachPerson, outreachBody, outreachRequest } from '@/lib/outreach';
 import type { Membership, Program, ProgramsView } from '@/lib/programs';
+import { useOutreachAction } from './queries';
 
 export const selectStyle =
   'h-9 min-w-0 w-full rounded-lg border border-input bg-background px-2 text-sm';
@@ -12,19 +13,7 @@ export const fieldStyle = 'grid min-w-0 gap-1.5 text-sm font-medium';
 export const panelStyle = 'space-y-4 rounded-xl border bg-card p-4 sm:p-5';
 
 export function useProgramAction() {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  async function run(action: () => Promise<void>) {
-    setPending(true);
-    setError('');
-    try {
-      await action();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save changes.');
-    } finally {
-      setPending(false);
-    }
-  }
+  const { run, pending, error } = useOutreachAction();
   return {
     pending,
     run,

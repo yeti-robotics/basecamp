@@ -8,9 +8,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
-import type { AttendanceOverview } from '@/lib/attendance';
 import {
   formatOutreachDate,
   type OutreachOpportunity,
@@ -18,9 +15,10 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { programUrl } from '@/lib/programs';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
-import { Programs } from './Programs';
+import { useOutreachAction } from './queries';
 import { SwapRequests } from './SwapRequests';
 
 const easternTime = { timeZone: 'America/New_York' };
@@ -39,21 +37,21 @@ function hasOpening(event: OutreachOpportunity, now: number) {
 
 export function OutreachDashboard({
   view,
-  overview,
+  progress,
+  programs,
   now,
 }: {
   view: OutreachView;
-  overview: AttendanceOverview | null;
+  progress?: ReactNode;
+  programs?: ReactNode;
   now: string;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<OutreachOpportunity | 'create' | null>(null);
   const [panel, setPanel] = useState<number | null>(null);
-  const [programId, setProgramId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const { pending, run, error } = useOutreachAction();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   useEffect(() => {
@@ -95,17 +93,12 @@ export function OutreachDashboard({
     },
   ];
 
-  async function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
-    setError('');
-    setPending(true);
-    try {
+  function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
+    run(async () => {
       await outreachRequest(`/${event.id}/${action}`, outreachBody('POST'));
       router.refresh();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'The opportunity could not be updated.');
-    } finally {
-      setPending(false);
-    }
+      return { events: [event.id] };
+    });
   }
 
   function eventList(events: OutreachOpportunity[], emptyMessage?: string) {
@@ -137,12 +130,15 @@ export function OutreachDashboard({
               ready={ready}
               event={event}
               registered={registered}
-              onProgram={(id) => {
-                setProgramId(id);
-                setActiveTab('programs');
-                setPanel(null);
-                window.scrollTo(0, 0);
-              }}
+              onProgram={
+                view.canManage || view.canRegister
+                  ? (id) => {
+                      router.push(programUrl(id));
+                      setPanel(null);
+                      window.scrollTo(0, 0);
+                    }
+                  : undefined
+              }
             />
             {(future || registered) && (
               <div className="col-start-2 min-w-0 text-sm lg:col-start-3">
@@ -254,16 +250,20 @@ export function OutreachDashboard({
                   setPanel(null);
                 }
                 setForm(null);
-                router.refresh();
+                if (form === 'create' && programs) router.push('/outreach');
+                else router.refresh();
               }}
             />
           </div>
         )}
         <Tabs.Root
-          value={activeTab}
+          value={programs ? 'programs' : activeTab}
           onValueChange={(value) => {
-            setActiveTab(value);
-            setProgramId(null);
+            if (value === 'programs') router.push(programUrl());
+            else {
+              setActiveTab(value);
+              if (programs) router.push('/outreach');
+            }
             setPanel(null);
           }}
         >
@@ -292,7 +292,7 @@ export function OutreachDashboard({
             )}
           </Tabs.List>
           <Tabs.Content value="programs" className="mt-4">
-            <Programs view={view} now={now} programId={programId} select={setProgramId} />
+            {programs}
           </Tabs.Content>
           {tabs.map(({ value, opportunities, emptyMessage }) => (
             <Tabs.Content
@@ -317,7 +317,7 @@ export function OutreachDashboard({
             </Tabs.Content>
           ))}
         </Tabs.Root>
-        {view.canRegister && <SeasonProgress overview={overview} />}
+        {progress}
       </div>
     </>
   );
@@ -496,7 +496,7 @@ function OpportunityDetails({
   event: OutreachOpportunity;
   registered: boolean;
   ready: boolean;
-  onProgram: (id: number) => void;
+  onProgram?: (id: number) => void;
 }) {
   const start = new Date(event.startsAt);
   const end = new Date(event.endsAt);
@@ -523,7 +523,7 @@ function OpportunityDetails({
           >
             {event.name}
           </h2>
-          {event.programId != null && (
+          {onProgram && event.programId != null && (
             <button
               type="button"
               disabled={!ready}
@@ -562,38 +562,5 @@ function OpportunityDetails({
         )}
       </div>
     </>
-  );
-}
-
-function SeasonProgress({ overview }: { overview: AttendanceOverview | null }) {
-  const required = overview?.requirements?.outreach;
-  const credited = overview?.hours.outreach;
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Season outreach progress</CardTitle>
-        <CardDescription>{overview?.season?.name ?? 'Current season'}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        {credited === undefined ? (
-          <p>Progress could not be loaded.</p>
-        ) : (
-          <>
-            <p>
-              {required
-                ? `${credited} of ${required} hours credited`
-                : `${credited} hours credited`}
-            </p>
-            {required && (
-              <Progress
-                value={Math.min(100, (credited / required) * 100)}
-                aria-label="Season outreach progress"
-                aria-valuetext={`${credited} of ${required} hours`}
-              />
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
   );
 }

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Rule } from '@/lib/eligibility';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 const labels = {
   rookie: 'Rookie outreach',
@@ -25,12 +26,21 @@ export function CompetitionRequirements({
   // A router refresh must not attach a newer snapshot to edits in the open form.
   const [originalRules, setOriginalRules] = useState<Rule[] | null>(null);
   const rules = originalRules ?? latestRules;
-  const [pending, setPending] = useState(false);
+  const { mutate, isPending: pending } = useServerMutation({
+    mutationFn: persist,
+    onSuccess: (_, updated) => {
+      setOriginalRules(updated);
+      setSaved(true);
+      router.refresh();
+    },
+    onError: (error) => setError(error.message),
+  });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
+  function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     if (!rules) return;
     const form = new FormData(event.currentTarget);
     const updated = rules.map((rule) => ({
@@ -38,29 +48,24 @@ export function CompetitionRequirements({
       enabled: form.has(`enabled-${rule.audience}`),
       threshold: Number(form.get(rule.audience)),
     }));
-    setPending(true);
     setError('');
     setSaved(false);
-    try {
-      const response = await fetch('/api/eligibility/rules', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seasonId, originalRules: rules, rules: updated }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'Requirements could not be saved.',
-        );
-        return;
-      }
-      setOriginalRules(updated);
-      setSaved(true);
-      router.refresh();
-    } catch {
-      setError('Requirements could not be saved. Check your connection and try again.');
-    } finally {
-      setPending(false);
+    mutate(updated);
+  }
+
+  async function persist(updated: Rule[]) {
+    const response = await fetch('/api/eligibility/rules', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seasonId, originalRules: rules, rules: updated }),
+    }).catch(() => {
+      throw new Error('Requirements could not be saved. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'Requirements could not be saved.',
+      );
     }
   }
 

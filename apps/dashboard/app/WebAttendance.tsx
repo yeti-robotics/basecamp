@@ -1,8 +1,9 @@
 'use client';
 
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
@@ -10,89 +11,64 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { attendanceDateTime } from '@/lib/absence-requests';
 import { formatDuration } from '@/lib/attendance-format';
+import {
+  failureMessage,
+  readSession,
+  type SessionSnapshot,
+  unavailableSession,
+} from '@/lib/attendance-session';
+import { useLiveQuery } from '@/lib/use-live-query';
 
-type SessionState = { checkedInAt: string | null };
-
-function failureMessage(status: number): string {
-  switch (status) {
-    case 400:
-      return 'Incorrect or expired code. Use the current code on the facility display.';
-    case 401:
-      return 'Your session has expired. Sign in to Basecamp again.';
-    case 403:
-      return 'An active season membership is required. Contact a Team Admin.';
-    case 409:
-      return 'Your attendance state changed. Refresh the status and try again.';
-    case 429:
-      return 'Too many attempts. Wait one minute before trying again.';
-    default:
-      return 'Attendance could not be updated. Try again.';
-  }
-}
-
-export function WebAttendance({ className = 'mb-6' }: { className?: string }) {
+export function WebAttendance({
+  className = 'mb-6',
+  initialSession,
+}: {
+  className?: string;
+  initialSession?: SessionSnapshot;
+}) {
   const router = useRouter();
-  const [session, setSession] = useState<SessionState | null>(null);
-  const [loading, setLoading] = useState(true);
+  const client = useQueryClient();
   const [pending, setPending] = useState(false);
+  const { queryKey, query } = useLiveQuery({
+    resource: 'attendance/session',
+    initialData: initialSession?.data,
+    updatedAt: initialSession?.updatedAt,
+    interval: 15_000,
+    enabled: !pending,
+    read: async (signal) =>
+      readSession(await fetch('/api/attendance/session', { cache: 'no-store', signal })),
+  });
+  const loading = query.isPending;
+  const result = query.isError || query.isPaused ? unavailableSession : query.data;
+  const session = result?.session;
+  const statusError = result?.error;
+  const now = query.dataUpdatedAt;
   const [code, setCode] = useState('');
   const [activeSlot, setActiveSlot] = useState(0);
-  const [now, setNow] = useState(0);
+
   const codeInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<{ text: string; invalidCode?: boolean } | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const requestVersion = useRef(0);
   const submitting = useRef(false);
-
-  const refreshSession = useCallback(async (signal?: AbortSignal) => {
-    const version = ++requestVersion.current;
-    const isCurrent = () => version === requestVersion.current && !signal?.aborted;
-    try {
-      const response = await fetch('/api/attendance/session', { cache: 'no-store', signal });
-      if (!response.ok) {
-        if (isCurrent()) {
-          setSession(null);
-          setStatusError(failureMessage(response.status));
-        }
-        return;
-      }
-      const result: unknown = await response.json();
-      if (!isCurrent()) return;
-      if (
-        typeof result !== 'object' ||
-        result === null ||
-        !('checkedInAt' in result) ||
-        (result.checkedInAt !== null &&
-          (typeof result.checkedInAt !== 'string' ||
-            !Number.isFinite(Date.parse(result.checkedInAt))))
-      ) {
-        throw new Error('Invalid attendance status');
-      }
-      setSession({ checkedInAt: result.checkedInAt });
-      setNow(Date.now());
-      setStatusError(null);
-    } catch {
-      if (isCurrent()) {
-        setSession(null);
-        setStatusError('Attendance status is unavailable. Try again shortly.');
-      }
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void refreshSession(controller.signal);
-    const interval = window.setInterval(() => {
-      if (!submitting.current) void refreshSession(controller.signal);
-    }, 15_000);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-    };
-  }, [refreshSession]);
+  const transition = useMutation({
+    onSuccess: async ({ ok, status }) => {
+      if (!ok && ![401, 403, 409].includes(status)) return;
+      // Polling is disabled during a write. Reconcile the session before enabling the form.
+      await query.refetch();
+    },
+    mutationFn: async (signingOut: boolean) => {
+      // Only the direction enters mutation state. Read the code directly from the form.
+      const response = await fetch(
+        signingOut ? '/api/attendance/check-out' : '/api/attendance/check-in',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeInput.current?.value }),
+        },
+      );
+      return { ok: response.ok, status: response.status };
+    },
+  });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,23 +78,16 @@ export function WebAttendance({ className = 'mb-6' }: { className?: string }) {
       return;
     }
     submitting.current = true;
-    requestVersion.current += 1;
+
     setPending(true);
     setMessage(null);
     setError(null);
     const signingOut = Boolean(session?.checkedInAt);
     try {
-      const response = await fetch(
-        signingOut ? '/api/attendance/check-out' : '/api/attendance/check-in',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code }),
-        },
-      );
+      await client.cancelQueries({ queryKey });
+      const response = await transition.mutateAsync(signingOut);
       if (!response.ok) {
-        if (response.status === 429) setCode('');
-        if (response.status === 409) await refreshSession();
+        if (response.status !== 400) setCode('');
         setError({ text: failureMessage(response.status), invalidCode: response.status === 400 });
         if (response.status === 400) {
           codeInput.current?.focus();
@@ -128,10 +97,10 @@ export function WebAttendance({ className = 'mb-6' }: { className?: string }) {
       }
       setCode('');
       setActiveSlot(0);
-      await refreshSession();
       setMessage(signingOut ? 'You signed out.' : 'You signed in.');
       router.refresh();
     } catch {
+      setCode('');
       setError({ text: 'Attendance could not be updated. Try again.' });
     } finally {
       submitting.current = false;

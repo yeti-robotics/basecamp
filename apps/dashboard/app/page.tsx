@@ -1,8 +1,9 @@
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
-import { getAttendanceOverview } from '@/lib/attendance';
+import { getAttendanceOverview, getAttendanceSession } from '@/lib/attendance';
 import { memberName } from '@/lib/member-name';
 import { requireMember } from '@/lib/require-member';
+import { AttendanceCard } from './AttendanceCard';
 import DashboardLoading from './DashboardLoading';
 import { DashboardOverview } from './DashboardOverview';
 
@@ -19,6 +20,7 @@ export default async function HomePage() {
 }
 
 async function MemberOverview({ firstName }: { firstName: string }) {
+  const session = getAttendanceSession();
   const justOnboarded = (await headers()).get('x-basecamp-welcome') === '1';
   const attendance = await getAttendanceOverview();
   return (
@@ -26,6 +28,7 @@ async function MemberOverview({ firstName }: { firstName: string }) {
       justOnboarded={justOnboarded}
       firstName={firstName}
       attendance={attendance}
+      checkIn={<AttendanceCard session={session} />}
     />
   );
 }

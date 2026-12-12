@@ -1,14 +1,12 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { authenticateDisplay } from '@/lib/display-auth';
-
-const cookieName = 'attendance_display';
+import { authenticateDisplay, displayCookie } from '@/lib/display-auth';
 
 export async function loginDisplay(password: string) {
   const session = await authenticateDisplay(password);
   if (typeof session === 'number') return session;
-  (await cookies()).set(cookieName, session.value, {
+  (await cookies()).set(displayCookie, session.value, {
     httpOnly: true,
     secure: session.secure,
     sameSite: 'lax',
@@ -20,5 +18,5 @@ export async function loginDisplay(password: string) {
 }
 
 export async function logoutDisplay() {
-  (await cookies()).delete(cookieName);
+  (await cookies()).delete(displayCookie);
 }

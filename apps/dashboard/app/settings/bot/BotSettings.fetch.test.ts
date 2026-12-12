@@ -19,6 +19,9 @@ it('forwards the session cookie without caching and never returns token data', a
     }),
   }) as Mock;
   const result = await getBotStatus();
+  expect((global.fetch as Mock).mock.calls[0]?.[1].headers.get('cookie')).toBe(
+    'session=portal-session',
+  );
   expect(result).toEqual({
     desiredEnabled: false,
     tokenConfigured: true,
@@ -28,7 +31,7 @@ it('forwards the session cookie without caching and never returns token data', a
   expect(JSON.stringify(result)).not.toContain('must-not-reach-the-page');
   expect(global.fetch).toHaveBeenCalledWith(
     'http://localhost:8000/api/settings/bot',
-    expect.objectContaining({ headers: { cookie: 'session=portal-session' }, cache: 'no-store' }),
+    expect.objectContaining({ headers: expect.any(Headers), cache: 'no-store' }),
   );
 });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { useOutreachAction } from './queries';
 
 export function OpportunityForm({
   opportunity,
@@ -27,19 +28,16 @@ export function OpportunityForm({
   onSaved: () => void;
   onClose: () => void;
 }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const { run, pending, error } = useOutreachAction();
   const currentSupervisorId = opportunity?.supervisorUserId;
   const currentSupervisorIsListed = supervisors.some(({ id }) => id === currentSupervisorId);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const text = (field: string) => String(form.get(field) ?? '');
     const supervisorId = text('supervisor') || null;
-    setPending(true);
-    setError('');
-    try {
+    run(async () => {
       await outreachRequest(
         opportunity ? `/${opportunity.id}` : '',
         outreachBody(opportunity ? 'PUT' : 'POST', {
@@ -54,11 +52,8 @@ export function OpportunityForm({
         }),
       );
       onSaved();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not save the opportunity.');
-    } finally {
-      setPending(false);
-    }
+      if (opportunity) return { events: [opportunity.id] };
+    });
   }
 
   return (

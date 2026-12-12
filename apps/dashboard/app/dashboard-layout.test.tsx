@@ -17,7 +17,7 @@ it.each([
 ] as const)(
   'keeps %s in the dashboard layout when data is unavailable',
   async (name, page, message) => {
-    render(await page());
+    render(await page({ searchParams: Promise.resolve({}) }));
     const main = screen.getByRole('main');
     expect(main).toHaveClass('dashboard-page');
     expect(main).toHaveAttribute('id', 'main-content');

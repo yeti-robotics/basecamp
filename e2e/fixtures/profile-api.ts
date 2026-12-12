@@ -2,6 +2,52 @@ import { createServer } from 'node:http';
 
 const user = { id: 'member', name: 'Discord Member', email: 'member@example.test' };
 let profile = {};
+const timings = new Map<string, { path: string; ms: number; finishedAt: number }[]>();
+const streamingData: Record<string, unknown> = {
+  '/api/auth/get-session': { user, session: { id: 'stream-test' } },
+  '/api/roster/profile': {
+    ...user,
+    firstName: 'Discord',
+    lastName: 'Member',
+    preferredName: user.name,
+  },
+  '/api/roster/me': null,
+  '/api/roster/current': { members: [], seasons: [], canManage: true, season: null },
+  '/api/events': [],
+  '/api/settings/bot': {
+    desiredEnabled: false,
+    tokenConfigured: false,
+    connection: 'off',
+    statusMessage: 'Ready',
+  },
+  '/api/attendance/records': { records: [], truncated: false },
+  '/api/attendance/overview': {
+    season: { id: 1, name: 'Test season' },
+    hours: { meeting: 0, outreach: 0, total: 0 },
+    requirements: null,
+    recentActivity: [],
+  },
+  '/api/attendance/session': { checkedInAt: null },
+  '/api/attendance/records/mine': { records: [], hasMore: false },
+  '/api/attendance/absence-requests': { canRequest: true, meetings: [], requests: [] },
+  '/api/attendance/member-progress': [],
+  '/api/attendance/absence-requests/pending': [],
+  '/api/outreach': {
+    seasonId: 1,
+    canManage: true,
+    canRegister: true,
+    opportunities: [],
+    supervisors: [],
+    swaps: [],
+  },
+  '/api/outreach/programs': {
+    programs: [],
+    students: [],
+    memberships: [],
+    season: null,
+    marks: [],
+  },
+};
 const recoveredSessions = new Set<string>();
 
 createServer(async (request, response) => {
@@ -12,6 +58,36 @@ createServer(async (request, response) => {
 
   if (request.url === '/health') return json(200, 'ok');
   const cookies = request.headers.cookie?.split(/;\s*/) ?? [];
+  const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+  const run = cookies.find((cookie) => cookie.startsWith('stream-run='));
+  if (run && cookies.includes('better-auth.session_token=stream')) {
+    const log = timings.get(run) ?? [];
+    if (path === '/timings') {
+      timings.delete(run);
+      return json(200, log);
+    }
+    timings.set(run, log);
+    const start = performance.now();
+    if (cookies.includes(`slow=${encodeURIComponent(path)}`)) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    log.push({ path, finishedAt: Date.now(), ms: Math.round(performance.now() - start) });
+    if (cookies.includes('denied=true')) {
+      if (path === '/api/attendance/member-progress' || path === '/api/attendance/records')
+        return json(403, null);
+      if (path === '/api/outreach')
+        return json(200, {
+          opportunities: [],
+          supervisors: [],
+          swaps: [],
+          canManage: false,
+          canRegister: false,
+          seasonId: null,
+        });
+    }
+    if (path in streamingData) return json(200, streamingData[path]);
+    return json(403, null);
+  }
   const recoveringSession = cookies.find((cookie) =>
     cookie.startsWith('better-auth.session_token=member-after-restart-'),
   );

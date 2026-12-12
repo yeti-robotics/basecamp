@@ -1,10 +1,11 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,7 +32,9 @@ import {
 import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
+import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { OpportunityForm } from './outreach/OpportunityForm';
 
 type EventForm = {
@@ -192,7 +195,20 @@ export function EventsList({
       String(seasons.find((season) => season.period === 'current')?.id ?? seasons[0]?.id ?? ''),
     ),
   );
-  const [pending, setPending] = useState(false);
+  const save = useServerMutation({
+    mutationFn: persistEvent,
+    onSuccess: () => {
+      closeForm();
+      router.refresh();
+    },
+    onError: (error) => setError(error.message),
+  });
+  const cancel = useServerMutation({
+    mutationFn: cancelScheduledEvent,
+    onSuccess: () => router.refresh(),
+    onError: (error) => setError(error.message),
+  });
+  const pending = save.isPending || cancel.isPending;
   const [error, setError] = useState('');
   const creatingOutreach = editingId === null && form.eventType === 'outreach';
   const currentTime = new Date(now).getTime();
@@ -238,62 +254,53 @@ export function EventsList({
     setError('');
   }
 
-  async function saveEvent(event: FormEvent<HTMLFormElement>) {
+  function saveEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     if (!isCompleteLocalDateTime(form.startsAt) || !isCompleteLocalDateTime(form.endsAt)) {
       setError('Choose a start and end date and time.');
       return;
     }
-    setPending(true);
+    save.mutate();
+  }
+
+  async function persistEvent() {
     setError('');
-    try {
-      const response = await fetch(
-        editingId === null ? '/api/events' : `/api/events/${editingId}`,
-        {
-          method: editingId === null ? 'POST' : 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...form,
-            seasonId: Number(form.seasonId),
-            description: form.description.trim() || null,
-            startsAt: new Date(form.startsAt).toISOString(),
-            endsAt: new Date(form.endsAt).toISOString(),
-          }),
-        },
+    const response = await fetch(editingId === null ? '/api/events' : `/api/events/${editingId}`, {
+      method: editingId === null ? 'POST' : 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...form,
+        seasonId: Number(form.seasonId),
+        description: form.description.trim() || null,
+        startsAt: new Date(form.startsAt).toISOString(),
+        endsAt: new Date(form.endsAt).toISOString(),
+      }),
+    }).catch(() => {
+      throw new Error('The event could not be saved. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'The event could not be saved.',
       );
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'The event could not be saved.',
-        );
-        return;
-      }
-      closeForm();
-      router.refresh();
-    } catch {
-      setError('The event could not be saved. Check your connection and try again.');
-    } finally {
-      setPending(false);
     }
   }
 
-  async function cancelEvent(event: TeamEvent) {
-    setPending(true);
+  function cancelEvent(event: TeamEvent) {
+    if (!pending) cancel.mutate(event);
+  }
+
+  async function cancelScheduledEvent(event: TeamEvent) {
     setError('');
-    try {
-      const response = await fetch(`/api/events/${event.id}/cancel`, { method: 'POST' });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'The event could not be cancelled.',
-        );
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError('The event could not be cancelled. Check your connection and try again.');
-    } finally {
-      setPending(false);
+    const response = await fetch(`/api/events/${event.id}/cancel`, { method: 'POST' }).catch(() => {
+      throw new Error('The event could not be cancelled. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'The event could not be cancelled.',
+      );
     }
   }
 
@@ -561,27 +568,25 @@ export function EventsList({
 
 function CalendarOpportunity({ draft, onClose }: { draft: EventForm; onClose: () => void }) {
   const router = useRouter();
-  const [view, setView] = useState<OutreachView | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    outreachRequest<OutreachView>('', { signal: controller.signal })
-      .then((result) => {
-        if (!result.canManage) setError('You cannot manage outreach opportunities.');
-        else if (result.seasonId === null) setError('A current season is required for outreach.');
-        else setView(result);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Could not load outreach. Please try again.');
+  const viewer = useViewerKey();
+  const { data: supervisors, error } = useQuery({
+    queryKey: [...viewer, 'outreach', 'calendar-supervisors'],
+    queryFn: async ({ signal }) => {
+      const view = await outreachRequest<OutreachView>('', { signal }).catch(() => {
+        throw new Error('Could not load outreach. Please try again.');
       });
-    return () => controller.abort();
-  }, []);
+      if (!view.canManage) throw new Error('You cannot manage outreach opportunities.');
+      if (view.seasonId === null) throw new Error('A current season is required for outreach.');
+      return view.supervisors;
+    },
+    retry: false,
+    gcTime: 0,
+  });
 
-  if (!view)
+  if (!supervisors || error)
     return (
       <div className="space-y-2">
-        <p role={error ? 'alert' : 'status'}>{error || 'Loading outreach…'}</p>
+        <p role={error ? 'alert' : 'status'}>{error?.message ?? 'Loading outreach…'}</p>
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
@@ -592,7 +597,7 @@ function CalendarOpportunity({ draft, onClose }: { draft: EventForm; onClose: ()
     <OpportunityForm
       opportunity={null}
       defaults={draft}
-      supervisors={view.supervisors}
+      supervisors={supervisors}
       onClose={onClose}
       onSaved={() => {
         onClose();

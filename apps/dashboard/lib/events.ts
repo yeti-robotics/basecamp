@@ -1,6 +1,4 @@
-import { headers } from 'next/headers';
-
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
+import { apiFetch } from './api-server';
 
 export interface TeamEvent {
   id: number;
@@ -18,14 +16,8 @@ export interface TeamEvent {
 }
 
 export async function getEvents(): Promise<TeamEvent[] | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-
   try {
-    const response = await fetch(`${apiInternalUrl}/api/events`, {
-      headers: { cookie },
-      cache: 'no-store',
-    });
+    const response = await apiFetch('/api/events');
     if (!response.ok) return null;
     return (await response.json()) as TeamEvent[];
   } catch (error) {

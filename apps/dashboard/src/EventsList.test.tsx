@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { format } from 'date-fns';
 import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
 import type { Season } from '../lib/seasons';
@@ -90,7 +91,7 @@ afterEach(() => {
 });
 
 it('shows members upcoming events separately from past and cancelled ones, without controls', () => {
-  render(
+  renderDashboard(
     <EventsList
       events={[past, cancelled, upcoming]}
       canManage={false}
@@ -113,14 +114,16 @@ it('shows members upcoming events separately from past and cancelled ones, witho
 });
 
 it('shows the empty state when there are no events', () => {
-  render(<EventsList events={[]} canManage={false} seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage={false} seasons={seasons} now={now} />);
 
   expect(screen.getByText('No events scheduled')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Upcoming events' })).not.toBeInTheDocument();
 });
 
 it('only offers to cancel scheduled events that have not started', () => {
-  render(<EventsList events={[upcoming, past, cancelled]} canManage seasons={seasons} now={now} />);
+  renderDashboard(
+    <EventsList events={[upcoming, past, cancelled]} canManage seasons={seasons} now={now} />,
+  );
 
   expect(card('STEM night').getByRole('button', { name: 'Cancel event' })).toBeInTheDocument();
   expect(card('Kickoff meeting').queryByRole('button', { name: 'Cancel event' })).toBeNull();
@@ -129,14 +132,14 @@ it('only offers to cancel scheduled events that have not started', () => {
 });
 
 it('asks admins to create a season before scheduling events', () => {
-  render(<EventsList events={[]} canManage seasons={[]} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage seasons={[]} now={now} />);
 
   expect(screen.getByText('Create a season before scheduling an event.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add event' })).toBeDisabled();
 });
 
 it('creates an event in the current season through the same-origin API and refreshes', async () => {
-  render(<EventsList events={[]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
   expect(screen.getByRole('combobox', { name: 'Season' })).toHaveTextContent('2026–27');
@@ -171,7 +174,7 @@ it('creates an event in the current season through the same-origin API and refre
 }, 20_000);
 
 it('prefills the edit form and saves changes with PATCH', async () => {
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByText('Edit event')).toBeInTheDocument();
@@ -200,7 +203,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
   global.fetch = vi
     .fn()
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
@@ -215,7 +218,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
 
 it('shows a connection error when the save request fails', async () => {
   global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
@@ -226,7 +229,7 @@ it('shows a connection error when the save request fails', async () => {
 });
 
 it('cancels an event after confirmation and refreshes', async () => {
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
   const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });
@@ -238,7 +241,7 @@ it('cancels an event after confirmation and refreshes', async () => {
 });
 
 it('does nothing when the admin backs out of cancelling', async () => {
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   const trigger = screen.getByRole('button', { name: 'Cancel event' });
   fireEvent.click(trigger);
@@ -251,7 +254,7 @@ it('does nothing when the admin backs out of cancelling', async () => {
 
 it('shows why an event could not be cancelled', async () => {
   global.fetch = vi.fn().mockResolvedValue(jsonResponse({}, 500));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
   const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
 import { getMemberProfile } from '../../lib/roster';
@@ -112,7 +113,7 @@ it('sends members without a preferred name to onboarding', async () => {
 
 // The calendar should be the first view members see.
 it('displays the calendar by default', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   expect(screen.getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
 
@@ -133,7 +134,7 @@ describe('linked calendar dates', () => {
   });
 
   it('opens on the linked date and lets Today return to the current Eastern date', async () => {
-    render(await loadEventsPage('2099-11-10'));
+    renderDashboard(await loadEventsPage('2099-11-10'));
 
     expect(screen.getByRole('heading', { name: 'November 2099' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'November 2099 day 10' })).toHaveAttribute(
@@ -154,7 +155,7 @@ describe('linked calendar dates', () => {
   it.each([['2026-02-29'], ['2099-11-1'], ['0099-11-10'], [['2099-11-10', '2099-12-10']]])(
     'uses the current Eastern date for an invalid or ambiguous date %p',
     async (date) => {
-      render(await loadEventsPage(date));
+      renderDashboard(await loadEventsPage(date));
 
       expect(screen.getByRole('heading', { name: 'November 2026' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'November 2026 day 30' })).toHaveAttribute(
@@ -167,7 +168,7 @@ describe('linked calendar dates', () => {
 
 // Users should be able to switch between both event views.
 it('switches between calendar and event list views', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
@@ -185,7 +186,7 @@ it('switches between calendar and event list views', async () => {
 });
 
 it('preserves the selected calendar date while switching views', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
   const month = screen.getByRole('heading', { name: /^[A-Z][a-z]+ \d{4}$/ }).textContent;
@@ -200,7 +201,7 @@ it('preserves the selected calendar date while switching views', async () => {
 });
 
 it('opens the recurring meeting menu by keyboard', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   const menu = screen.getByRole('button', { name: 'More event actions' });
   fireEvent.keyDown(menu, { key: 'Enter' });
@@ -210,7 +211,7 @@ it('opens the recurring meeting menu by keyboard', async () => {
 });
 
 it('lets Team Admins open the event form from the default calendar', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
   const header = screen.getByRole('heading', { name: 'Calendar' }).parentElement;
@@ -232,7 +233,7 @@ it('hides management controls for non-admin members', async () => {
     json: async () => ({ ...seasonView, canManage: false }),
   });
 
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
@@ -251,7 +252,7 @@ it.each([401, 403, 503, 'network rejection'])(
     if (typeof failure === 'number') fetchApi.mockResolvedValue({ status: failure, ok: false });
     else fetchApi.mockRejectedValue(new TypeError('fetch failed'));
 
-    render(await loadEventsPage());
+    renderDashboard(await loadEventsPage());
 
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
@@ -266,7 +267,7 @@ it.each([401, 403, 503, 'network rejection'])(
 it('explains when events could not be loaded', async () => {
   (getEvents as Mock).mockResolvedValue(null);
 
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
 
   expect(screen.getByText('Events could not be loaded')).toBeInTheDocument();
 
@@ -274,7 +275,7 @@ it('explains when events could not be loaded', async () => {
 });
 
 it('creates calendar outreach with registration details through the opportunity API', async () => {
-  render(await loadEventsPage());
+  renderDashboard(await loadEventsPage());
   fetchApi.mockResolvedValueOnce(
     Response.json({
       canManage: true,
@@ -298,9 +299,11 @@ it('creates calendar outreach with registration details through the opportunity 
   }))
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
-  expect(fetchApi).toHaveBeenLastCalledWith(
-    '/api/outreach',
-    expect.objectContaining({ method: 'POST' }),
+  await waitFor(() =>
+    expect(fetchApi).toHaveBeenLastCalledWith(
+      '/api/outreach',
+      expect.objectContaining({ method: 'POST' }),
+    ),
   );
   expect(JSON.parse(fetchApi.mock.calls.at(-1)?.[1].body)).toMatchObject({
     name: 'Demo',

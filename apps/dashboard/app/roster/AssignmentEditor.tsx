@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { AlertDialog, Dialog } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -16,6 +17,7 @@ import {
 import type { RosterEligibility } from '@/lib/eligibility';
 import { displayName, memberLabel, secondaryName } from '@/lib/member-name';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { EligibilitySummary, OverrideEditor } from './CompetitionEligibility';
 import { fitViewport } from './fit-viewport';
 import { MemberAvatar } from './MemberAvatar';
@@ -350,7 +352,7 @@ export function AssignmentEditor({
   const { role, experience, leadershipAtStart } = draft;
   const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const client = useQueryClient();
   const [saved, setSaved] = useState(new Set<number>());
   const [errors, setErrors] = useState<Failure[]>([]);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -362,18 +364,27 @@ export function AssignmentEditor({
     single ? experience : undefined,
     canCorrectLeadership(!!single, season, role) ? leadershipAtStart : undefined,
   );
-  async function saveDecision(eligible: boolean | null, reason: string) {
+  const assignments = useServerMutation({
+    mutationFn: () => saveAssignments(changes, season, saved, viewerId),
+    onSuccess({ successes, failures }) {
+      if (successes.size > saved.size) client.clear();
+      if (!failures.length) return onClose(successes.size);
+      setSaved(successes);
+      setErrors(failures);
+    },
+  });
+  const decision = useServerMutation({
+    mutationFn: (body: object) => saveRosterChange('/api/eligibility/override', 'PUT', body),
+    onSuccess(message) {
+      if (message && single) setErrors([{ member: single, message }]);
+      else if (!message) onClose('decision');
+    },
+  });
+  const saving = assignments.isPending || decision.isPending;
+
+  function saveDecision(eligible: boolean | null, reason: string) {
     if (!single || saving || changes.length) return;
-    setSaving(true);
-    const message = await saveRosterChange('/api/eligibility/override', 'PUT', {
-      seasonId: season.id,
-      userId: single.userId,
-      eligible,
-      reason,
-    });
-    setSaving(false);
-    if (message) setErrors([{ member: single, message }]);
-    else onClose('decision');
+    decision.mutate({ seasonId: season.id, userId: single.userId, eligible, reason });
   }
 
   function close() {
@@ -385,20 +396,10 @@ export function AssignmentEditor({
     setConfirmDiscard(true);
   }
 
-  async function save() {
-    setSaving(true);
+  function save() {
+    if (saving) return;
     setErrors([]);
-    try {
-      const { successes, failures } = await saveAssignments(changes, season, saved, viewerId);
-      if (failures.length === 0) {
-        onClose(successes.size);
-        return;
-      }
-      setSaved(successes);
-      setErrors(failures);
-    } finally {
-      setSaving(false);
-    }
+    assignments.mutate();
   }
 
   return (

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { expect, it, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { switchAuthUser } from '../lib/auth-client';
 import { navigateAfterAuth } from '../lib/auth-navigation';
 import { ImpersonationButton } from './ImpersonationButton';
@@ -11,7 +12,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 it('opens a fresh page after switching to the selected roster user', async () => {
   vi.mocked(switchAuthUser).mockResolvedValue(null);
-  render(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
+  renderDashboard(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
 
   const button = screen.getByRole('button', { name: 'View as user: Fixture Student' });
   fireEvent.click(button);
@@ -23,7 +24,7 @@ it('opens a fresh page after switching to the selected roster user', async () =>
 it('shows a failed stop and lets the maintainer retry', async () => {
   vi.mocked(switchAuthUser).mockResolvedValueOnce({});
   vi.mocked(switchAuthUser).mockResolvedValueOnce(null);
-  render(<ImpersonationButton />);
+  renderDashboard(<ImpersonationButton />);
 
   const button = screen.getByRole('button', { name: 'Stop impersonating' });
   fireEvent.click(button);
@@ -37,7 +38,7 @@ it('shows a failed stop and lets the maintainer retry', async () => {
 it('allows retry when the impersonation request rejects', async () => {
   vi.mocked(toast.error).mockClear();
   vi.mocked(switchAuthUser).mockRejectedValueOnce(new TypeError('Offline'));
-  render(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
+  renderDashboard(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
 
   const button = screen.getByRole('button', { name: 'View as user: Fixture Student' });
   fireEvent.click(button);

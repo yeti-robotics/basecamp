@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,29 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import type { BotStatus } from '@/lib/bot-settings';
+import { type BotStatus, safeBotStatus } from '@/lib/bot-status';
+import { useLiveQuery } from '@/lib/use-live-query';
 
 export type { BotStatus };
-
-function safeBotStatus(value: unknown): BotStatus | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const status = value as Record<string, unknown>;
-  if (
-    typeof status.desiredEnabled !== 'boolean' ||
-    typeof status.tokenConfigured !== 'boolean' ||
-    typeof status.statusMessage !== 'string' ||
-    !status.statusMessage.trim() ||
-    !['off', 'connecting', 'connected', 'failed'].includes(String(status.connection))
-  ) {
-    return null;
-  }
-  return {
-    desiredEnabled: status.desiredEnabled,
-    tokenConfigured: status.tokenConfigured,
-    connection: status.connection as BotStatus['connection'],
-    statusMessage: status.statusMessage,
-  };
-}
 
 const connectionLabels: Record<BotStatus['connection'], string> = {
   off: 'Off',
@@ -39,203 +21,178 @@ const connectionLabels: Record<BotStatus['connection'], string> = {
   failed: 'Connection failed',
 };
 
-export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
-  const [status, setStatus] = useState(initialStatus);
-  const [token, setToken] = useState('');
-  const [statusMessage, setStatusMessage] = useState(initialStatus.statusMessage);
-  const [pending, setPending] = useState(false);
+class BotAccessDenied extends Error {}
+
+async function statusFrom(response: Response) {
+  if (response.status === 401 || response.status === 403) throw new BotAccessDenied();
+  const status = response.ok ? safeBotStatus(await response.json()) : null;
+  if (!status) throw new Error('Bot status unavailable');
+  return status;
+}
+
+type Change =
+  | { setting: 'enabled'; enabled: boolean }
+  | { setting: 'status-message'; statusMessage: string }
+  | { setting: 'token' };
+
+function useBotSettings({
+  initialStatus,
+  updatedAt,
+}: {
+  initialStatus: BotStatus;
+  updatedAt?: number;
+}) {
+  const client = useQueryClient();
+  const tokenInput = useRef<HTMLInputElement>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [messageDraft, setMessageDraft] = useState<string | null>(null);
+  const [enabledDraft, setEnabledDraft] = useState<boolean | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+  const pending = pendingCount > 0;
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [statusSaved, setStatusSaved] = useState(false);
   const pendingRequests = useRef(new Set<string>());
+  const { queryKey, query } = useLiveQuery({
+    resource: 'settings/bot',
+    initialData: initialStatus,
+    updatedAt,
+    interval: 1000,
+    enabled: !pending,
+    read: async (signal) =>
+      statusFrom(await fetch('/api/settings/bot', { cache: 'no-store', signal })),
+  });
+  const status = query.data ?? initialStatus;
+  const statusMessage = messageDraft ?? status.statusMessage;
+  const isOn = enabledDraft ?? status.desiredEnabled;
+  const connection =
+    enabledDraft === null ? status.connection : enabledDraft ? 'connecting' : 'off';
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timeout: number;
-    const poll = async () => {
-      try {
-        const response = await fetch('/api/settings/bot', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (response.ok) {
-          const next = safeBotStatus(await response.json());
-          if (next && !controller.signal.aborted && pendingRequests.current.size === 0) {
-            setStatus(next);
-          }
-        }
-      } catch {
-        // A later poll can recover without exposing a server or Discord error.
-      } finally {
-        if (!controller.signal.aborted) timeout = window.setTimeout(poll, 1000);
+  const change = useMutation({
+    onMutate: () => client.cancelQueries({ queryKey }),
+    onSuccess(next, update) {
+      client.setQueryData(queryKey, next);
+      if (update.setting === 'token') setSaved(true);
+      if (update.setting === 'status-message') {
+        setMessageDraft(null);
+        setStatusSaved(true);
       }
-    };
-    if (status.connection === 'connected' || status.connection === 'off') {
-      timeout = window.setTimeout(poll, 1000);
-    } else {
-      void poll();
-    }
-    return () => {
-      controller.abort();
-      window.clearTimeout(timeout);
-    };
-  }, [status.connection]);
-
-  async function updateEnabled(enabled: boolean) {
-    const requestKey = `enabled:${enabled}`;
-    if (pendingRequests.current.has(requestKey)) return;
-    pendingRequests.current.add(requestKey);
-    setPending(true);
-    setError(null);
-    setSaved(false);
-    setStatusSaved(false);
-    setStatus((current) => ({
-      ...current,
-      desiredEnabled: enabled,
-      connection: enabled ? 'connecting' : 'off',
-    }));
-    try {
-      const response = await fetch('/api/settings/bot/enabled', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
-      });
-      if (!response.ok) throw new Error('request failed');
-      const next = safeBotStatus(await response.json());
-      if (!next) throw new Error('invalid status');
-      setStatus(next);
-    } catch {
-      setError('The bot setting could not be updated. Try again.');
-      try {
-        const response = await fetch('/api/settings/bot', { cache: 'no-store' });
-        if (response.ok) {
-          const next = safeBotStatus(await response.json());
-          if (next) setStatus(next);
-        }
-      } catch {
-        // Keep the neutral error if status could not be reloaded.
+    },
+    onError(_, update) {
+      setError(
+        {
+          enabled: 'The bot setting could not be updated. Try again.',
+          token: 'The token could not be saved. Check the encryption key and try again.',
+          'status-message': 'The status message could not be saved. Try again.',
+        }[update.setting],
+      );
+    },
+    onSettled(_data, _error, update) {
+      const requests = pendingRequests.current;
+      requests.delete(requestKey(update));
+      setPendingCount(requests.size);
+      if (!requests.size) {
+        setEnabledDraft(null);
+        void query.refetch();
       }
-    } finally {
-      pendingRequests.current.delete(requestKey);
-      setPending(pendingRequests.current.size > 0);
-    }
+    },
+    mutationFn: async ({ setting, ...values }: Change) => {
+      const body = setting === 'token' ? { token: tokenInput.current?.value } : values;
+      if (setting === 'token' && tokenInput.current) {
+        tokenInput.current.value = '';
+        setHasToken(false);
+      }
+      return statusFrom(
+        await fetch(`/api/settings/bot/${setting}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    },
+  });
+
+  function requestKey(update: Change) {
+    return update.setting === 'enabled' ? `enabled:${update.enabled}` : update.setting;
   }
 
-  async function saveToken(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pendingRequests.current.has('token') || !token.trim()) return;
-    pendingRequests.current.add('token');
-    setPending(true);
+  function save(update: Change) {
+    const key = requestKey(update);
+    const requests = pendingRequests.current;
+    if (requests.has(key)) return;
+    requests.add(key);
+    setPendingCount(requests.size);
     setError(null);
     setSaved(false);
     setStatusSaved(false);
-    try {
-      const response = await fetch('/api/settings/bot/token', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      if (!response.ok) throw new Error('request failed');
-      const next = safeBotStatus(await response.json());
-      if (!next) throw new Error('invalid status');
-      setStatus(next);
-      setToken('');
-      setSaved(true);
-    } catch {
-      setError('The token could not be saved. Check the encryption key and try again.');
-    } finally {
-      pendingRequests.current.delete('token');
-      setPending(pendingRequests.current.size > 0);
-    }
+    if (update.setting === 'enabled') setEnabledDraft(update.enabled);
+    change.mutate(update);
   }
 
-  async function saveStatusMessage(event: React.FormEvent<HTMLFormElement>) {
+  return {
+    status,
+    denied: query.error instanceof BotAccessDenied,
+    error,
+    pending,
+    statusMessage,
+    isOn,
+    connection,
+    save,
+    hasToken,
+    setHasToken,
+    tokenInput,
+    setMessageDraft,
+    statusSaved,
+    saved,
+  };
+}
+
+export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: number }) {
+  const {
+    status,
+    denied,
+    error,
+    pending,
+    statusMessage,
+    isOn,
+    connection,
+    save,
+    hasToken,
+    setHasToken,
+    tokenInput,
+    setMessageDraft,
+    statusSaved,
+    saved,
+  } = useBotSettings(props);
+  function updateEnabled(enabled: boolean) {
+    return save({ setting: 'enabled', enabled });
+  }
+
+  function saveToken(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nextMessage = statusMessage.trim();
-    if (pendingRequests.current.has('status-message') || !nextMessage || nextMessage.length > 128) {
-      return;
-    }
-    pendingRequests.current.add('status-message');
-    setPending(true);
-    setError(null);
-    setSaved(false);
-    setStatusSaved(false);
-    try {
-      const response = await fetch('/api/settings/bot/status-message', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statusMessage: nextMessage }),
-      });
-      if (!response.ok) throw new Error('request failed');
-      const next = safeBotStatus(await response.json());
-      if (!next) throw new Error('invalid status');
-      setStatus(next);
-      setStatusMessage(next.statusMessage);
-      setStatusSaved(true);
-    } catch {
-      setError('The status message could not be saved. Try again.');
-    } finally {
-      pendingRequests.current.delete('status-message');
-      setPending(pendingRequests.current.size > 0);
-    }
+    if (hasToken) void save({ setting: 'token' });
   }
 
-  const isOn = status.desiredEnabled;
+  function saveStatusMessage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = statusMessage.trim();
+    if (message && message.length <= 128)
+      void save({ setting: 'status-message', statusMessage: message });
+  }
+
+  if (denied) {
+    return <p role="alert">Bot settings are unavailable. Check your access with a Team Admin.</p>;
+  }
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle>Interactive Discord bot</CardTitle>
-            <CardDescription>
-              Control the bot connection used for Discord commands. The Basecamp portal and API
-              remain available when the bot is off.
-            </CardDescription>
-          </div>
-          <Badge variant={status.connection === 'failed' ? 'destructive' : 'outline'}>
-            {connectionLabels[status.connection]}
-          </Badge>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <Label htmlFor="bot-enabled">Bot connection</Label>
-            <p className="text-sm text-muted-foreground">
-              {isOn
-                ? 'The bot is set to start and will reconnect after an API restart.'
-                : 'The bot is disabled and will stay off after an API restart.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">{isOn ? 'Enabled' : 'Disabled'}</span>
-            <Switch
-              id="bot-enabled"
-              aria-label="Enable Discord bot"
-              checked={isOn}
-              disabled={!status.tokenConfigured}
-              onCheckedChange={(checked) => void updateEnabled(checked)}
-            />
-          </div>
-        </CardContent>
-        {status.connection === 'failed' && isOn ? (
-          <CardContent className="border-t pt-4">
-            <Alert variant="destructive">
-              <AlertTitle>Discord could not connect</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                Check the saved bot token, then retry the connection.
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => void updateEnabled(true)}
-                >
-                  Retry connection
-                </Button>
-              </AlertDescription>
-            </Alert>
-          </CardContent>
-        ) : null}
-      </Card>
+      <ConnectionCard
+        isOn={isOn}
+        connection={connection}
+        tokenConfigured={status.tokenConfigured}
+        pending={pending}
+        updateEnabled={updateEnabled}
+      />
 
       <Card>
         <CardHeader>
@@ -253,7 +210,7 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
                 id="bot-status-message"
                 value={statusMessage}
                 maxLength={128}
-                onChange={(event) => setStatusMessage(event.target.value)}
+                onChange={(event) => setMessageDraft(event.target.value)}
                 disabled={pending}
               />
               <p className="text-xs text-muted-foreground">128 characters maximum.</p>
@@ -286,8 +243,8 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
                 id="bot-token"
                 type="password"
                 autoComplete="new-password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
+                ref={tokenInput}
+                onChange={(event) => setHasToken(Boolean(event.target.value.trim()))}
                 placeholder={
                   status.tokenConfigured ? 'Enter a replacement token' : 'Paste bot token'
                 }
@@ -297,7 +254,7 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
                 {status.tokenConfigured ? 'Token saved' : 'No token saved'}
               </p>
             </div>
-            <Button type="submit" disabled={pending || !token.trim()}>
+            <Button type="submit" disabled={pending || !hasToken}>
               {pending ? 'Saving…' : 'Save token'}
             </Button>
             {saved ? (
@@ -316,5 +273,74 @@ export function BotSettings({ initialStatus }: { initialStatus: BotStatus }) {
         </Alert>
       ) : null}
     </div>
+  );
+}
+
+function ConnectionCard({
+  isOn,
+  connection,
+  tokenConfigured,
+  pending,
+  updateEnabled,
+}: {
+  isOn: boolean;
+  connection: BotStatus['connection'];
+  tokenConfigured: boolean;
+  pending: boolean;
+  updateEnabled: (enabled: boolean) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle>Interactive Discord bot</CardTitle>
+          <CardDescription>
+            Control the bot connection used for Discord commands. The Basecamp portal and API remain
+            available when the bot is off.
+          </CardDescription>
+        </div>
+        <Badge variant={connection === 'failed' ? 'destructive' : 'outline'}>
+          {connectionLabels[connection]}
+        </Badge>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <Label htmlFor="bot-enabled">Bot connection</Label>
+          <p className="text-sm text-muted-foreground">
+            {isOn
+              ? 'The bot is set to start and will reconnect after an API restart.'
+              : 'The bot is disabled and will stay off after an API restart.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-muted-foreground">{isOn ? 'Enabled' : 'Disabled'}</span>
+          <Switch
+            id="bot-enabled"
+            aria-label="Enable Discord bot"
+            checked={isOn}
+            disabled={!tokenConfigured}
+            onCheckedChange={updateEnabled}
+          />
+        </div>
+      </CardContent>
+      {connection === 'failed' && isOn ? (
+        <CardContent className="border-t pt-4">
+          <Alert variant="destructive">
+            <AlertTitle>Discord could not connect</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              Check the saved bot token, then retry the connection.
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => void updateEnabled(true)}
+              >
+                Retry connection
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </CardContent>
+      ) : null}
+    </Card>
   );
 }

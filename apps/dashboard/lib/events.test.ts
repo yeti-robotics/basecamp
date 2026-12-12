@@ -50,7 +50,7 @@ it('forwards the session cookie and returns the events', async () => {
   expect(global.fetch).toHaveBeenCalledWith(
     'http://localhost:8000/api/events',
     expect.objectContaining({
-      headers: { cookie: 'better-auth.session_token=valid' },
+      headers: new Headers({ cookie: 'better-auth.session_token=valid' }),
       cache: 'no-store',
     }),
   );

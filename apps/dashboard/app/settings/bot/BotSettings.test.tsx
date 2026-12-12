@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { BotSettings, type BotStatus } from './BotSettings';
 
 const status: BotStatus = {
@@ -14,7 +15,7 @@ beforeEach(() => {
 });
 
 it('shows whether the token is configured and the observed connection state', () => {
-  render(
+  renderDashboard(
     <BotSettings initialStatus={{ ...status, tokenConfigured: true, connection: 'connected' }} />,
   );
   expect(screen.getByText('Token saved')).toBeInTheDocument();
@@ -25,7 +26,7 @@ it('shows whether the token is configured and the observed connection state', ()
 it('saves a write-only token without enabling the bot and clears the input', async () => {
   const savedStatus = { ...status, tokenConfigured: true };
   global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => savedStatus }) as Mock;
-  render(<BotSettings initialStatus={status} />);
+  renderDashboard(<BotSettings initialStatus={status} />);
   fireEvent.change(screen.getByLabelText('Discord bot token'), {
     target: { value: 'plain-secret-token' },
   });
@@ -59,7 +60,7 @@ it('enables after token setup, displays connection states, and disables cleanly'
     .mockResolvedValueOnce({ ok: true, json: async () => connecting })
     .mockResolvedValueOnce({ ok: true, json: async () => connected })
     .mockResolvedValueOnce({ ok: true, json: async () => off });
-  render(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
+  renderDashboard(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
 
   fireEvent.click(screen.getByRole('switch', { name: 'Enable Discord bot' }));
   await waitFor(() => expect(screen.getByText('Connecting')).toBeInTheDocument());
@@ -87,15 +88,16 @@ it('allows disabling while an enable request is still pending', async () => {
       json: async () => ({
         ...status,
         tokenConfigured: true,
-        desiredEnabled: true,
-        connection: 'connecting',
+        desiredEnabled: false,
+        connection: 'off',
       }),
     });
   }) as Mock;
-  render(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
+  renderDashboard(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
   const toggle = screen.getByRole('switch', { name: 'Enable Discord bot' });
   fireEvent.click(toggle);
   fireEvent.click(toggle);
+  await waitFor(() => expect(pending).toHaveLength(2));
   const writes = (global.fetch as Mock).mock.calls.filter(
     ([url]) => url === '/api/settings/bot/enabled',
   );
@@ -106,6 +108,7 @@ it('allows disabling while an enable request is still pending', async () => {
   const resolveEnable = pending[0];
   const resolveDisable = pending[1];
   if (!resolveEnable || !resolveDisable) throw new Error('Expected enable and disable requests');
+  resolveDisable({ ok: true, json: async () => ({ ...status, tokenConfigured: true }) });
   resolveEnable({
     ok: true,
     json: async () => ({
@@ -115,7 +118,7 @@ it('allows disabling while an enable request is still pending', async () => {
       connection: 'connected',
     }),
   });
-  resolveDisable({ ok: true, json: async () => ({ ...status, tokenConfigured: true }) });
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
   await waitFor(() => expect(screen.getByText('Off')).toBeInTheDocument());
 });
 
@@ -138,7 +141,7 @@ it('shows a safe failure state and retries with the saved setting', async () => 
       }),
     })
     .mockResolvedValue({ ok: true, json: async () => connected }) as Mock;
-  render(
+  renderDashboard(
     <BotSettings
       initialStatus={{
         desiredEnabled: true,
@@ -160,7 +163,9 @@ it('shows a safe failure state and retries with the saved setting', async () => 
 it('saves a custom Discord status message', async () => {
   const saved = { ...status, statusMessage: 'Scrimmage tonight' };
   global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => saved }) as Mock;
-  render(<BotSettings initialStatus={{ ...status, statusMessage: 'YETI ARE YOU READY?' }} />);
+  renderDashboard(
+    <BotSettings initialStatus={{ ...status, statusMessage: 'YETI ARE YOU READY?' }} />,
+  );
 
   const input = screen.getByLabelText('Status message');
   expect(input).toHaveValue('YETI ARE YOU READY?');
@@ -183,10 +188,75 @@ it('saves a custom Discord status message', async () => {
 
 it('supports keyboard use of the shadcn switch', () => {
   global.fetch = vi.fn(() => new Promise(() => undefined)) as Mock;
-  render(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
+  renderDashboard(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
   const toggle = screen.getByRole('switch', { name: 'Enable Discord bot' });
   toggle.focus();
   expect(toggle).toHaveFocus();
   expect(toggle).toBeEnabled();
   expect(toggle).toHaveAttribute('type', 'button');
+});
+
+it('preserves a draft across server refreshes and ignores older snapshots', async () => {
+  const now = Date.now();
+  const { rerender } = renderDashboard(<BotSettings initialStatus={status} updatedAt={now} />);
+  const input = screen.getByLabelText('Status message');
+  fireEvent.change(input, { target: { value: 'Unsaved status' } });
+  rerender(
+    <BotSettings
+      initialStatus={{ ...status, tokenConfigured: true, statusMessage: 'New status' }}
+      updatedAt={now + 500}
+    />,
+  );
+  expect(await screen.findByText('Token saved')).toBeVisible();
+  rerender(<BotSettings initialStatus={status} updatedAt={now - 500} />);
+  expect(screen.getByText('Token saved')).toBeVisible();
+  expect(input).toHaveValue('Unsaved status');
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+it('forgets a failed token draft and reconciles with a single status request', async () => {
+  (global.fetch as Mock).mockResolvedValueOnce({ ok: false, status: 403 });
+  renderDashboard(<BotSettings initialStatus={status} />);
+  fireEvent.change(screen.getByLabelText('Discord bot token'), { target: { value: 'test-token' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The token could not be saved');
+  expect(screen.getByLabelText('Discord bot token')).toHaveValue('');
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.fetch).toHaveBeenLastCalledWith(
+    '/api/settings/bot',
+    expect.objectContaining({ cache: 'no-store' }),
+  );
+});
+
+it('skips hidden polls, refetches once on return and aborts the request when unmounted', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    (global.fetch as Mock).mockReturnValueOnce(new Promise(() => {}));
+    const { unmount } = renderDashboard(
+      <BotSettings initialStatus={status} updatedAt={Date.now()} />,
+    );
+    act(() => vi.advanceTimersByTime(3000));
+    expect(global.fetch).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(global.fetch).toHaveBeenCalledOnce();
+    const signal: AbortSignal = (global.fetch as Mock).mock.calls[0]?.[1].signal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it('removes settings when a poll detects revoked access', async () => {
+  (global.fetch as Mock).mockResolvedValueOnce({ ok: false, status: 403 });
+  renderDashboard(<BotSettings initialStatus={status} />);
+  act(() => window.dispatchEvent(new Event('visibilitychange')));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Bot settings are unavailable');
+  expect(screen.queryByLabelText('Discord bot token')).not.toBeInTheDocument();
 });

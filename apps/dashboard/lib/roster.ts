@@ -1,6 +1,4 @@
-import { headers } from 'next/headers';
-
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
+import { apiFetch } from './api-server';
 
 export interface RosterSeason {
   id: number;
@@ -42,36 +40,34 @@ export interface MemberProfile {
   preferredName: string | null;
 }
 
-async function apiRequest(path: string, cookie: string) {
-  return fetch(`${apiInternalUrl}/api/roster${path}`, {
-    headers: { cookie },
-    cache: 'no-store',
-  });
-}
-
 export async function getMemberProfile(): Promise<MemberProfile | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-  const response = await apiRequest('/profile', cookie);
+  const response = await apiFetch('/api/roster/profile');
+  if (response.status === 401) return null;
   if (!response.ok) throw new Error(`Could not load member profile (${response.status})`);
   return (await response.json()) as MemberProfile | null;
 }
 
 export async function getOwnRosterMembership(): Promise<RosterMember | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-
-  const response = await apiRequest('/me', cookie);
+  const response = await apiFetch('/api/roster/me');
+  if (response.status === 401) return null;
   if (!response.ok) throw new Error(`Could not load roster membership (${response.status})`);
   return (await response.json()) as RosterMember | null;
 }
 
-export async function getRosterView(selectedSeasonId?: number): Promise<RosterView | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-
+export async function getActiveRosterMembers(): Promise<RosterMember[] | null> {
   try {
-    const response = await apiRequest('/current', cookie);
+    const response = await apiFetch('/api/roster/current');
+    if (!response.ok) return null;
+    const { members } = (await response.json()) as Pick<RosterView, 'members'>;
+    return members.filter((member) => member.state === 'active');
+  } catch {
+    return null;
+  }
+}
+
+export async function getRosterView(selectedSeasonId?: number): Promise<RosterView | null> {
+  try {
+    const response = await apiFetch('/api/roster/current');
     if (response.status === 403) {
       return {
         season: null,
@@ -83,16 +79,15 @@ export async function getRosterView(selectedSeasonId?: number): Promise<RosterVi
     }
     if (!response.ok) return null;
     let current = (await response.json()) as Omit<RosterView, 'ownMember'>;
-    if (current.canManage) {
-      const withRemoved = await apiRequest('/current?includeRemoved=true', cookie);
+    if (current.canManage && !selectedSeasonId) {
+      const withRemoved = await apiFetch('/api/roster/current?includeRemoved=true');
       if (withRemoved.ok) {
         current = (await withRemoved.json()) as Omit<RosterView, 'ownMember'>;
       }
     }
     if (selectedSeasonId && current.canManage) {
-      const historical = await apiRequest(
-        `/seasons/${selectedSeasonId}?includeRemoved=true`,
-        cookie,
+      const historical = await apiFetch(
+        `/api/roster/seasons/${selectedSeasonId}?includeRemoved=true`,
       );
       if (historical.ok) {
         const past = (await historical.json()) as Pick<RosterView, 'season' | 'members'>;

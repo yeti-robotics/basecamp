@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { navigateAfterAuth } from '../../lib/auth-navigation';
 import { ProfileSetup } from './profile-setup';
 
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 
 it('saves a new preferred name and returns to the dashboard', async () => {
-  render(<ProfileSetup firstName="" lastName="" />);
+  renderDashboard(<ProfileSetup firstName="" lastName="" />);
   fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
     target: { value: 'Sam' },
   });
@@ -35,7 +36,7 @@ it('saves a new preferred name and returns to the dashboard', async () => {
 });
 
 it('submits the visible name when the browser fills the input without a React change event', async () => {
-  render(<ProfileSetup firstName="" lastName="" />);
+  renderDashboard(<ProfileSetup firstName="" lastName="" />);
   screen.getByRole<HTMLInputElement>('textbox', { name: 'First name' }).value = 'Sam';
   screen.getByLabelText<HTMLInputElement>('Last name').value = 'Rivers';
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
@@ -52,7 +53,7 @@ it('lets members edit their name and reports save errors', async () => {
     ok: false,
     json: async () => ({ message: 'Use 80 characters or fewer for your full name.' }),
   }) as Mock;
-  render(<ProfileSetup firstName="Sam" lastName="Rivers" editing />);
+  renderDashboard(<ProfileSetup firstName="Sam" lastName="Rivers" editing />);
 
   expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
@@ -73,7 +74,7 @@ it('explains a profile response that does not confirm the saved name', async () 
     ok: true,
     json: async () => null,
   }) as Mock;
-  render(<ProfileSetup firstName="" lastName="" />);
+  renderDashboard(<ProfileSetup firstName="" lastName="" />);
   fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
     target: { value: 'Sam' },
   });
@@ -86,7 +87,7 @@ it('explains a profile response that does not confirm the saved name', async () 
 
 it('explains when the profile API cannot be reached', async () => {
   global.fetch = vi.fn().mockRejectedValue(new Error('offline')) as Mock;
-  render(<ProfileSetup firstName="" lastName="" />);
+  renderDashboard(<ProfileSetup firstName="" lastName="" />);
   fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
     target: { value: 'Sam' },
   });

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { SignInForm } from '../app/auth/components/SignInForm';
 import { SignOutButton } from '../app/SignOutButton';
 import { authClient } from '../lib/auth-client';
@@ -22,7 +23,7 @@ it('explicitly navigates to the Discord authorization URL after starting sign-in
     data: { url: 'https://discord.com/oauth2/authorize', redirect: false },
     error: null,
   } as Awaited<ReturnType<typeof social>>);
-  render(<SignInForm redirectUrl="/" />);
+  renderDashboard(<SignInForm redirectUrl="/" />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }));
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith('https://discord.com/oauth2/authorize'),
@@ -39,7 +40,7 @@ it('shows sign-in errors and enables retry instead of leaving the button stuck',
   social.mockResolvedValue({ data: null, error: { message: 'Discord unavailable' } } as Awaited<
     ReturnType<typeof social>
   >);
-  render(<SignInForm />);
+  renderDashboard(<SignInForm />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Discord unavailable');
   expect(toast.error).toHaveBeenCalledWith('Could not sign in', {
@@ -53,7 +54,7 @@ it('shows an error if a sign-in response has no authorization URL', async () => 
   social.mockResolvedValue({ data: null, error: null } as unknown as Awaited<
     ReturnType<typeof social>
   >);
-  render(<SignInForm />);
+  renderDashboard(<SignInForm />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('could not be started');
   expect(navigate).not.toHaveBeenCalled();
@@ -67,7 +68,7 @@ it('shows navigation failures instead of silently leaving sign-in pending', asyn
   navigate.mockImplementationOnce(() => {
     throw new Error('Navigation blocked');
   });
-  render(<SignInForm />);
+  renderDashboard(<SignInForm />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Navigation blocked');
   expect(screen.getByRole('button', { name: 'Sign in with Discord' })).toBeEnabled();
@@ -78,7 +79,7 @@ it('rejects external callback paths', async () => {
     data: { url: 'https://discord.com/oauth2/authorize', redirect: false },
     error: null,
   } as Awaited<ReturnType<typeof social>>);
-  render(<SignInForm redirectUrl="/\\external.example" />);
+  renderDashboard(<SignInForm redirectUrl="/\\external.example" />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }));
   await waitFor(() =>
     expect(social).toHaveBeenCalledWith(expect.objectContaining({ callbackURL: '/' })),
@@ -89,7 +90,7 @@ it('redirects to the sign-in page only after successful sign-out', async () => {
   signOut.mockResolvedValue({ data: { success: true }, error: null } as Awaited<
     ReturnType<typeof signOut>
   >);
-  render(<SignOutButton />);
+  renderDashboard(<SignOutButton />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign out of Basecamp' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/auth'));
 });
@@ -98,7 +99,7 @@ it('shows sign-out errors and enables retry', async () => {
   signOut.mockResolvedValue({ data: null, error: { message: 'Sign out unavailable' } } as Awaited<
     ReturnType<typeof signOut>
   >);
-  render(<SignOutButton />);
+  renderDashboard(<SignOutButton />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign out of Basecamp' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign out unavailable');
   expect(toast.error).toHaveBeenCalledWith('Could not sign out', {

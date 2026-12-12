@@ -1,7 +1,5 @@
-import { headers } from 'next/headers';
 import { cache } from 'react';
-
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
+import { apiFetch } from './api-server';
 
 export interface Season {
   id: number;
@@ -26,15 +24,8 @@ type SeasonResult =
   | { status: 'unauthenticated' | 'forbidden' | 'unavailable' };
 
 async function loadSeasons(): Promise<SeasonResult> {
-  const requestHeaders = await headers();
-  const cookie = requestHeaders.get('cookie');
-  if (!cookie) return { status: 'unauthenticated' };
-
   try {
-    const response = await fetch(`${apiInternalUrl}/api/seasons`, {
-      headers: { cookie },
-      cache: 'no-store',
-    });
+    const response = await apiFetch(`/api/seasons`);
     if (response.status === 401) return { status: 'unauthenticated' };
     if (response.status === 403) return { status: 'forbidden' };
     if (!response.ok) throw new Error(`Season request failed (${response.status})`);

@@ -113,7 +113,7 @@ jobs:
       - name: Install Chromium for browser tests
         run: pnpm --filter web exec playwright install --with-deps chromium
 
-      - name: Test preferred-name onboarding in Chromium
+      - name: Test dashboard streaming, polling and navigation in Chromium
         run: pnpm --filter web test:browser
 
   coverage:

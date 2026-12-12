@@ -9,6 +9,7 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { useOpportunityPanel, useOutreachAction } from './queries';
 
 const swapResult = {
   accepted: 'Swap accepted',
@@ -32,30 +33,23 @@ export function SwapRequests({
   swaps: OutreachSwap[];
   onChanged: () => void;
 }) {
-  const [candidates, setCandidates] = useState<OutreachPerson[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const { run, pending: busy, error } = useOutreachAction();
   const path = `/${eventId}`;
   const pending = swaps.filter((swap) => swap.status === 'pending');
   const latest = swaps[0];
   const canSend = canRequest && !pending.some((swap) => swap.direction === 'outgoing');
 
-  async function run(operation: () => Promise<void>) {
-    setBusy(true);
-    setError('');
-    try {
-      await operation();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not update the swap.');
-    } finally {
-      setBusy(false);
-    }
+  function changed() {
+    setOpen(false);
+    onChanged();
   }
 
   function resolve(swap: OutreachSwap, action: 'accept' | 'decline' | 'cancel') {
     void run(async () => {
       await outreachRequest(`${path}/swaps/${swap.id}/${action}`, outreachBody('POST'));
-      onChanged();
+      changed();
+      return { events: [eventId] };
     });
   }
 
@@ -111,77 +105,94 @@ export function SwapRequests({
       {pending.length === 0 && latest && latest.status !== 'pending' && (
         <p role="status">{swapResult[latest.status]}</p>
       )}
-      {canSend && candidates === null && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!ready || busy}
-          onClick={() =>
-            void run(async () => {
-              setCandidates(await outreachRequest<OutreachPerson[]>(`${path}/swap-candidates`));
-            })
-          }
-        >
+      {canSend && !open && (
+        <Button size="sm" variant="outline" disabled={!ready || busy} onClick={() => setOpen(true)}>
           Request swap
         </Button>
       )}
-      {canSend && candidates !== null && (
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const incomingUserId = new FormData(event.currentTarget).get('replacement');
-            void run(async () => {
+      {canSend && open && (
+        <ReplacementPicker
+          eventId={eventId}
+          busy={busy}
+          close={() => setOpen(false)}
+          send={(incomingUserId) => {
+            run(async () => {
               await outreachRequest(`${path}/swaps`, outreachBody('POST', { incomingUserId }));
-              setCandidates(null);
-              onChanged();
+              changed();
+              return { events: [eventId] };
             });
           }}
-        >
-          {candidates.length > 0 ? (
-            <>
-              <p>You keep your spot until your replacement accepts.</p>
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="grid gap-1 font-medium">
-                  Replacement
-                  <select
-                    name="replacement"
-                    className="h-9 rounded-lg border border-input bg-background px-3"
-                    defaultValue=""
-                    required
-                  >
-                    <option value="">Choose a student</option>
-                    {candidates.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <Button type="submit" size="sm" disabled={busy}>
-                  Send swap request
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setCandidates(null)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <p>No eligible replacements are available.</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => setCandidates(null)}>
-                Close
-              </Button>
-            </div>
-          )}
-        </form>
+        />
       )}
     </section>
+  );
+}
+
+function ReplacementPicker({
+  eventId,
+  busy,
+  close,
+  send,
+}: {
+  eventId: number;
+  busy: boolean;
+  close: () => void;
+  send: (incomingUserId: string) => void;
+}) {
+  const picker = useOpportunityPanel<OutreachPerson[]>(eventId, 'swap-candidates');
+  if (picker.isError)
+    return (
+      <p role="alert">
+        {picker.error.message} <Button onClick={close}>Close</Button>
+      </p>
+    );
+  if (picker.isPending) return <p role="status">Loading replacements…</p>;
+  const candidates = picker.data;
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const incomingUserId = new FormData(event.currentTarget).get('replacement');
+        if (typeof incomingUserId === 'string') send(incomingUserId);
+      }}
+    >
+      {candidates.length > 0 ? (
+        <>
+          <p>You keep your spot until your replacement accepts.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 font-medium">
+              Replacement
+              <select
+                name="replacement"
+                className="h-9 rounded-lg border border-input bg-background px-3"
+                defaultValue=""
+                required
+              >
+                <option value="">Choose a student</option>
+                {candidates.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" size="sm" disabled={busy}>
+              Send swap request
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>No eligible replacements are available.</p>
+          <Button type="button" size="sm" variant="outline" onClick={close}>
+            Close
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }

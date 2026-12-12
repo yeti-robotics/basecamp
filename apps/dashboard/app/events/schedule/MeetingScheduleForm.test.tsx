@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { MeetingScheduleForm } from './MeetingScheduleForm';
 
 const seasons = [{ id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' }];
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 function setup(availableSeasons = seasons) {
-  render(
+  renderDashboard(
     <MeetingScheduleForm seasons={availableSeasons} preferredSeasonId={1} today="2026-12-15" />,
   );
   fireEvent.change(screen.getByLabelText('Meeting name'), { target: { value: 'Practice' } });

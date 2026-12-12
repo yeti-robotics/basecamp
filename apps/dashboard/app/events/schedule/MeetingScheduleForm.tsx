@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Season } from '@/lib/seasons';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
 type Range = { startsOn: string; endsOn: string };
@@ -286,7 +287,14 @@ export function MeetingScheduleForm({
   } | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const [pending, setPending] = useState(false);
+  const { mutate: submit, isPending: pending } = useServerMutation({
+    mutationFn: submitSchedule,
+    onSuccess: (result) => {
+      if ('preview' in result) setPreview(result.preview);
+      else setPublished(result.published);
+    },
+    onError: (error) => showError(error.message),
+  });
   const [attempted, setAttempted] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const [error, setError] = useState('');
@@ -345,50 +353,44 @@ export function MeetingScheduleForm({
     focusById(`schedule-period-${restored.id}`);
   }
 
-  async function submit(mode: 'preview' | 'publish') {
-    if (pending) return;
-    setPending(true);
+  async function submitSchedule(mode: 'preview' | 'publish') {
     setError('');
-    try {
-      const response = await fetch(
-        mode === 'preview' ? '/api/events/recurring/preview' : '/api/events/recurring',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            seasonId: season.id,
+    const response = await fetch(
+      mode === 'preview' ? '/api/events/recurring/preview' : '/api/events/recurring',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seasonId: season.id,
+          name,
+          location,
+          periods: periods.map(({ startsOn, endsOn, times }) => ({
+            startsOn,
+            endsOn,
+            times: times.map(({ days, startsAt, endsAt }) => ({ days, startsAt, endsAt })),
+          })),
+          breaks: breaks.map(({ name, startsOn, endsOn }) => ({
             name,
-            location,
-            periods: periods.map(({ startsOn, endsOn, times }) => ({
-              startsOn,
-              endsOn,
-              times: times.map(({ days, startsAt, endsAt }) => ({ days, startsAt, endsAt })),
-            })),
-            breaks: breaks.map(({ name, startsOn, endsOn }) => ({
-              name,
-              startsOn,
-              endsOn: endsOn || startsOn,
-            })),
-          }),
-        },
+            startsOn,
+            endsOn: endsOn || startsOn,
+          })),
+        }),
+      },
+    ).catch(() => {
+      throw new Error('Basecamp could not reach the calendar service. Try again.');
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) {
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'Try again in a moment.',
       );
-      const result = await response.json();
-      if (!response.ok) {
-        showError(typeof result.message === 'string' ? result.message : 'Try again in a moment.');
-      } else if (mode === 'preview') {
-        setPreview(result);
-      } else {
-        setPublished(result);
-      }
-    } catch {
-      showError('Basecamp could not reach the calendar service. Try again.');
-    } finally {
-      setPending(false);
     }
+    return mode === 'preview' ? { preview: result } : { published: result };
   }
 
   function previewSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setAttempted(true);
     if (
       periods.some((period) =>

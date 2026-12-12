@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
 
@@ -45,7 +46,17 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const { mutate, isPending: pending } = useServerMutation({
+    mutationFn: persist,
+    onError: (error) => setError(error.message),
+    onSuccess: () => {
+      if (!editing) {
+        document.cookie = 'basecamp-welcome=1; Path=/; Max-Age=60; SameSite=Lax';
+      }
+      // Re-run the member gate with the saved profile in a fresh document.
+      navigateAfterAuth('/', 'replace');
+    },
+  });
 
   const inputHeight = editing ? 'h-10' : 'h-11';
   const readOnly = !ready || pending;
@@ -53,8 +64,9 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   // The server-rendered form can appear before React attaches its submit handler.
   useEffect(() => setReady(true), []);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const data = new FormData(event.currentTarget);
     const firstName = String(data.get('firstName') ?? '').trim();
     const lastName = String(data.get('lastName') ?? '').trim();
@@ -63,32 +75,26 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
       return;
     }
     setError('');
-    setPending(true);
-    try {
-      const response = await fetch('/api/roster/profile', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ firstName, lastName }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(typeof result.message === 'string' ? result.message : 'Could not save your name.');
-        return;
-      }
-      const saved = (await response.json().catch(() => null)) as { preferredName?: string } | null;
-      if (!saved?.preferredName) {
-        setError('Could not save your name.');
-        return;
-      }
-      if (!editing) {
-        document.cookie = 'basecamp-welcome=1; Path=/; Max-Age=60; SameSite=Lax';
-      }
-      // Re-run the member gate with the saved profile in a fresh document.
-      navigateAfterAuth('/', 'replace');
-    } catch {
-      setError('Could not save your name. Check your connection and try again.');
-    } finally {
-      setPending(false);
+    mutate({ firstName, lastName });
+  }
+
+  async function persist({ firstName, lastName }: { firstName: string; lastName: string }) {
+    const response = await fetch('/api/roster/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ firstName, lastName }),
+    }).catch(() => {
+      throw new Error('Could not save your name. Check your connection and try again.');
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(
+        typeof result?.message === 'string' ? result.message : 'Could not save your name.',
+      );
+    }
+    const saved = (await response.json().catch(() => null)) as { preferredName?: string } | null;
+    if (!saved?.preferredName) {
+      throw new Error('Could not save your name.');
     }
   }
 

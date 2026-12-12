@@ -1,26 +1,18 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { type AbsenceDecision, saveAbsence } from '@/lib/absence-requests';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 export function ReviewAbsence({ id }: { id: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function decide(decision: AbsenceDecision) {
-    setBusy(true);
-    setError(null);
-    const failure = await saveAbsence(`/${id}`, 'PATCH', { decision });
-    if (failure) {
-      setError(failure);
-      setBusy(false);
-      return;
-    }
-    router.refresh();
-  }
+  const review = useServerMutation({
+    mutationFn: (decision: AbsenceDecision) => saveAbsence(`/${id}`, 'PATCH', { decision }),
+    onSuccess: () => router.refresh(),
+  });
+  const { error, mutate: decide } = review;
+  const busy = review.isPending || (review.isSuccess && !error);
 
   return (
     <div className="space-y-2">
@@ -45,7 +37,7 @@ export function ReviewAbsence({ id }: { id: number }) {
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error.message}
         </p>
       )}
     </div>

@@ -465,6 +465,7 @@ export function ProgramSchedule(props: ScheduleProps) {
       setResults(reports);
       setSelected([]);
       await refresh();
+      return { events: [...selectedIds] };
     });
   }
   function row(session: OutreachOpportunity) {

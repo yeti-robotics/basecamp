@@ -1,10 +1,9 @@
 'use client';
 
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import type { AttendanceHistoryEntry } from '@/lib/attendance-records';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { toLocalDateTimeInput } from '@/lib/dates';
 import {
@@ -15,6 +14,8 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { useRecordHistory } from '@/lib/record-history';
+import { useOpportunityPanel, useOutreachAction } from './queries';
 
 export function Participants({
   opportunity,
@@ -27,85 +28,50 @@ export function Participants({
   canCredit: boolean;
   onChanged: () => void;
 }) {
-  const [participants, setParticipants] = useState<OutreachParticipant[] | null>(null);
-  const [eligible, setEligible] = useState<OutreachPerson[]>([]);
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [history, setHistory] = useState<{
-    userId: string;
-    entries: AttendanceHistoryEntry[];
-  } | null>(null);
+  const [historyId, setHistoryId] = useState<number | null>(null);
   const path = `/${opportunity.id}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    const options = { signal: controller.signal };
-    Promise.all([
-      outreachRequest<OutreachParticipant[]>(`${path}/participants`, options),
-      canChange ? outreachRequest<OutreachPerson[]>(`${path}/eligible-participants`, options) : [],
-    ])
-      .then(([rows, members]) => {
-        if (!controller.signal.aborted) {
-          setParticipants(rows);
-          setEligible(members);
-        }
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) setError(error.message);
-      });
-    return () => controller.abort();
-  }, [path, canChange]);
+  const rows = useOpportunityPanel<OutreachParticipant[]>(opportunity.id, 'participants');
+  const picker = useOpportunityPanel<OutreachPerson[]>(
+    opportunity.id,
+    'eligible-participants',
+    canChange,
+  );
+  const participants = rows.isError ? undefined : rows.data;
+  const history = useRecordHistory(historyId ? String(historyId) : null);
+  const { run, pending, error } = useOutreachAction();
 
-  async function action(operation: () => Promise<unknown>, refresh = true) {
-    setError('');
-    setPending(true);
-    try {
-      await operation();
-      if (refresh) {
-        setParticipants(await outreachRequest<OutreachParticipant[]>(`${path}/participants`));
-        setEditing(null);
-        setHistory(null);
-        onChanged();
-      }
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Participant changes could not be saved.');
-    } finally {
-      setPending(false);
-    }
+  function action(operation: () => Promise<number | null>) {
+    run(async () => {
+      const record = await operation();
+      setEditing(null);
+      setHistoryId(null);
+      onChanged();
+      return { events: [opportunity.id], records: [record] };
+    });
   }
 
   const participantPath = (userId: string) => `${path}/participants/${encodeURIComponent(userId)}`;
   const add = (userId: string) =>
-    action(() =>
-      outreachRequest(participantPath(userId), outreachBody('POST', { registered: true })),
-    );
+    action(async () => {
+      await outreachRequest(participantPath(userId), outreachBody('POST', { registered: true }));
+      return null;
+    });
 
   function approve(event: FormEvent<HTMLFormElement>, participant: OutreachParticipant) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action(() =>
-      outreachRequest(
+    action(async () => {
+      const credit = await outreachRequest<{ attendanceId: number }>(
         `${participantPath(participant.userId)}/credit`,
         outreachBody(participant.attendanceId ? 'PATCH' : 'POST', {
           checkedInAt: new Date(String(form.get('start'))).toISOString(),
           checkedOutAt: new Date(String(form.get('end'))).toISOString(),
           reason: String(form.get('reason') ?? ''),
         }),
-      ),
-    );
-  }
-
-  function showHistory(participant: OutreachParticipant) {
-    void action(async () => {
-      const response = await fetch(`/api/attendance/records/${participant.attendanceId}/history`, {
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new Error('Could not load credit history.');
-      setHistory({
-        userId: participant.userId,
-        entries: (await response.json()) as AttendanceHistoryEntry[],
-      });
-    }, false);
+      );
+      return credit.attendanceId;
+    });
   }
 
   function exportReport() {
@@ -146,13 +112,25 @@ export function Participants({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {!participants && !error && <p role="status">Loading participants…</p>}
+      {rows.error && (
+        <p role="alert">
+          {rows.error.message}{' '}
+          <Button onClick={() => void rows.refetch()}>Retry participants</Button>
+        </p>
+      )}
+      {rows.isPending && <p role="status">Loading participants…</p>}
       {participants && (
         <>
           <Button type="button" variant="outline" onClick={exportReport}>
             Export participation CSV
           </Button>
-          {canChange && (
+          {canChange && picker.error && (
+            <p role="alert">
+              {picker.error.message}{' '}
+              <Button onClick={() => void picker.refetch()}>Retry eligible students</Button>
+            </p>
+          )}
+          {canChange && picker.data && !picker.isError && (
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(event) => {
@@ -170,7 +148,7 @@ export function Participants({
                   className="h-10 rounded-lg border border-input bg-background px-3"
                 >
                   <option value="">Choose student</option>
-                  {eligible
+                  {picker.data
                     .filter(
                       (person) =>
                         !participants.some((row) => row.userId === person.id && !row.withdrawnAt),
@@ -225,7 +203,12 @@ export function Participants({
                           type="button"
                           variant="ghost"
                           disabled={pending}
-                          onClick={() => showHistory(person)}
+                          aria-expanded={historyId === person.attendanceId}
+                          onClick={() =>
+                            setHistoryId(
+                              historyId === person.attendanceId ? null : person.attendanceId,
+                            )
+                          }
                         >
                           Credit history
                         </Button>
@@ -284,28 +267,37 @@ export function Participants({
                       </div>
                     </form>
                   )}
-                  {history?.userId === person.userId && (
-                    <ol aria-label="Credit audit history" className="space-y-2 text-sm">
-                      {history.entries.map((entry) => (
-                        <li key={entry.id}>
-                          {entry.reason} · {entry.actorName ?? 'Former member'} ·{' '}
-                          {formatOutreachDate(entry.createdAt)}
-                          {entry.before?.checkedOutAt && (
-                            <p>
-                              Previous time: {formatOutreachDate(entry.before.checkedInAt)} –{' '}
-                              {formatOutreachDate(entry.before.checkedOutAt)} ET
-                            </p>
-                          )}
-                          {entry.after?.checkedOutAt && (
-                            <p>
-                              Approved time: {formatOutreachDate(entry.after.checkedInAt)} –{' '}
-                              {formatOutreachDate(entry.after.checkedOutAt)} ET
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
+                  {historyId !== null &&
+                    historyId === person.attendanceId &&
+                    (history.isPending ? (
+                      <p role="status">Loading credit history…</p>
+                    ) : history.isError ? (
+                      <p role="alert">
+                        {history.error.message}{' '}
+                        <Button onClick={() => void history.refetch()}>Retry history</Button>
+                      </p>
+                    ) : (
+                      <ol aria-label="Credit audit history" className="space-y-2 text-sm">
+                        {history.data.map((entry) => (
+                          <li key={entry.id}>
+                            {entry.reason} · {entry.actorName ?? 'Former member'} ·{' '}
+                            {formatOutreachDate(entry.createdAt)}
+                            {entry.before?.checkedOutAt && (
+                              <p>
+                                Previous time: {formatOutreachDate(entry.before.checkedInAt)} –{' '}
+                                {formatOutreachDate(entry.before.checkedOutAt)} ET
+                              </p>
+                            )}
+                            {entry.after?.checkedOutAt && (
+                              <p>
+                                Approved time: {formatOutreachDate(entry.after.checkedInAt)} –{' '}
+                                {formatOutreachDate(entry.after.checkedOutAt)} ET
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    ))}
                 </li>
               ))}
             </ul>

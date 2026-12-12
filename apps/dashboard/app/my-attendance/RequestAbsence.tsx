@@ -2,37 +2,33 @@
 
 import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { attendanceDateTime, type OwnAbsenceRequests, saveAbsence } from '@/lib/absence-requests';
+import { useServerMutation } from '@/lib/use-server-mutation';
 
 export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'>) {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const request = useServerMutation({
+    mutationFn: (body: { eventId: number; reason: string }) => saveAbsence('', 'POST', body),
+    onSuccess: () => router.refresh(),
+  });
+  const { isPending: pending, error } = request;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    setError(null);
-    setSuccess(false);
-    setPending(true);
-    const failure = await saveAbsence('', 'POST', {
-      eventId: Number(data.get('meeting')),
-      reason: String(data.get('reason')).trim(),
-    });
-    setPending(false);
-    if (failure) {
-      setError(failure);
-      return;
-    }
-    form.reset();
-    setSuccess(true);
-    router.refresh();
+    request.mutate(
+      {
+        eventId: Number(data.get('meeting')),
+        reason: String(data.get('reason')).trim(),
+      },
+      { onSuccess: () => form.reset() },
+    );
   }
 
   return (
@@ -74,14 +70,14 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
         {error && (
           <Alert variant="destructive" className="border-destructive/40">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
         <Button type="submit" variant="outline" className="h-11 w-fit">
           {pending ? 'Sending…' : 'Send request'}
         </Button>
       </fieldset>
-      {success && (
+      {request.isSuccess && !error && (
         <p role="status" className="text-sm">
           Absence request sent.
         </p>

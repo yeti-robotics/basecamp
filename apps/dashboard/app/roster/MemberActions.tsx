@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { Ban, Ellipsis, Pencil, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
 import { AlertDialog, DropdownMenu } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -9,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { displayName, memberLabel } from '@/lib/member-name';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { useServerMutation } from '@/lib/use-server-mutation';
 import { ImpersonationButton } from '../ImpersonationButton';
 import { fitViewport } from './fit-viewport';
 import { memberDescription } from './roster-utils';
@@ -186,25 +188,21 @@ function AccessConfirmation({
   onSuccess: () => void;
 }) {
   const [reason, setReason] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function confirm() {
-    setPending(true);
-    setError(null);
-    const failure = await saveRosterChange(
-      action.path,
-      'POST',
-      action.destructive ? { reason } : undefined,
-    );
-    if (failure) {
-      setPending(false);
-      setError(failure);
-      return;
-    }
-    onClose();
-    onSuccess();
-  }
+  const client = useQueryClient();
+  const {
+    mutate: confirm,
+    isPending: pending,
+    data: error,
+  } = useServerMutation({
+    mutationFn: () =>
+      saveRosterChange(action.path, 'POST', action.destructive ? { reason } : undefined),
+    onSuccess(failure) {
+      if (failure) return;
+      client.clear();
+      onClose();
+      onSuccess();
+    },
+  });
 
   return (
     <AlertDialog.Root

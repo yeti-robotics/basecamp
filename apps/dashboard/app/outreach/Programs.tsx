@@ -1,12 +1,15 @@
+'use client';
+
 import { ArrowLeft, ArrowUpRight, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Tabs } from 'radix-ui';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatOutreachDate, type OutreachView, outreachRequest } from '@/lib/outreach';
-import { missingAttendance, type Program, type ProgramsView } from '@/lib/programs';
+import { formatOutreachDate, type OutreachView } from '@/lib/outreach';
+import type { OutreachResult } from '@/lib/outreach-server';
+import { missingAttendance, type Program, type ProgramsView, programUrl } from '@/lib/programs';
 import { ProgramAttendance } from './ProgramAttendance';
 import { ProgramForm, panelStyle, Roster } from './ProgramForms';
 import { ProgramSchedule } from './ProgramSchedule';
@@ -42,48 +45,35 @@ export function Programs({
   view,
   now,
   programId,
-  select,
+  result,
+  initialTab,
 }: {
   view: OutreachView;
   now: string;
   programId: number | null;
-  select: (id: number | null) => void;
+  result: OutreachResult<ProgramsView>;
+  initialTab: 'Attendance' | 'Schedule';
 }) {
   const router = useRouter();
-  const [data, setData] = useState<ProgramsView>();
-  const [initialTab, setInitialTab] = useState('Schedule');
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    outreachRequest<ProgramsView>('/programs', { signal: controller.signal })
-      .then(setData)
-      .catch((error) => {
-        if (!controller.signal.aborted) setError(error.message);
-      });
-    return () => controller.abort();
-  }, []);
+  const [tab, setTab] = useState<string>(initialTab);
   async function refresh() {
-    setError('');
     router.refresh();
-    try {
-      setData(await outreachRequest<ProgramsView>('/programs'));
-    } catch {
-      setError('Could not refresh programs. Reload to see the latest changes.');
-    }
   }
-  if (error)
+  if ('error' in result)
     return (
       <Alert variant="destructive">
         <AlertDescription>
-          {error}
+          {result.error === 'forbidden'
+            ? 'You do not have access to programs.'
+            : 'Could not load programs.'}
           <Button variant="outline" onClick={refresh}>
             Retry
           </Button>
         </AlertDescription>
       </Alert>
     );
-  if (!data) return <p role="status">Loading programs…</p>;
+  const data = result.data;
   const program = data.programs.find((item) => item.id === programId);
   if (view.canManage && editing)
     return (
@@ -92,9 +82,8 @@ export function Programs({
         supervisors={view.supervisors}
         close={() => setEditing(false)}
         saved={async (id) => {
-          await refresh();
-          setInitialTab('Schedule');
-          select(id);
+          if (program) await refresh();
+          else router.push(programUrl(id));
           setEditing(false);
         }}
       />
@@ -111,8 +100,7 @@ export function Programs({
         chronological={chronological}
         create={() => setEditing(true)}
         open={(id, tab) => {
-          setInitialTab(tab);
-          select(id);
+          router.push(programUrl(id, tab));
         }}
       />
     );
@@ -122,7 +110,7 @@ export function Programs({
   return (
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" onClick={() => select(null)}>
+        <Button variant="ghost" onClick={() => router.push(programUrl())}>
           <ArrowLeft />
           All programs
         </Button>
@@ -140,7 +128,7 @@ export function Programs({
           <p className="whitespace-pre-wrap break-words text-sm">{program.description}</p>
         )}
       </div>
-      <Tabs.Root defaultValue={initialTab}>
+      <Tabs.Root value={view.canManage ? tab : 'Schedule'} onValueChange={setTab}>
         {view.canManage && (
           <Tabs.List
             aria-label="Program details"

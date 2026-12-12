@@ -1,5 +1,7 @@
-import { headers } from 'next/headers';
-import type { Eligibility } from './eligibility';
+import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
+import { apiFetch } from './api-server';
+import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
+import type { Eligibility, RosterEligibility } from './eligibility';
 
 export type AttendanceOverview = {
   eligibility?: Eligibility | null;
@@ -33,20 +35,74 @@ export type AttendanceOverview = {
   }[];
 };
 
-export async function getAttendanceOverview(): Promise<AttendanceOverview | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
+type MeetingHistory = {
+  records: {
+    id: number;
+    name: string | null;
+    status: 'normal' | 'manual' | 'excused';
+    cancelled: boolean;
+    checkedInAt: string;
+    checkedOutAt: string | null;
+  }[];
+  hasMore: boolean;
+};
+
+export type Progress = {
+  id: string;
+  name: string;
+  leader: boolean;
+  earned: number;
+  required: number;
+  behind: number;
+  eligibility?: RosterEligibility;
+};
+
+async function readAttendance<T>(resource: string): Promise<T | null> {
   try {
-    const response = await fetch(
-      `${process.env.API_INTERNAL_URL ?? 'http://localhost:8000'}/api/attendance/overview`,
-      {
-        headers: { cookie },
-        cache: 'no-store',
-      },
-    );
-    if (!response.ok) return null;
-    return (await response.json()) as AttendanceOverview;
+    const response = await apiFetch(`/api/attendance/${resource}`);
+    return response.ok ? await response.json() : null;
   } catch {
     return null;
+  }
+}
+
+export function getAttendanceOverview() {
+  return readAttendance<AttendanceOverview>('overview');
+}
+
+export function getMeetingHistory(page: number) {
+  return readAttendance<MeetingHistory>(`records/mine?category=meeting&page=${page}`);
+}
+
+export function getOwnAbsenceRequests() {
+  return readAttendance<OwnAbsenceRequests>('absence-requests');
+}
+
+export function getPendingAbsenceRequests() {
+  return readAttendance<PendingAbsenceRequest[]>('absence-requests/pending');
+}
+
+export async function getMemberProgress(): Promise<
+  { status: 'ok'; members: Progress[] } | { status: 'forbidden' | 'unavailable' }
+> {
+  try {
+    const response = await apiFetch('/api/attendance/member-progress');
+    if (response.status === 403) return { status: 'forbidden' };
+    if (response.ok) {
+      const members = await response.json();
+      if (Array.isArray(members)) return { status: 'ok', members };
+    }
+  } catch {
+    // Keep protected details behind a successful report response.
+  }
+  return { status: 'unavailable' };
+}
+
+export async function getAttendanceSession(): Promise<SessionSnapshot> {
+  try {
+    const data = await readSession(await apiFetch('/api/attendance/session'));
+    return { data, updatedAt: Date.now() };
+  } catch {
+    return { data: unavailableSession, updatedAt: Date.now() };
   }
 }

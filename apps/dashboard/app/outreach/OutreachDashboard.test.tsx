@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { AttendanceOverview } from '@/lib/attendance';
 import type { OutreachOpportunity, OutreachView } from '@/lib/outreach';
+import { renderDashboard } from '@/src/render-dashboard';
 import { OutreachDashboard } from './OutreachDashboard';
+import { Programs } from './Programs';
+import { SeasonProgress } from './SeasonProgress';
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
@@ -66,7 +69,9 @@ beforeEach(() => {
 
 it('shows goal progress and personal history, and submits registration separately', async () => {
   fetchMock.mockResolvedValue(response({ registered: true }));
-  const screenView = render(<OutreachDashboard view={view} overview={overview} now={now} />);
+  const screenView = renderDashboard(
+    <OutreachDashboard view={view} progress={<SeasonProgress overview={overview} />} now={now} />,
+  );
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '2 of 50 hours');
   expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.queryByRole('article', { name: 'Completed outreach' })).toBeNull();
@@ -85,7 +90,7 @@ it('shows goal progress and personal history, and submits registration separatel
   screenView.rerender(
     <OutreachDashboard
       view={{ ...view, opportunities: [{ ...upcoming, registeredAt: now }, completed] }}
-      overview={overview}
+      progress={<SeasonProgress overview={overview} />}
       now={now}
     />,
   );
@@ -104,7 +109,7 @@ it('keeps unavailable dates out of the student list and restores them on demand'
     { ...upcoming, id: 5, name: 'Other season', seasonId: 2 },
     completed,
   ];
-  render(<OutreachDashboard view={{ ...view, opportunities }} overview={null} now={now} />);
+  renderDashboard(<OutreachDashboard view={{ ...view, opportunities }} now={now} />);
   expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toBeVisible();
   expect(screen.getByText(/Open opportunities/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Sign up' })).toBeEnabled();
@@ -124,12 +129,8 @@ it('keeps unavailable dates out of the student list and restores them on demand'
 
 it('keeps full events manageable for staff who can also register', () => {
   const opportunities = [{ ...upcoming, registeredCount: upcoming.capacity }];
-  render(
-    <OutreachDashboard
-      view={{ ...view, opportunities, canManage: true }}
-      overview={null}
-      now={now}
-    />,
+  renderDashboard(
+    <OutreachDashboard view={{ ...view, opportunities, canManage: true }} now={now} />,
   );
   expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Participants' })).toBeEnabled();
@@ -140,10 +141,9 @@ it('lets the registered student choose a replacement and reports a rejected requ
     .mockResolvedValueOnce(response([{ id: 'replacement', name: 'Replacement Student' }]))
     .mockResolvedValueOnce(response({ message: 'The replacement is already registered' }, false))
     .mockResolvedValueOnce(response({ id: 9 }));
-  render(
+  renderDashboard(
     <OutreachDashboard
       view={{ ...view, opportunities: [{ ...upcoming, registeredAt: now }] }}
-      overview={null}
       now={now}
     />,
   );
@@ -168,7 +168,7 @@ it('lets the registered student choose a replacement and reports a rejected requ
 
 it('prioritizes incoming swaps on full dates after signup closes and refreshes on acceptance', async () => {
   fetchMock.mockResolvedValue(response({ status: 'accepted' }));
-  render(
+  renderDashboard(
     <OutreachDashboard
       view={{
         ...view,
@@ -182,7 +182,6 @@ it('prioritizes incoming swaps on full dates after signup closes and refreshes o
           { id: 10, eventId: 4, direction: 'incoming', status: 'declined', otherName: 'Sender' },
         ],
       }}
-      overview={null}
       now={now}
     />,
   );
@@ -203,7 +202,9 @@ it('prioritizes incoming swaps on full dates after signup closes and refreshes o
 
 it('shows a friendly message when registration is denied', async () => {
   fetchMock.mockResolvedValue(response({ message: 'This opportunity is full' }, false));
-  render(<OutreachDashboard view={view} overview={null} now={now} />);
+  renderDashboard(
+    <OutreachDashboard view={view} progress={<SeasonProgress overview={null} />} now={now} />,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
   expect(await screen.findByText('This opportunity is full')).toBeVisible();
   expect(screen.getByText('Progress could not be loaded.')).toBeVisible();
@@ -212,12 +213,8 @@ it('shows a friendly message when registration is denied', async () => {
 
 it('edits or creates an opportunity from the same validated form', async () => {
   fetchMock.mockResolvedValue(response({ id: 1 }));
-  render(
-    <OutreachDashboard
-      view={{ ...view, canManage: true, canRegister: false }}
-      overview={null}
-      now={now}
-    />,
+  renderDashboard(
+    <OutreachDashboard view={{ ...view, canManage: true, canRegister: false }} now={now} />,
   );
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Create opportunity' }));
@@ -280,10 +277,9 @@ it('records approved time, loads the audit entry, and offers the participant CSV
     .mockResolvedValueOnce(
       response([{ id: 1, actorName: 'Mentor', reason: 'Verified shift', createdAt: now }]),
     );
-  render(
+  renderDashboard(
     <OutreachDashboard
       view={{ ...view, canManage: true, canRegister: false, opportunities: [completed] }}
-      overview={null}
       now={now}
     />,
   );
@@ -314,11 +310,11 @@ it('allows staff to add eligible participants', async () => {
     .mockResolvedValueOnce(response([]))
     .mockResolvedValueOnce(response([{ id: 'student', name: 'Fixture Student' }]))
     .mockResolvedValueOnce(response({ registered: true }))
-    .mockResolvedValueOnce(response([person]));
-  render(
+    .mockResolvedValueOnce(response([person]))
+    .mockResolvedValueOnce(response([]));
+  renderDashboard(
     <OutreachDashboard
       view={{ ...view, canManage: true, canRegister: false, opportunities: [upcoming] }}
-      overview={null}
       now={now}
     />,
   );
@@ -329,6 +325,9 @@ it('allows staff to add eligible participants', async () => {
   });
   fireEvent.click(within(panel).getByRole('button', { name: 'Add participant' }));
   expect(await within(panel).findByText('Registered')).toBeVisible();
+  expect(
+    fetchMock.mock.calls.filter(([url]) => url.endsWith('eligible-participants')),
+  ).toHaveLength(2);
   expect(within(panel).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
 });
 
@@ -342,12 +341,8 @@ it('sorts scheduled rows by start time and displays opportunities with no superv
     supervisorUserId: null,
     supervisor: null,
   };
-  render(
-    <OutreachDashboard
-      view={{ ...view, opportunities: [later, completed, upcoming] }}
-      overview={null}
-      now={now}
-    />,
+  renderDashboard(
+    <OutreachDashboard view={{ ...view, opportunities: [later, completed, upcoming] }} now={now} />,
   );
   const tab = within(screen.getByRole('tabpanel', { name: 'Upcoming 2' }));
   const openHouse = tab.getByRole('article', { name: 'Open house' });
@@ -363,7 +358,7 @@ it('sorts scheduled rows by start time and displays opportunities with no superv
 
 it('confirms cancellation from the opportunity actions menu', async () => {
   fetchMock.mockResolvedValue(response({ cancelled: true }));
-  render(<OutreachDashboard view={{ ...view, canManage: true }} overview={null} now={now} />);
+  renderDashboard(<OutreachDashboard view={{ ...view, canManage: true }} now={now} />);
   const actions = screen.getByRole('button', { name: 'Actions for Community demo' });
   fireEvent.keyDown(actions, { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel opportunity' }));
@@ -386,8 +381,15 @@ it('reports successful and failed dates independently when signing up for a prog
   const program = {
     id: 5,
     name: 'Robotics club',
-    type: 'school',
-    status: 'active',
+    type: 'school' as const,
+    status: 'active' as const,
+    description: null,
+    partnerName: 'School',
+    firstProgram: null,
+    teamNumber: null,
+    leadUserId: null,
+    peopleReached: null,
+    allowSwaps: true,
     location: 'School',
   };
   const opportunities = ['11-10', '11-17', '11-24', '12-01', '12-08'].map((day, index) => ({
@@ -397,22 +399,77 @@ it('reports successful and failed dates independently when signing up for a prog
     startsAt: `2026-${day}T15:00:00Z`,
     endsAt: `2026-${day}T17:00:00Z`,
   }));
-  const directory = { programs: [program], students: [], marks: [], memberships: [] };
+  const directory = { programs: [program], students: [], marks: [], memberships: [], season: null };
   fetchMock
-    .mockResolvedValueOnce(response(directory))
     .mockResolvedValueOnce(response({ registered: true }))
     .mockResolvedValueOnce(response({ message: 'Last spot taken' }, false))
     .mockResolvedValueOnce(response({ registered: true }))
     .mockResolvedValueOnce(response({ registered: true }))
-    .mockResolvedValueOnce(response({ registered: true }))
-    .mockResolvedValue(response(directory));
-  render(<OutreachDashboard view={{ ...view, opportunities }} overview={null} now={now} />);
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Programs' }), { button: 0 });
-  fireEvent.click(await screen.findByRole('button', { name: program.name }));
+    .mockResolvedValueOnce(response({ registered: true }));
+  const programView = { ...view, opportunities };
+  renderDashboard(
+    <OutreachDashboard
+      view={programView}
+      programs={
+        <Programs
+          view={programView}
+          now={now}
+          result={{ data: directory }}
+          programId={5}
+          initialTab="Schedule"
+        />
+      }
+      now={now}
+    />,
+  );
   for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
   fireEvent.click(screen.getByRole('button', { name: /Sign up for selected dates/ }));
   expect(await screen.findByText(/Nov 10, 2026.*Registered/)).toBeVisible();
   expect(screen.getByText(/Nov 17, 2026.*Last spot taken/)).toBeVisible();
   expect(screen.getByText(/Dec 8, 2026.*Registered/)).toBeVisible();
+  expect(refresh).toHaveBeenCalledOnce();
   expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/register'))).toHaveLength(5);
+});
+
+it('keeps rows available when the eligible student picker fails', async () => {
+  fetchMock
+    .mockResolvedValueOnce(response([{ userId: 'a', name: 'Avery' }]))
+    .mockResolvedValueOnce(response({ message: 'Picker unavailable' }, false));
+  renderDashboard(<OutreachDashboard view={{ ...view, canManage: true }} now={now} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
+  expect(await screen.findByText('Picker unavailable')).toBeVisible();
+  expect(screen.getByText('Avery')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Export participation CSV' })).toBeEnabled();
+  expect(screen.queryByLabelText('Add eligible student')).toBeNull();
+});
+
+it('cancels superseded credit history and ignores an older response', async () => {
+  let resolveFirst!: (value: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    resolveFirst = resolve;
+  });
+  fetchMock
+    .mockResolvedValueOnce(
+      response([
+        { userId: 'a', name: 'Avery', attendanceId: 10 },
+        { userId: 'b', name: 'Blair', attendanceId: 11 },
+      ]),
+    )
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce(response([{ id: 2, reason: 'Second shift', createdAt: now }]));
+  renderDashboard(
+    <OutreachDashboard view={{ ...view, canManage: true, opportunities: [completed] }} now={now} />,
+  );
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
+  const buttons = await screen.findAllByRole('button', { name: 'Credit history' });
+  fireEvent.click(buttons[0]!);
+  fireEvent.click(buttons[1]!);
+  expect(await screen.findByText(/Second shift/)).toBeVisible();
+  expect(fetchMock.mock.calls[1]?.[1].signal.aborted).toBe(true);
+  await act(async () =>
+    resolveFirst(Response.json([{ id: 1, reason: 'First shift', createdAt: now }])),
+  );
+  expect(screen.queryByText(/First shift/)).toBeNull();
+  expect(screen.getByText(/Second shift/)).toBeVisible();
 });

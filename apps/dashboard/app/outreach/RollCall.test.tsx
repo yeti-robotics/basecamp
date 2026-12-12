@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OutreachOpportunity } from '@/lib/outreach';
 import type { ProgramsView } from '@/lib/programs';
+import { renderDashboard } from '@/src/render-dashboard';
 import { ProgramAttendance } from './ProgramAttendance';
 import { RollCall } from './RollCall';
 
@@ -66,7 +68,7 @@ function change(element: HTMLElement, value: string) {
 it('marks only unmarked volunteers and saves only edits while a session is in progress', async () => {
   const request = mockRoll({ ...roll, participants: [avery, { ...blair, outcome: 'excused' }] });
   const onSaved = vi.fn();
-  render(<RollCall session={session} ended={false} onSaved={onSaved} />);
+  renderDashboard(<RollCall session={session} ended={false} onSaved={onSaved} />);
   expect(screen.getByRole('status')).toHaveTextContent('Loading attendance');
   fireEvent.click(await screen.findByText('Mark all present'));
   expect(screen.getByText('1 of 2 present')).toBeVisible();
@@ -97,7 +99,7 @@ it('marks only unmarked volunteers and saves only edits while a session is in pr
 
 it('approves default and adjusted hours for present volunteers including a substitute', async () => {
   const request = mockRoll({ ...roll, participants: [avery, { ...blair, outcome: 'absent' }] });
-  render(<RollCall session={session} ended onSaved={vi.fn()} />);
+  renderDashboard(<RollCall session={session} ended onSaved={vi.fn()} />);
   expect(await screen.findByText('Save and approve hours')).toBeDisabled();
   function add() {
     change(screen.getByLabelText('Substitute student'), 'c');
@@ -172,7 +174,7 @@ it('warns before reversing credit and clearing notes, then shows the refreshed a
   }).mockResolvedValueOnce(
     Response.json({ ...roll, participants: [approved], held: true, impactNotes: 'Robot demo' }),
   );
-  render(<RollCall session={session} ended onSaved={vi.fn()} />);
+  renderDashboard(<RollCall session={session} ended onSaved={vi.fn()} />);
   fireEvent.click(await screen.findByText('Absent'));
   expect(screen.getByRole('alert')).toHaveTextContent('reverse approved hours for Avery');
   fireEvent.click(screen.getByLabelText('Session held'));
@@ -196,7 +198,7 @@ it('preserves unsaved marks when another staff member has edited the roll', asyn
     .mockResolvedValueOnce(Response.json(roll))
     .mockResolvedValueOnce(Response.json({ message: 'Roster changed' }, { status: 409 }));
   const onSaved = vi.fn();
-  render(<RollCall session={session} ended onSaved={onSaved} />);
+  renderDashboard(<RollCall session={session} ended onSaved={onSaved} />);
   fireEvent.click(await screen.findByText('Mark all present'));
   fireEvent.click(screen.getByText('Save attendance'));
   expect(await screen.findByText('Roster changed')).toBeVisible();
@@ -207,7 +209,7 @@ it('preserves unsaved marks when another staff member has edited the roll', asyn
 
 it('shows the load error without offering an empty roll for editing', async () => {
   mockRoll().mockRejectedValueOnce(new Error('Offline'));
-  render(<RollCall session={session} ended onSaved={vi.fn()} />);
+  renderDashboard(<RollCall session={session} ended onSaved={vi.fn()} />);
   expect(await screen.findByText('Offline')).toBeVisible();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.queryByText('Save attendance')).not.toBeInTheDocument();
@@ -238,7 +240,7 @@ const data: ProgramsView = {
 
 it('shows staffing only for upcoming scheduled dates and waits for the first start', () => {
   const request = mockRoll();
-  render(
+  renderDashboard(
     <ProgramAttendance
       programId={3}
       sessions={[
@@ -266,7 +268,7 @@ it('opens the latest outstanding roll, reviews the oldest and saves to that date
     startsAt: '2026-05-01T17:00:00Z',
     endsAt: '2026-05-01T19:00:00Z',
   };
-  render(
+  renderDashboard(
     <ProgramAttendance
       programId={3}
       sessions={[session, previous]}
@@ -294,4 +296,28 @@ it('opens the latest outstanding roll, reviews the oldest and saves to that date
   change(selector, '2');
   expect(await screen.findByText('0 of 2 present')).toBeVisible();
   expect(screen.queryByText('Save and approve hours')).not.toBeInTheDocument();
+});
+
+it('keeps roll drafts on focus and reports a failed read separately after saving', async () => {
+  const request = mockRoll()
+    .mockResolvedValueOnce(Response.json(roll))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockRejectedValueOnce(new Error('Offline'));
+  const onSaved = vi.fn();
+  renderDashboard(<RollCall session={session} ended onSaved={onSaved} />);
+  fireEvent.click(await screen.findByText('Mark all present'));
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    focusManager.setFocused(undefined);
+  });
+  expect(request).toHaveBeenCalledOnce();
+  expect(screen.getByText('2 of 2 present')).toBeVisible();
+  fireEvent.click(screen.getByText('Save attendance'));
+  expect(await screen.findByText(/Attendance saved, but/)).toBeVisible();
+  expect(onSaved).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Save attendance')).toBeNull();
+  fireEvent.click(screen.getByText('Retry roll'));
+  expect(await screen.findByText('Save attendance')).toBeVisible();
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
 });
