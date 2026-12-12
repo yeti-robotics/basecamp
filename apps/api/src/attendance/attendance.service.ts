@@ -496,7 +496,8 @@ export class AttendanceService {
   }
 
   async memberProgress(actorId: string, now = new Date()) {
-    if (!(await this.seasonAuthorization.allows(actorId, 'attendance.manage'))) {
+    const access = await this.seasonAuthorization.accessFor(actorId);
+    if (!access.has('attendance.manage')) {
       throw new ForbiddenException('Attendance management access is required');
     }
 
@@ -511,7 +512,7 @@ export class AttendanceService {
 
     const students = await studentProgress(db, season, now);
     return students
-      .map(({ member, hours, progress, track }) => {
+      .map(({ member, hours, progress, track, eligibility }) => {
         const earned = hours.meeting;
         const leader = member.role === 'student_leader';
         const required = progress.expectedHours[track] ?? 0;
@@ -523,6 +524,13 @@ export class AttendanceService {
           earned,
           required,
           behind,
+          eligibility:
+            access.has('team.manage') && eligibility
+              ? {
+                  ...eligibility,
+                  noMeetings: progress.completedMeetings === progress.excusedMeetings,
+                }
+              : undefined,
         };
       })
       .sort(
