@@ -8,6 +8,7 @@ import {
   GalleryVerticalEnd,
   HandHeart,
   LayoutDashboard,
+  MonitorCog,
   Search,
   Settings,
   UserRound,
@@ -100,7 +101,15 @@ const sections: readonly NavSection[] = [
   {
     label: 'Administration',
     permission: 'canManage',
-    items: [{ href: '/settings/bot', label: 'Discord bot', icon: Settings }],
+    items: [
+      {
+        href: '/settings/attendance',
+        label: 'Attendance settings',
+        keywords: ['display', 'password', 'monitor'],
+        icon: MonitorCog,
+      },
+      { href: '/settings/bot', label: 'Discord bot', icon: Settings },
+    ],
   },
 ];
 

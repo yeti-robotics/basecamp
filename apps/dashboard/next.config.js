@@ -67,6 +67,10 @@ const nextConfig = {
         destination: `${apiInternalUrl}/api/access/:path*`,
       },
       {
+        source: '/api/settings/attendance/:path*',
+        destination: `${apiInternalUrl}/api/settings/attendance/:path*`,
+      },
+      {
         source: '/api/settings/bot',
         destination: `${apiInternalUrl}/api/settings/bot`,
       },

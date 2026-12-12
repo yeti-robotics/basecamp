@@ -23,7 +23,6 @@ describe('AttendanceModule', () => {
       .useValue(
         new ConfigService({
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
           ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
         }),
       )

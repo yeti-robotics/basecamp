@@ -7,10 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../access/access.service.js';
 import { AUTH } from '../auth/auth.module.js';
 import { DatabaseService } from '../database/database.service.js';
+import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { AttendanceModule } from './attendance.module.js';
 import { AttendanceService } from './attendance.service.js';
+import { AttendanceSettingsService } from './attendance-settings.service.js';
 
 describe('web attendance HTTP routes without the bot module', () => {
+  const settings = { setPassword: vi.fn() };
   const attendance = {
     signInForWebUser: vi.fn(),
     signOutForWebUser: vi.fn(),
@@ -34,7 +37,6 @@ describe('web attendance HTTP routes without the bot module', () => {
       .useValue(
         new ConfigService({
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_PASSWORD: 'test-display-password',
           ATTENDANCE_DISPLAY_SESSION_SECRET: 'test-display-secret-longer-than-32-characters',
           DISCORD_BOT_ENABLED: false,
         }),
@@ -45,6 +47,13 @@ describe('web attendance HTTP routes without the bot module', () => {
       .useValue({ db: {} })
       .overrideProvider(AccessService)
       .useValue({ isSuspended: async (id: string) => id === 'session=suspended' })
+      .overrideProvider(SeasonAuthorizationService)
+      .useValue({
+        allows: async (id: string, permission: string) =>
+          id === 'session=admin' && permission === 'team.manage',
+      })
+      .overrideProvider(AttendanceSettingsService)
+      .useValue(settings)
       .overrideProvider(AttendanceService)
       .useValue(attendance)
       .compile();
@@ -60,6 +69,22 @@ describe('web attendance HTTP routes without the bot module', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('limits password updates to admins and validates the password before saving', async () => {
+    const route = '/api/settings/attendance';
+    const api = request(app.getHttpServer());
+    const update = () => api.put(`${route}/display-password`);
+    await api.get(route).expect(401);
+    await api.get(route).set('Cookie', 'session=member').expect(403);
+    await update().send({ password: 'password' }).expect(401);
+    await update().set('Cookie', 'session=member').send({ password: 'password' }).expect(403);
+    for (const password of ['short', '        ', 'x'.repeat(129), null, 12345678]) {
+      await update().set('Cookie', 'session=admin').send({ password }).expect(400);
+    }
+    expect(settings.setPassword).not.toHaveBeenCalled();
+    await update().set('Cookie', 'session=admin').send({ password: 'password' }).expect(204);
+    expect(settings.setPassword).toHaveBeenCalledWith('password', 'session=admin');
   });
 
   it('requires an unsuspended session and accepts only a JSON code for that actor', async () => {
