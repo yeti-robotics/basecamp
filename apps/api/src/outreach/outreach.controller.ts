@@ -55,6 +55,31 @@ export class OutreachController {
     return this.outreach.withdraw(session.user.id, id);
   }
 
+  @Get(':id/swap-candidates')
+  @Header('Cache-Control', 'private, no-store')
+  swapCandidates(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.swapCandidates(session.user.id, id);
+  }
+
+  @Post(':id/swaps')
+  requestSwap(
+    @Session() session: UserSession,
+    @Param('id', ParseIntPipe) id: number,
+    @Body('incomingUserId') incomingUserId: unknown,
+  ) {
+    return this.outreach.requestSwap(session.user.id, id, incomingUserId);
+  }
+
+  @Post(':id/swaps/:swapId/:action')
+  resolveSwap(
+    @Session() session: UserSession,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('swapId', ParseIntPipe) swapId: number,
+    @Param('action') action: string,
+  ) {
+    return this.outreach.resolveSwap(session.user.id, id, swapId, action);
+  }
+
   @Get(':id/participants')
   @Header('Cache-Control', 'private, no-store')
   participants(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {

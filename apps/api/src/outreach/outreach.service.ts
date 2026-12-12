@@ -6,13 +6,30 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, asc, count, eq, gt, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { authorizationLock } from '../access/authorization-lock.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import {
   attendance,
   events,
   outreachRegistrations,
+  outreachSwaps,
   season_memberships,
   seasons,
   user,
@@ -30,6 +47,9 @@ export type OpportunityInput = Omit<EventInput, 'eventType' | 'hourCategory' | '
 };
 
 type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
+
+const outgoingUser = alias(user, 'outgoing_user');
+const incomingUser = alias(user, 'incoming_user');
 
 const isStaff = (role?: string) => role === 'mentor' || role === 'team_admin';
 const isStudent = (role?: string) => role === 'student' || role === 'student_leader';
@@ -86,6 +106,12 @@ export class OutreachService {
             ? undefined
             : or(
                 isNotNull(outreachRegistrations.registered_at),
+                sql`exists (
+                  select 1 from ${outreachSwaps}
+                  where ${outreachSwaps.event_id} = ${events.id}
+                  and (${outreachSwaps.outgoing_user_id} = ${actorId}
+                    or ${outreachSwaps.incoming_user_id} = ${actorId})
+                )`,
                 current && isStudent(role)
                   ? and(
                       eq(events.season_id, current.id),
@@ -118,12 +144,17 @@ export class OutreachService {
             )
             .orderBy(asc(user.name))
         : [];
-    const [opportunities, eligibleSupervisors] = await Promise.all([available, supervisors]);
+    const [opportunities, eligibleSupervisors, swaps] = await Promise.all([
+      available,
+      supervisors,
+      this.listSwaps(db, actorId, current?.id, now),
+    ]);
     return {
       seasonId: current?.id ?? null,
       canManage,
       canRegister: isStudent(role),
       opportunities,
+      swaps,
       supervisors: eligibleSupervisors,
     };
   }
@@ -240,6 +271,194 @@ export class OutreachService {
     return this.changeRegistration(actorId, id, userId, registered, true);
   }
 
+  private async listSwaps(
+    tx: Transaction,
+    actorId: string,
+    seasonId: number | undefined,
+    now: Date,
+  ) {
+    const rows = await tx
+      .select({
+        id: outreachSwaps.id,
+        eventId: outreachSwaps.event_id,
+        outgoingId: outreachSwaps.outgoing_user_id,
+        outgoingName: sql<string>`coalesce(${outgoingUser.preferredName}, ${outgoingUser.name})`,
+        incomingName: sql<string>`coalesce(${incomingUser.preferredName}, ${incomingUser.name})`,
+        status: outreachSwaps.status,
+        eventStatus: events.status,
+        startsAt: events.starts_at,
+        seasonId: events.season_id,
+      })
+      .from(outreachSwaps)
+      .innerJoin(events, eq(events.id, outreachSwaps.event_id))
+      .innerJoin(outgoingUser, eq(outgoingUser.id, outreachSwaps.outgoing_user_id))
+      .innerJoin(incomingUser, eq(incomingUser.id, outreachSwaps.incoming_user_id))
+      .where(
+        or(
+          eq(outreachSwaps.outgoing_user_id, actorId),
+          eq(outreachSwaps.incoming_user_id, actorId),
+        ),
+      )
+      .orderBy(desc(outreachSwaps.id));
+    return rows.map((row) => {
+      const outgoing = row.outgoingId === actorId;
+      const expired =
+        row.eventStatus !== 'scheduled' || row.startsAt <= now || row.seasonId !== seasonId;
+      return {
+        id: row.id,
+        eventId: row.eventId,
+        direction: outgoing ? 'outgoing' : 'incoming',
+        otherName: outgoing ? row.incomingName : row.outgoingName,
+        status: row.status === 'pending' && expired ? 'expired' : row.status,
+      } as const;
+    });
+  }
+
+  async swapCandidates(actorId: string, id: number) {
+    const db = this.database.db;
+    const now = new Date();
+    const event = await this.requireOpenSwapEvent(db, id, now);
+    await this.requireSwapRequester(db, actorId, event, now);
+    return db
+      .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
+      .from(season_memberships)
+      .innerJoin(user, eq(season_memberships.user_id, user.id))
+      .where(
+        and(
+          this.activeMembership(event.season_id, now),
+          sql`${user.banned} IS NOT TRUE`,
+          or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
+          ne(user.id, actorId),
+          notExists(
+            db
+              .select({ userId: outreachRegistrations.user_id })
+              .from(outreachRegistrations)
+              .where(
+                and(
+                  eq(outreachRegistrations.event_id, id),
+                  eq(outreachRegistrations.user_id, user.id),
+                  or(
+                    isNull(outreachRegistrations.withdrawn_at),
+                    isNotNull(outreachRegistrations.attendance_id),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(user.name), asc(user.id));
+  }
+
+  requestSwap(actorId: string, id: number, incomingId: unknown) {
+    if (typeof incomingId !== 'string' || !incomingId.trim() || incomingId === actorId) {
+      throw new BadRequestException('Select a different member as your replacement');
+    }
+    return this.transaction(async (tx, now) => {
+      const event = await this.requireOpenSwapEvent(tx, id, now);
+      await this.requireSwapRequester(tx, actorId, event, now);
+      await this.requireSwapReplacement(tx, incomingId, event, now);
+      // Sending a request is the outgoing participant's explicit consent.
+      const [swap] = await tx
+        .insert(outreachSwaps)
+        .values({
+          event_id: id,
+          outgoing_user_id: actorId,
+          incoming_user_id: incomingId,
+          requested_at: now,
+        })
+        .onConflictDoNothing()
+        .returning({ id: outreachSwaps.id });
+      if (!swap)
+        throw new ConflictException('You already have a pending swap for this opportunity');
+      return swap;
+    });
+  }
+
+  resolveSwap(actorId: string, id: number, swapId: number, action: string) {
+    if (action !== 'accept' && action !== 'decline' && action !== 'cancel') {
+      throw new BadRequestException('Choose accept, decline, or cancel');
+    }
+    return this.transaction(async (tx, now) => {
+      const [swap] = await tx
+        .select()
+        .from(outreachSwaps)
+        .where(and(eq(outreachSwaps.id, swapId), eq(outreachSwaps.event_id, id)));
+      if (!swap) throw new NotFoundException('Swap request not found');
+      if (actorId !== (action === 'cancel' ? swap.outgoing_user_id : swap.incoming_user_id)) {
+        throw new ForbiddenException('Only the designated participant can take this action');
+      }
+      if (swap.status !== 'pending') throw new ConflictException('This swap is no longer pending');
+      const event = await this.requireOpenSwapEvent(tx, id, now);
+      if (action === 'accept') {
+        await this.requireSwapRequester(tx, swap.outgoing_user_id, event, now);
+        await this.requireSwapReplacement(tx, actorId, event, now);
+        await tx
+          .update(outreachRegistrations)
+          .set({ withdrawn_at: now })
+          .where(this.registrationFor(id, swap.outgoing_user_id));
+        await this.addRegistration(tx, id, actorId, now, swapId);
+      }
+      const status = { accept: 'accepted', decline: 'declined', cancel: 'cancelled' } as const;
+      await tx
+        .update(outreachSwaps)
+        .set({ status: status[action], resolved_at: now })
+        .where(eq(outreachSwaps.id, swapId));
+      return { status: status[action] };
+    });
+  }
+
+  private async requireOpenSwapEvent(tx: Transaction, id: number, now: Date) {
+    const event = await this.opportunity(tx, id);
+    const season = await this.currentSeason(tx, now);
+    if (event.season_id !== season?.id || event.status !== 'scheduled' || event.starts_at <= now) {
+      throw new ConflictException(
+        'Swaps are available until an opportunity starts in the current season',
+      );
+    }
+    return event;
+  }
+
+  private async requireSwapRequester(
+    tx: Transaction,
+    actorId: string,
+    event: typeof events.$inferSelect,
+    now: Date,
+  ) {
+    if (!isStudent(await this.role(tx, actorId, event.season_id, now))) {
+      throw new ForbiddenException('An active student membership is required');
+    }
+    const [registration] = await tx
+      .select()
+      .from(outreachRegistrations)
+      .where(this.registrationFor(event.id, actorId));
+    if (!registration || registration.withdrawn_at || registration.attendance_id !== null) {
+      throw new ConflictException('Only an active registration without attendance can be swapped');
+    }
+  }
+
+  private async requireSwapReplacement(
+    tx: Transaction,
+    userId: string,
+    event: typeof events.$inferSelect,
+    now: Date,
+  ) {
+    if (!isStudent(await this.role(tx, userId, event.season_id, now))) {
+      throw new ForbiddenException('The replacement must have an active student membership');
+    }
+    const [registration] = await tx
+      .select()
+      .from(outreachRegistrations)
+      .where(this.registrationFor(event.id, userId));
+    if (
+      registration &&
+      (registration.withdrawn_at === null || registration.attendance_id !== null)
+    ) {
+      throw new ConflictException(
+        'The replacement already has a registration or attendance for this opportunity',
+      );
+    }
+  }
+
   credit(actorId: string, id: number, userId: string, input: CreditInput, correction: boolean) {
     return this.transaction(async (tx, now) => {
       await this.requireStaff(tx, actorId, now);
@@ -315,16 +534,11 @@ export class OutreachService {
       if (event.status !== 'scheduled' || event.starts_at <= now) {
         throw new ConflictException('This opportunity has already started or was cancelled');
       }
-      const target = and(
-        eq(outreachRegistrations.event_id, id),
-        eq(outreachRegistrations.user_id, userId),
-      );
+      const target = this.registrationFor(id, userId);
       if (!registered) {
-        await tx
-          .update(outreachRegistrations)
-          .set({ withdrawn_at: now })
-          .where(and(target, isNull(outreachRegistrations.withdrawn_at)));
-        return { registered };
+        throw new ConflictException(
+          'An outreach registration can only be transferred through an accepted swap',
+        );
       }
       const [existing] = await tx.select().from(outreachRegistrations).where(target);
       if (existing && existing.withdrawn_at === null) return { registered };
@@ -340,15 +554,43 @@ export class OutreachService {
       ) {
         throw new ConflictException('This opportunity is full');
       }
-      await tx
-        .insert(outreachRegistrations)
-        .values({ event_id: id, user_id: userId, registered_at: now })
-        .onConflictDoUpdate({
-          target: [outreachRegistrations.event_id, outreachRegistrations.user_id],
-          set: { registered_at: now, withdrawn_at: null },
-        });
+      await this.addRegistration(tx, id, userId, now);
       return { registered };
     });
+  }
+
+  private registrationFor(eventId: number, userId: string) {
+    return and(
+      eq(outreachRegistrations.event_id, eventId),
+      eq(outreachRegistrations.user_id, userId),
+    );
+  }
+
+  private async addRegistration(
+    tx: Transaction,
+    eventId: number,
+    userId: string,
+    now: Date,
+    acceptedSwapId?: number,
+  ) {
+    await tx
+      .insert(outreachRegistrations)
+      .values({ event_id: eventId, user_id: userId, registered_at: now })
+      .onConflictDoUpdate({
+        target: [outreachRegistrations.event_id, outreachRegistrations.user_id],
+        set: { registered_at: now, withdrawn_at: null },
+      });
+    await tx
+      .update(outreachSwaps)
+      .set({ status: 'expired', resolved_at: now })
+      .where(
+        and(
+          eq(outreachSwaps.event_id, eventId),
+          eq(outreachSwaps.incoming_user_id, userId),
+          eq(outreachSwaps.status, 'pending'),
+          acceptedSwapId === undefined ? undefined : ne(outreachSwaps.id, acceptedSwapId),
+        ),
+      );
   }
 
   private async registeredCount(tx: Transaction, id: number) {

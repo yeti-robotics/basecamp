@@ -75,8 +75,10 @@ export function Participants({
   }
 
   const participantPath = (userId: string) => `${path}/participants/${encodeURIComponent(userId)}`;
-  const change = (userId: string, registered: boolean) =>
-    action(() => outreachRequest(participantPath(userId), outreachBody('POST', { registered })));
+  const add = (userId: string) =>
+    action(() =>
+      outreachRequest(participantPath(userId), outreachBody('POST', { registered: true })),
+    );
 
   function approve(event: FormEvent<HTMLFormElement>, participant: OutreachParticipant) {
     event.preventDefault();
@@ -154,7 +156,7 @@ export function Participants({
               onSubmit={(event) => {
                 event.preventDefault();
                 const userId = new FormData(event.currentTarget).get('member');
-                if (typeof userId === 'string') void change(userId, true);
+                if (typeof userId === 'string') void add(userId);
               }}
             >
               <label className="grid w-full gap-2 text-sm font-medium sm:w-auto">
@@ -201,16 +203,6 @@ export function Participants({
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {canChange && !person.withdrawnAt && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() => void change(person.userId, false)}
-                        >
-                          Remove
-                        </Button>
-                      )}
                       {canCredit && !person.withdrawnAt && (
                         <Button
                           type="button"
