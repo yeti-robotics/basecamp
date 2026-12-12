@@ -115,7 +115,7 @@ it('keeps season editing available without inventing targets when requirements c
 
   render(await SeasonsPage());
 
-  expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Edit 2026–27' })).toBeVisible();
   expect(screen.getByText('Competition requirements could not be loaded.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Save requirements' })).not.toBeInTheDocument();
 });
