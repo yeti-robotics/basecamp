@@ -20,19 +20,21 @@ function Yeti({ stepping }: { stepping: boolean }) {
 export function Countdown({ secondsLeft }: { secondsLeft: number }) {
   const progress = (30 - secondsLeft) / 30;
   // Snap back to the start when the code changes.
-  const transition = progress ? 'motion-safe:transition-transform duration-300 ease-out' : '';
+  const stepMotion = progress
+    ? 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out'
+    : '';
 
   return (
     <div className="grid gap-3 [@media(max-height:420px)]:gap-1">
       <div aria-hidden="true" className="grid gap-1">
         <div className="overflow-hidden pr-10 motion-reduce:hidden sm:pr-[60px]">
-          <div className={transition} style={{ transform: `translateX(${progress * 100}%)` }}>
+          <div className={stepMotion} style={{ transform: `translateX(${progress * 100}%)` }}>
             <Yeti stepping={secondsLeft % 2 === 1} />
           </div>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full origin-left rounded-full bg-yeti-blue ${transition}`}
+            className={`h-full origin-left rounded-full bg-yeti-blue ${stepMotion}`}
             style={{ transform: `scaleX(${progress})` }}
           />
         </div>

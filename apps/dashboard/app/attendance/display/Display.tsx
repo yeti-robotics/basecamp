@@ -92,7 +92,9 @@ export function Display(props: DisplayProps) {
 }
 
 function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
-  const [pending, startTransition] = useTransition();
+  const [unlocking, startUnlock] = useTransition();
+  const [loggingOut, startLogout] = useTransition();
+  const pending = unlocking || loggingOut;
   const [logoutFailed, setLogoutFailed] = useState(false);
   const [authenticated, setAuthenticated] = useState(initial);
 
@@ -111,7 +113,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
 
   function logout() {
     lock('');
-    startTransition(async () => {
+    startLogout(async () => {
       try {
         await logoutDisplay();
         setLogoutFailed(false);
@@ -128,7 +130,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
       if (pending) return;
       setError('');
       formApi.reset();
-      startTransition(async () => {
+      startUnlock(async () => {
         try {
           const status = await loginDisplay(password);
           switch (status) {
@@ -216,7 +218,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
                   </Alert>
                 )}
                 <Button type="submit" disabled={pending} className="h-11">
-                  {pending ? 'Unlocking…' : 'Unlock display'}
+                  {unlocking ? 'Unlocking…' : 'Unlock display'}
                 </Button>
               </form>
               {logoutFailed && (
@@ -227,7 +229,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
                   disabled={pending}
                   className="mt-3 h-11 w-full"
                 >
-                  Retry log out
+                  {loggingOut ? 'Logging out…' : 'Retry log out'}
                 </Button>
               )}
             </CardContent>
