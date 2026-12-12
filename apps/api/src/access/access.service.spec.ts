@@ -98,7 +98,14 @@ describe('AccessService', () => {
         .mockReturnValueOnce(query([currentSeason]))
         .mockReturnValueOnce(
           query([
-            { userId: 'admin-1', seasonId: 4, role: 'team_admin', state: 'active', banned: false },
+            {
+              userId: 'admin-1',
+              seasonId: 4,
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: true,
+            },
             { userId: 'member-2', seasonId: 4, role: 'student', state: 'active', banned: true },
           ]),
         ),
@@ -127,6 +134,28 @@ describe('AccessService', () => {
         reason: 'No longer on the team',
       }),
     );
+  });
+
+  it('does not count an unapproved Team Admin as a remaining login', async () => {
+    const tx = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce(query([currentSeason]))
+        .mockReturnValueOnce(
+          query([
+            {
+              userId: 'admin-2',
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: false,
+            },
+          ]),
+        ),
+    };
+    await expect(
+      makeService().assertEffectiveAdminRemains(tx as never, new Date('2026-08-01T12:00:00Z')),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('rejects suspension that would leave no effective Team Admin', async () => {
@@ -166,7 +195,14 @@ describe('AccessService', () => {
         .mockReturnValueOnce(query([]))
         .mockReturnValueOnce(
           query([
-            { userId: 'admin-1', seasonId: 3, role: 'team_admin', state: 'active', banned: false },
+            {
+              userId: 'admin-1',
+              seasonId: 3,
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: true,
+            },
           ]),
         ),
       update: vi.fn(() => ({

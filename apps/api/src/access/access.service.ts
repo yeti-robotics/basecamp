@@ -6,10 +6,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
-import { rosterAudit, season_memberships } from '../database/schema/index.js';
+import {
+  admissionApprovals,
+  admissionSettings,
+  rosterAudit,
+  season_memberships,
+} from '../database/schema/index.js';
 import {
   authorizationSeasonIds,
   effectiveSeasonMembership,
@@ -144,6 +149,13 @@ export class AccessService {
           role: season_memberships.role,
           state: season_memberships.state,
           banned: user.banned,
+          // Keep unapproved rows in the result so they still shadow prior assignments.
+          admitted: sql<boolean>`exists (
+            select 1 from ${admissionApprovals}
+            inner join ${admissionSettings} on ${admissionSettings.policy} = ${admissionApprovals.policy}
+            inner join ${account} on ${account.userId} = ${admissionApprovals.userId}
+            where ${admissionApprovals.userId} = ${user.id} and ${account.providerId} = 'discord'
+          )`,
         })
         .from(season_memberships)
         .innerJoin(user, eq(season_memberships.user_id, user.id))
@@ -156,8 +168,9 @@ export class AccessService {
       ...primaryRows,
       ...fallbackRows.filter((row) => !currentUsers.has(row.userId)),
     ];
-    return effectiveRows.filter((row) => !row.banned && seasonPermissions(row).has('team.manage'))
-      .length;
+    return effectiveRows.filter(
+      (row) => row.admitted && !row.banned && seasonPermissions(row).has('team.manage'),
+    ).length;
   }
 
   private rosterLock() {

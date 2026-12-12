@@ -18,9 +18,16 @@
 - [ ] For a new installation, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to the designated operator's Discord ID for first-season setup. For recovery, back up the database, verify the intended database URL and target user and season IDs, then follow the [Team Admin recovery steps](../apps/api/README.md#recover-team-admin-access). Confirm access through a new session and inspect the recovery audit row.
 - [ ] If release verification fails, pause writes and redeploy the previous paired API and dashboard artifacts when the migrated schema supports them. If it does not, restore the pre-release backup into a fresh database, verify it, then point the previous release at that database. Reconcile any writes made since the backup before reopening.
 
+## Choose an admission rule
+
+- [ ] Run migrations `0026_admission` and `0027_guild_denials` with the normal migration command above. Existing installations keep server membership as the default. Deploy the matching API and dashboard together before changing the rule.
+- [ ] After first-admin setup, open **Administration → Admission settings**. Keep **Discord server membership** or choose **Invitation only**. Both use Discord OAuth. Keep the guild ID configured in either case.
+- [ ] Coordinate the change with members. Saving a different rule signs out other sessions and clears pending invitations. In invitation mode, invite other Team Admins and members by Discord user ID. Confirm a second Team Admin can sign in before changing the first admin’s assignment. [Invitation and recovery details](../apps/api/README.md#admission-settings)
+- [ ] Before rolling back to a version without invitation support, restore server membership admission and verify admin access. Older API versions cannot enforce an invitation policy.
+
 ## First meeting smoke test
 
-- [ ] With the bot disabled, use a student phone to sign in through Discord, save and edit a preferred name, and confirm the student sees the dashboard and Calendar. Confirm a new student is an active Rookie and a returning eligible Rookie advances to Veteran.
+- [ ] With the bot disabled, use an admitted student’s phone to sign in through Discord, save and edit a preferred name, and confirm the student sees the dashboard and Calendar. Confirm a new student is an active Rookie and a returning eligible Rookie advances to Veteran.
 - [ ] Have a Team Admin confirm the active season, search and filter the roster, then create, edit and cancel a practice meeting. Verify the calendar date and the team's configured local time from a student account.
 - [ ] Unlock the facility display. Have a student use the dashboard to check in with a current code, reload, and check out later. Confirm duplicate submissions do not create extra sessions and compare attendance hours and goal progress with elapsed time.
 - [ ] In staging, confirm a mentor can add and correct attendance, record an excused absence, inspect audit history, and export matching records. Confirm a student cannot access those actions, a removed member cannot record attendance, and a suspended account loses access.

@@ -38,6 +38,14 @@ const profiles = new Map([
     { id: '100000000000000005', username: 'Fixture Admin', email: 'admin@example.invalid' },
   ],
   [
+    'outsider',
+    { id: '100000000000000018', username: 'Invited Outsider', email: 'outsider@example.invalid' },
+  ],
+  [
+    'uninvited',
+    { id: '100000000000000019', username: 'Uninvited Member', email: 'uninvited@example.invalid' },
+  ],
+  [
     'new-student',
     { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
   ],
@@ -47,6 +55,16 @@ const profiles = new Map([
   ],
 ]);
 
+// Same identity before and after leaving the server.
+const formerAdmin = {
+  id: '100000000000000020',
+  username: 'Former Member',
+  email: 'former@example.invalid',
+};
+profiles.set('member', formerAdmin);
+profiles.set('departed', formerAdmin);
+
+let outsiderGuildChecks = 0;
 globalThis.fetch = async (input, init) => {
   const req = new Request(input, init);
   const url = new URL(req.url);
@@ -71,6 +89,11 @@ globalThis.fetch = async (input, init) => {
     profile &&
     url.pathname === `/api/v10/users/@me/guilds/${process.env.DISCORD_GUILD_ID}/member`
   ) {
+    if (token === 'departed') return new Response(null, { status: 404 });
+    if (token === 'outsider') {
+      outsiderGuildChecks++;
+      return new Response(null, { status: 404 });
+    }
     return Response.json({ user: { id: profile.id } });
   }
   throw new Error(`Unexpected Discord request: ${req.method} ${url.pathname}`);
@@ -80,6 +103,9 @@ globalThis.fetch = async (input, init) => {
 // capture fetch at import time cannot contact Discord.
 const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+app.use('/e2e/outsider-guild-checks', (_req: ExpressRequest, res: ExpressResponse) => {
+  res.json(outsiderGuildChecks);
+});
 app.use(
   '/api/attendance/overview',
   (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {

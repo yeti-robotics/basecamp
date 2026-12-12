@@ -38,7 +38,7 @@ export default async function RootLayout({
 }>) {
   const auth = await getSession().catch(() => null);
   const user = auth?.user;
-  const access = user ? await getDashboardAccess() : null;
+  const access = user ? await getDashboardAccess(auth.session.impersonatedBy) : null;
 
   return (
     <html lang="en" className="dark" data-scroll-behavior="smooth">

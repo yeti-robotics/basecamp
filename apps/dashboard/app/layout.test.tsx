@@ -59,6 +59,12 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
+    links: [...mentorLinks, 'Admission settings', 'Attendance settings', 'Discord bot'],
+  },
+  {
+    role: 'Team Admin viewed through impersonation',
+    impersonatedBy: 'maintainer',
+    access: { canView: true, canManageAttendance: true, canManage: true },
     links: [...mentorLinks, 'Attendance settings', 'Discord bot'],
   },
   {
@@ -91,7 +97,13 @@ it.each([
     links: baseLinks,
   },
 ])('shows only the authorized links for a $role', async (scenario) => {
-  const { membership, access, failureStatus, links } = scenario;
+  const { membership, access, failureStatus, links, impersonatedBy } = scenario;
+  if (impersonatedBy) {
+    vi.mocked(getSession).mockResolvedValue({
+      user,
+      session: { id: 'session', expiresAt: '2027-01-01', impersonatedBy },
+    });
+  }
   fetchApi.mockImplementation((url: string) => {
     switch (new URL(url).pathname) {
       case '/api/seasons':

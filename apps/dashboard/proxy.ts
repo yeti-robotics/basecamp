@@ -34,6 +34,7 @@ export const config = {
     '/reports/member-progress',
     '/seasons',
     '/roster',
+    '/settings/admission',
     '/settings/bot',
     '/profile',
     '/onboarding',

@@ -7,7 +7,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppDatabase } from '../database/database.service.js';
+import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { RosterService } from './roster.service.js';
+
+vi.mock('../auth/team-admission.js', () => ({
+  teamSeasonAdmission: (_db: unknown, guild: unknown) => guild,
+}));
 
 const currentSeason = { id: 4, name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' };
 const userId = 'member-1';
@@ -62,11 +68,11 @@ function setupTransaction(
     seasons = [currentSeason],
     banned = false,
     bannedAfterAdmission = false,
-    concurrentEnrollment = false,
+    preflight = queries.slice(0, 2),
+    seasonsAfterAdmission = seasons,
   } = {},
 ) {
-  const reads = [seasons, [{ banned: bannedAfterAdmission }], ...queries];
-  const preflight = concurrentEnrollment ? [[], [{ discordId }]] : queries.slice(0, 2);
+  const reads = [seasonsAfterAdmission, [{ banned: bannedAfterAdmission }], ...queries];
   for (const rows of [seasons, [{ banned }], ...preflight]) {
     database.select.mockReturnValueOnce(builder(rows));
   }
@@ -160,6 +166,67 @@ describe('RosterService', () => {
     await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toBeNull();
     expect(tx.insert).not.toHaveBeenCalled();
     expect(admission.verifyLinked).not.toHaveBeenCalled();
+  });
+
+  it('requires a linked identity before attempting verification', async () => {
+    setupTransaction([[], []]);
+    await expect(makeService().ensureCurrentMembership(userId, new Date())).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(admission.verifyLinked).not.toHaveBeenCalled();
+    expect(database.transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different identity linked during verification', async () => {
+    const { tx } = setupTransaction([[], [{ discordId: '987654321098765432' }]], [], {
+      preflight: [[], [{ discordId }]],
+    });
+    await expect(makeService().ensureCurrentMembership(userId, new Date())).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(admission.verifyLinked).toHaveBeenCalledWith(userId, discordId);
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('joins and audits only the season current after verification', async () => {
+    const next = { id: 5, name: '2028–29', startsOn: '2028-05-15', endsOn: '2029-05-14' };
+    const { insertValues } = setupTransaction(
+      [[], [{ discordId }], [], []],
+      [membership({ season_id: next.id })],
+      {
+        seasonsAfterAdmission: [next],
+      },
+    );
+    await makeService().ensureCurrentMembership(userId, new Date('2028-05-15T07:00:00Z'));
+    expect(insertValues.mock.calls).toEqual([
+      [expect.objectContaining({ user_id: userId, season_id: next.id })],
+      [
+        expect.objectContaining({
+          subject_user_id: userId,
+          season_id: next.id,
+          action: 'member_joined',
+        }),
+      ],
+    ]);
+  });
+
+  it('can join with a local admission rule and no linked account', async () => {
+    const { tx, insertValues } = setupTransaction([[], [], []], [membership()], {
+      preflight: [[]],
+    });
+    const recheck = vi.fn().mockResolvedValue(undefined);
+    const admit = vi.fn().mockResolvedValue({ recheck });
+    const joined = await ensureSeasonMembership(
+      database as unknown as AppDatabase,
+      admit,
+      userId,
+      new Date('2027-06-01T12:00:00Z'),
+      'America/Los_Angeles',
+    );
+    expect(admit).toHaveBeenCalledWith(userId);
+    expect(recheck).toHaveBeenCalledWith(tx);
+    expect(joined).toEqual(membership());
+    expect(insertValues).toHaveBeenCalledTimes(2);
   });
 
   it('creates a new member as Student/Rookie after verifying their linked Discord identity', async () => {
@@ -308,7 +375,7 @@ describe('RosterService', () => {
 
   it('does not insert or audit twice when enrollment finishes during admission verification', async () => {
     const winner = membership();
-    const { tx } = setupTransaction([[winner]], [], { concurrentEnrollment: true });
+    const { tx } = setupTransaction([[winner]], [], { preflight: [[], [{ discordId }]] });
 
     await expect(makeService().ensureCurrentMembership(userId, new Date())).resolves.toEqual(
       winner,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AdmissionModule } from './admission/admission.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
@@ -18,6 +19,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot(configOptions),
+    AdmissionModule,
     BotModule,
     AttendanceModule,
     EventsModule,

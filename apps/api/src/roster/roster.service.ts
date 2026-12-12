@@ -9,7 +9,9 @@ import type {
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
+import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
+import { teamSeasonAdmission } from '../auth/team-admission.js';
 import { DatabaseService } from '../database/database.service.js';
 import { account, user } from '../database/schema/auth.js';
 import { seasonRole } from '../database/schema/enums.js';
@@ -88,7 +90,16 @@ export class RosterService {
   }
 
   async ensureCurrentMembership(userId: string, now: Date) {
-    return ensureSeasonMembership(this.database.db, this.admission, userId, now, this.timeZone());
+    return ensureSeasonMembership(
+      this.database.db,
+      teamSeasonAdmission(
+        this.database.db,
+        discordSeasonAdmission(this.database.db, this.admission),
+      ),
+      userId,
+      now,
+      this.timeZone(),
+    );
   }
 
   async getOwnCurrent(userId: string, now: Date) {

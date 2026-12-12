@@ -27,7 +27,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
       const { data, error: signInError } = await authClient.signIn.social({
         provider: 'discord',
         callbackURL: safeRedirectUrl(redirectUrl),
-        errorCallbackURL: '/auth?error=oauth',
+        errorCallbackURL: '/auth',
         disableRedirect: true,
       });
 

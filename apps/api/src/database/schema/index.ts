@@ -1,3 +1,4 @@
+export * from './admission.js';
 export * from './attendance.js';
 export * from './attendance-settings.js';
 export * from './auth.js';
