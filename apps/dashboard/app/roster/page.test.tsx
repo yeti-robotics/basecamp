@@ -75,18 +75,13 @@ it('loads the selected season and supplies the signed-in viewer to the roster', 
 });
 
 it('does not offer current roster edits when the requested past season failed to load', async () => {
-  (getRosterView as Mock).mockResolvedValue({
-    canManage: true,
-    season: { id: 4, name: 'Current season' },
-    members: [],
-    ownMember: null,
-  });
+  vi.mocked(getRosterView).mockResolvedValue(null);
 
   render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
 
   expect(RosterTable).not.toHaveBeenCalled();
-  expect(screen.getByRole('link', { name: 'Reload roster' })).toHaveAttribute(
-    'href',
-    '/roster?seasonId=3',
-  );
+  const retry = screen.getByRole('button', { name: 'Reload roster' });
+  const form = retry.closest('form')!;
+  expect(form).toHaveAttribute('action', '/roster');
+  expect(new FormData(form).get('seasonId')).toBe('3');
 });

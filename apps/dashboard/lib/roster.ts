@@ -89,10 +89,9 @@ export async function getRosterView(selectedSeasonId?: number): Promise<RosterVi
       const historical = await apiFetch(
         `/api/roster/seasons/${selectedSeasonId}?includeRemoved=true`,
       );
-      if (historical.ok) {
-        const past = (await historical.json()) as Pick<RosterView, 'season' | 'members'>;
-        return { ...current, ...past, ownMember: null, selectedSeasonId };
-      }
+      if (!historical.ok) return null;
+      const past = (await historical.json()) as Pick<RosterView, 'season' | 'members'>;
+      return { ...current, ...past, ownMember: null, selectedSeasonId };
     }
     return { ...current, ownMember: null };
   } catch (error) {
