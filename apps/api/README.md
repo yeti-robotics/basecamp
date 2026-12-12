@@ -81,14 +81,16 @@ pnpm --filter api db:migrate
 
 To delete and recreate the local `basecamp` database, then apply all migrations, run `pnpm --filter api db:nuke`. This command only accepts a loopback PostgreSQL URL whose database name is `basecamp`. All data in that database is deleted.
 
-To add fake roster members to an already migrated local database, run:
+Run this from the repository root to add a demo roster to an already migrated local database.
 
 ```bash
-pnpm --filter api db:seed
+pnpm db:seed
 ```
 
-This uses Drizzle ORM to add 24 fictional users and memberships to the current season, including mentors, student leaders, rookies, veterans, two removed memberships, and one suspended account. If there is no current season, it creates a May 15–May 14 season using `BASECAMP_TIME_ZONE` (default `America/New_York`), provided it does not overlap existing seasons. Refresh `/roster` while signed in with roster access to test search and admin actions. The fake users have no login credentials or Discord accounts.
+The seed adds 24 fictional users and memberships to the current season, including mentors, student leaders, rookie and veteran students, two removed memberships, and one suspended account. If there is no current season, it creates a May 15–May 14 season using `BASECAMP_TIME_ZONE` (default `America/New_York`), provided it does not overlap existing seasons. Open `/roster` while signed in with roster access. The fake users have no login credentials or Discord accounts.
 
-The seed reads `apps/api/.env.local`, then `.env`, and only accepts loopback PostgreSQL URLs outside production. It inserts missing seed records in one transaction; rerunning it preserves existing users and assignments. It does not reset data or apply migrations. Worktrees pointing to the same local database will see these fake members too.
+To try Team Admin actions, sign in with your test Discord account first, then run `pnpm db:seed --admin-discord-id '<discord-user-id>'`. The option grants the linked account Team Admin in the current season and logs the change in the roster audit. It requires an existing Discord link and rejects suspended accounts and removed memberships.
+
+The seed reads `apps/api/.env.local`, then `.env`, and only accepts loopback PostgreSQL URLs outside production. It runs in a single transaction, and the plain command preserves existing users and assignments on reruns. Worktrees pointing to the same local database share the demo roster.
 
 Commit the generated SQL, migration journal, and snapshot. Deployment applies pending migrations once, before rolling out API instances. The API does not migrate the database during application startup.

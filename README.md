@@ -37,7 +37,7 @@ Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH
 python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
 ```
 
-### Start the apps and create a season
+### Start the apps and seed a demo roster
 
 ```sh
 docker compose up -d postgres
@@ -47,7 +47,15 @@ pnpm dev
 
 If the migration runs before Postgres is ready, check with `docker compose exec postgres pg_isready -U basecamp -d basecamp` and retry. Apply pending migrations after pulling changes that include new ones. Check which database your checkout uses before running migrations. [Worktree database setup](docs/worktrees.md#running-multiple-worktrees)
 
-Open [the dashboard](http://localhost:3000) and sign in with Discord. For Team Admin access on a fresh database, copy the test mentor's Discord user ID into `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and restart the API if it's running. Sign in as that mentor, open **Seasons**, and create a season that includes today. After the Team Admin membership appears in the roster, remove the bootstrap setting and restart the API.
+Open [the dashboard](http://localhost:3000) and sign in with your test Discord account. From the repository root, run `pnpm db:seed` to populate the current roster with 24 fictional members. On a fresh database, the command also creates a season that includes today.
+
+If your test account needs Team Admin access to try management actions, copy its Discord user ID and pass it to the seeder after signing in.
+
+```sh
+pnpm db:seed --admin-discord-id '<discord-user-id>'
+```
+
+Open **Roster** to search, filter, and manage the demo members. Use the plain seed command if you already have the access you need. You can rerun it after migrations or when a new season starts. [Seed command details](apps/api/README.md#database-maintenance)
 
 ### View as a roster member locally
 
