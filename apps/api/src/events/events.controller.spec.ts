@@ -1,6 +1,10 @@
-import { UnauthorizedException } from '@nestjs/common';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ExecutionContext, INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
 import { EventsController } from './events.controller.js';
+import { EventsService } from './events.service.js';
 
 const events = {
   list: vi.fn(),
@@ -10,8 +14,7 @@ const events = {
   update: vi.fn(),
   cancel: vi.fn(),
 };
-const request = { authUserId: 'user-1' } as never;
-const anonymousRequest = {} as never;
+const actorId = 'user-1';
 
 function makeController() {
   return new EventsController(events as never);
@@ -41,9 +44,9 @@ describe('EventsController', () => {
     events.update.mockResolvedValue(event);
     events.cancel.mockResolvedValue({ ...event, status: 'cancelled' });
 
-    await expect(makeController().create(request, input)).resolves.toEqual(event);
-    await expect(makeController().update(request, 7, { name: 'Renamed' })).resolves.toEqual(event);
-    await expect(makeController().cancel(request, 7)).resolves.toMatchObject({
+    await expect(makeController().create(actorId, input)).resolves.toEqual(event);
+    await expect(makeController().update(actorId, 7, { name: 'Renamed' })).resolves.toEqual(event);
+    await expect(makeController().cancel(actorId, 7)).resolves.toMatchObject({
       status: 'cancelled',
     });
     expect(events.create).toHaveBeenCalledWith(input, 'user-1');
@@ -53,17 +56,59 @@ describe('EventsController', () => {
 
   it('uses the session identity to preview and publish recurring meetings', async () => {
     const schedule = { seasonId: 4 };
-    await makeController().previewRecurring(request, schedule);
-    await makeController().publishRecurring(request, schedule);
+    await makeController().previewRecurring(actorId, schedule);
+    await makeController().publishRecurring(actorId, schedule);
     expect(events.previewRecurring).toHaveBeenCalledWith(schedule, 'user-1');
     expect(events.publishRecurring).toHaveBeenCalledWith(schedule, 'user-1');
   });
+});
 
-  it('rejects write actions when the session guard did not attach a user', async () => {
-    await expect(makeController().cancel(anonymousRequest, 7)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+describe('EventsController authentication over HTTP', () => {
+  let app: INestApplication;
+  let sessionActorId: string | undefined;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [EventsController],
+      providers: [{ provide: EventsService, useValue: events }],
+    })
+      .overrideGuard(SessionGuard)
+      .useValue({
+        canActivate(context: ExecutionContext) {
+          const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+          request.authUserId = sessionActorId;
+          return true;
+        },
+      })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('returns 401 when the guard supplies no actor', async () => {
+    sessionActorId = undefined;
+
+    await request(app.getHttpServer()).post('/api/events/7/cancel').expect(401);
     expect(events.cancel).not.toHaveBeenCalled();
+  });
+
+  it('passes the session actor into the cancellation', async () => {
+    sessionActorId = 'user-1';
+    events.cancel.mockResolvedValue({ ...event, status: 'cancelled' });
+
+    await request(app.getHttpServer())
+      .post('/api/events/7/cancel')
+      .send({ authUserId: 'other-user' })
+      .expect(201, { ...event, status: 'cancelled' });
+    expect(events.cancel).toHaveBeenCalledWith(7, 'user-1');
   });
 });
 

@@ -8,12 +8,10 @@ import {
   Patch,
   Post,
   Query,
-  Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
-import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
+import { AuthenticatedActorId } from '../access/authenticated-actor-id.decorator.js';
+import { SessionGuard } from '../access/session.guard.js';
 import {
   type AttendanceRecordFilter,
   type AttendanceRecordInput,
@@ -28,43 +26,40 @@ export class AttendanceRecordsController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  async list(@Req() request: Request, @Query() filter: AttendanceRecordFilter) {
-    return this.records.list(this.actorId(request), filter);
+  async list(@AuthenticatedActorId() actorId: string, @Query() filter: AttendanceRecordFilter) {
+    return this.records.list(actorId, filter);
   }
 
   // Export matching attendance records beyond the normal page limit.
   // The service verifies mentor or Team Admin permissions.
   @Get('export')
   @Header('Cache-Control', 'private, no-store')
-  async exportRecords(@Req() request: Request, @Query() filter: AttendanceRecordFilter) {
-    return this.records.exportRecords(this.actorId(request), filter);
+  async exportRecords(
+    @AuthenticatedActorId() actorId: string,
+    @Query() filter: AttendanceRecordFilter,
+  ) {
+    return this.records.exportRecords(actorId, filter);
   }
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
-  async create(@Req() request: Request, @Body() input: AttendanceRecordInput) {
-    return this.records.create(this.actorId(request), input);
+  async create(@AuthenticatedActorId() actorId: string, @Body() input: AttendanceRecordInput) {
+    return this.records.create(actorId, input);
   }
 
   @Patch(':id')
   @Header('Cache-Control', 'private, no-store')
   async update(
-    @Req() request: Request,
+    @AuthenticatedActorId() actorId: string,
     @Param('id', ParseIntPipe) id: number,
     @Body() input: AttendanceRecordUpdate,
   ) {
-    return this.records.update(this.actorId(request), id, input);
+    return this.records.update(actorId, id, input);
   }
 
   @Get(':id/history')
   @Header('Cache-Control', 'private, no-store')
-  async history(@Req() request: Request, @Param('id', ParseIntPipe) id: number) {
-    return this.records.history(this.actorId(request), id);
-  }
-
-  private actorId(request: Request): string {
-    const userId = (request as AuthenticatedRequest).authUserId;
-    if (!userId) throw new UnauthorizedException();
-    return userId;
+  async history(@AuthenticatedActorId() actorId: string, @Param('id', ParseIntPipe) id: number) {
+    return this.records.history(actorId, id);
   }
 }
