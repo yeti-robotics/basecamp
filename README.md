@@ -46,7 +46,7 @@ python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20
 ```sh
 docker compose up -d postgres
 pnpm --filter api db:migrate
-# Once per new database, replace the placeholder with the Discord server ID.
+# After first applying 0028, initialize the server. Use the previous ID on upgrades.
 node --env-file=apps/api/.env.local apps/api/scripts/set-discord-server.ts '<server-id>'
 pnpm dev
 ```
