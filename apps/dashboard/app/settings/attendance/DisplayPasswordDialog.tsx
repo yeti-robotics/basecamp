@@ -31,6 +31,8 @@ export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
     }
 
     setError('');
+    event.currentTarget.reset();
+    setVisible(false);
     setSaving(true);
     try {
       if (!(await saveDisplayPassword(password))) {

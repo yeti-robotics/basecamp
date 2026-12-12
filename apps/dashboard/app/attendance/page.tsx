@@ -1,13 +1,11 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { getAttendanceEditorOptions } from '@/lib/attendance-editor';
 import {
   type AttendanceRecordSearch,
   getAttendanceRecords,
   recordQuery,
 } from '@/lib/attendance-records';
-import { getEvents } from '@/lib/events';
-import { memberLabel } from '@/lib/member-name';
 import { requireMember } from '@/lib/require-member';
-import { getRosterView } from '@/lib/roster';
 import { AttendanceManager } from './AttendanceManager';
 
 export const metadata = { title: 'Attendance | Basecamp' };
@@ -35,20 +33,6 @@ export default async function AttendancePage({
   // Use the same normalized filters for the attendance export.
   const exportQuery = recordQuery(search).toString();
 
-  // Only retrieve additional management data for authorized users.
-  const [roster, events] =
-    result && result !== 'forbidden'
-      ? await Promise.all([getRosterView(), getEvents()])
-      : [null, null];
-
-  const members = (roster?.members ?? [])
-    .filter((member) => member.state === 'active')
-    .map((member) => ({
-      userId: member.userId,
-      name: memberLabel(member),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
   return (
     <div className="min-h-svh bg-background text-foreground">
       <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
@@ -69,8 +53,7 @@ export default async function AttendancePage({
           <AttendanceManager
             records={result.records}
             truncated={result.truncated}
-            members={members}
-            events={events ?? []}
+            editorOptions={getAttendanceEditorOptions()}
             search={search}
             exportQuery={exportQuery}
           />

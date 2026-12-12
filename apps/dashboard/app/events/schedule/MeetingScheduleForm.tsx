@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { Check, ChevronRight, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -286,7 +287,7 @@ export function MeetingScheduleForm({
   } | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const [pending, setPending] = useState(false);
+  const { mutate: submit, isPending: pending } = useMutation({ mutationFn: submitSchedule });
   const [attempted, setAttempted] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const [error, setError] = useState('');
@@ -345,9 +346,7 @@ export function MeetingScheduleForm({
     focusById(`schedule-period-${restored.id}`);
   }
 
-  async function submit(mode: 'preview' | 'publish') {
-    if (pending) return;
-    setPending(true);
+  async function submitSchedule(mode: 'preview' | 'publish') {
     setError('');
     try {
       const response = await fetch(
@@ -382,13 +381,12 @@ export function MeetingScheduleForm({
       }
     } catch {
       showError('Basecamp could not reach the calendar service. Try again.');
-    } finally {
-      setPending(false);
     }
   }
 
   function previewSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setAttempted(true);
     if (
       periods.some((period) =>

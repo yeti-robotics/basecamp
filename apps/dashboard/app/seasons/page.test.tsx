@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile } from '../../lib/roster';
 import SeasonsPage from './page';
@@ -58,7 +59,7 @@ it('sends the member to sign-in when the season request has no cookie', async ()
 it('explains the role requirement when seasons returns 403', async () => {
   fetchApi.mockResolvedValue({ status: 403, ok: false });
 
-  render(await SeasonsPage());
+  renderDashboard(await SeasonsPage());
 
   expect(
     screen.getByText('Season management is available to Team Admins and Mentors.'),
@@ -70,7 +71,7 @@ it.each([503, 'network rejection'])('offers a fresh request after %s', async (fa
   if (failure === 503) fetchApi.mockResolvedValue({ status: 503, ok: false });
   else fetchApi.mockRejectedValue(new TypeError('fetch failed'));
 
-  render(await SeasonsPage());
+  renderDashboard(await SeasonsPage());
 
   expect(screen.getByRole('alert')).toHaveTextContent('Seasons could not be loaded');
   expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/seasons');
@@ -94,7 +95,7 @@ it('shows the setup form when the first-admin season response permits bootstrap'
     }),
   });
 
-  render(await SeasonsPage());
+  renderDashboard(await SeasonsPage());
 
   expect(screen.getByText('No season is active today.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Create season' })).toBeVisible();
@@ -113,7 +114,7 @@ it('keeps season editing available without inventing targets when requirements c
     )
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
 
-  render(await SeasonsPage());
+  renderDashboard(await SeasonsPage());
 
   expect(screen.getByRole('button', { name: 'Edit 2026–27' })).toBeVisible();
   expect(screen.getByText('Competition requirements could not be loaded.')).toBeVisible();

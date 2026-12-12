@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -25,12 +26,13 @@ export function CompetitionRequirements({
   // A router refresh must not attach a newer snapshot to edits in the open form.
   const [originalRules, setOriginalRules] = useState<Rule[] | null>(null);
   const rules = originalRules ?? latestRules;
-  const [pending, setPending] = useState(false);
+  const { mutate, isPending: pending } = useMutation({ mutationFn: persist });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
+  function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     if (!rules) return;
     const form = new FormData(event.currentTarget);
     const updated = rules.map((rule) => ({
@@ -38,9 +40,12 @@ export function CompetitionRequirements({
       enabled: form.has(`enabled-${rule.audience}`),
       threshold: Number(form.get(rule.audience)),
     }));
-    setPending(true);
     setError('');
     setSaved(false);
+    mutate(updated);
+  }
+
+  async function persist(updated: Rule[]) {
     try {
       const response = await fetch('/api/eligibility/rules', {
         method: 'PUT',
@@ -59,8 +64,6 @@ export function CompetitionRequirements({
       router.refresh();
     } catch {
       setError('Requirements could not be saved. Check your connection and try again.');
-    } finally {
-      setPending(false);
     }
   }
 

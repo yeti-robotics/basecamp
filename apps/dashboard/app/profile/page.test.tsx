@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile } from '../../lib/roster';
 import ProfilePage from './page';
@@ -51,7 +52,7 @@ it('shows the saved name for editing', async () => {
     preferredName: 'Sam Rivers',
   });
 
-  render(await ProfilePage());
+  renderDashboard(await ProfilePage());
 
   expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
   expect(screen.getByLabelText('Last name')).toHaveValue('Rivers');

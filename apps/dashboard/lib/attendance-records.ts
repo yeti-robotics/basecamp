@@ -1,6 +1,4 @@
-import { headers } from 'next/headers';
-
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
+import { apiFetch } from './api-server';
 export const ATTENDANCE_TIME_ZONE = 'America/New_York';
 
 export type AttendanceStatus = 'normal' | 'manual' | 'excused';
@@ -112,15 +110,9 @@ export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
 export async function getAttendanceRecords(
   search: AttendanceRecordSearch,
 ): Promise<AttendanceRecordsResult> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-
   const query = recordQuery(search).toString();
   try {
-    const response = await fetch(
-      `${apiInternalUrl}/api/attendance/records${query ? `?${query}` : ''}`,
-      { headers: { cookie }, cache: 'no-store' },
-    );
+    const response = await apiFetch(`/api/attendance/records${query ? `?${query}` : ''}`);
     if (response.status === 403) return 'forbidden';
     if (!response.ok) return null;
     return (await response.json()) as AttendanceRecordList;

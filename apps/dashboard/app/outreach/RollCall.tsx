@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import type { Mark } from '@/lib/programs';
+import { useInvalidateOpportunity, useOpportunityPanel, useOutreachAction } from './queries';
 
 type Participant = Pick<Mark, 'userId' | 'name' | 'source' | 'outcome'> & {
   note: string | null;
@@ -43,45 +44,39 @@ type Props = {
 };
 
 export function RollCall({ session, ended, onSaved }: Props) {
-  const [roll, setRoll] = useState<Roll | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const query = useOpportunityPanel<Roll>(session.id, 'roll');
+  const roll = query.data;
+  const invalidate = useInvalidateOpportunity();
+  const { run, pending, error } = useOutreachAction();
   const [saved, setSaved] = useState(false);
-  const path = `/${session.id}/roll`;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    outreachRequest<Roll>(path, { signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setRoll(data);
-      })
-      .catch((err: Error) => {
-        if (!controller.signal.aborted) setError(err.message);
-      });
-    return () => controller.abort();
-  }, [path]);
-
-  async function save(payload: object) {
+  function save(payload: object) {
     setSaved(false);
-    setPending(true);
-    setError('');
-    try {
-      await outreachRequest(path, outreachBody('PUT', payload));
+    run(async () => {
+      await outreachRequest(`/${session.id}/roll`, outreachBody('PUT', payload));
       setSaved(true);
-      const updated = await outreachRequest<Roll>(path);
-      setRoll(updated);
-      await onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update attendance.');
-    } finally {
-      setPending(false);
-    }
+      await Promise.all([
+        invalidate(
+          session.id,
+          roll?.participants.map((row) => row.attendanceId),
+        ),
+        onSaved(),
+      ]);
+    });
   }
 
   return (
     <section aria-label="Roll call" className="space-y-3 rounded-xl border bg-card p-3 sm:p-5">
-      {!roll && !error && <p role="status">Loading attendance…</p>}
-      {roll && (
+      {query.isPending && <p role="status">Loading attendance…</p>}
+      {query.error && (
+        <p role="alert">
+          {saved
+            ? 'Attendance saved, but the updated roll could not be loaded.'
+            : query.error.message}{' '}
+          <Button onClick={() => void query.refetch()}>Retry roll</Button>
+        </p>
+      )}
+      {roll && !query.isError && (
         <RollEditor
           key={roll.version}
           roll={roll}
@@ -102,7 +97,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {roll && roll.history.length > 0 && (
+      {roll && !query.isError && roll.history.length > 0 && (
         <details>
           <summary className="cursor-pointer font-medium">Attendance history</summary>
           <ol className="mt-2 divide-y">
@@ -130,7 +125,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
 type EditorProps = Pick<Props, 'session' | 'ended'> & {
   roll: Roll;
   pending: boolean;
-  save: (payload: object) => Promise<void>;
+  save: (payload: object) => void;
   onEdit: () => void;
 };
 

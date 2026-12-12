@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { SeasonManager } from './SeasonManager';
 
 const mockRefresh = vi.fn();
@@ -12,7 +13,7 @@ beforeEach(() => {
 });
 
 it('shows current, upcoming, and past seasons with their date ranges', () => {
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[
         { id: 1, name: '2025–26', startsOn: '2025-05-15', endsOn: '2026-05-14', period: 'past' },
@@ -42,7 +43,7 @@ it('shows current, upcoming, and past seasons with their date ranges', () => {
 });
 
 it('shows the no-current-season state and suggests default dates for the first admin', () => {
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[]}
       currentSeasonId={null}
@@ -59,7 +60,7 @@ it('shows the no-current-season state and suggests default dates for the first a
 });
 
 it('selects a season date from the calendar and keeps the date-only value', async () => {
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[]}
       currentSeasonId={null}
@@ -90,7 +91,7 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
 
 it('creates a season through the same-origin API and refreshes the page', async () => {
   const refresh = vi.fn();
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[]}
       currentSeasonId={null}
@@ -117,7 +118,7 @@ it('creates a season through the same-origin API and refreshes the page', async 
 });
 
 it('opens the selected season inline and discards edits before adding a season', () => {
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[
         { id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14', period: 'current' },
@@ -138,7 +139,7 @@ it('opens the selected season inline and discards edits before adding a season',
 });
 
 it('updates the preview when a season crosses into the next year', () => {
-  render(
+  renderDashboard(
     <SeasonManager
       seasons={[]}
       currentSeasonId={null}
@@ -174,7 +175,7 @@ it('preserves the rules being edited across refreshes and reports a concurrent c
       requirements={{ seasonId: 1, rules: [{ ...original, threshold }] }}
     />
   );
-  const { rerender } = render(manager(50));
+  const { rerender } = renderDashboard(manager(50));
   const target = () => screen.getByRole('spinbutton', { name: 'Rookie outreach (hours)' });
   const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save requirements' }));
   fireEvent.change(target(), { target: { value: '55' } });
@@ -191,4 +192,31 @@ it('preserves the rules being edited across refreshes and reports a concurrent c
   expect(body.originalRules).toEqual([{ ...original, threshold: 55 }]);
   expect(body.rules).toEqual([{ ...original, threshold: 60 }]);
   expect(target()).toHaveValue(60);
+});
+
+it('guards a pending save and permits retry after a network failure', async () => {
+  let fail!: () => void;
+  vi.mocked(global.fetch).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new TypeError('offline'));
+      }),
+  );
+  renderDashboard(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
+  const saving = await screen.findByRole('button', { name: 'Saving…' });
+  expect(saving).toBeDisabled();
+  fireEvent.click(saving);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  fail();
+  expect(await screen.findByText(/Check your connection/)).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create season' })).toBeEnabled());
 });

@@ -15,7 +15,7 @@ export default async function BotSettingsPage() {
           <h1 className="text-3xl font-semibold tracking-tight">Discord bot settings</h1>
         </div>
         {status ? (
-          <BotSettings initialStatus={status} />
+          <BotSettings initialStatus={status} updatedAt={Date.now()} />
         ) : (
           <section className="rounded-xl border bg-card p-6" aria-labelledby="unavailable-heading">
             <h2 id="unavailable-heading" className="font-medium">

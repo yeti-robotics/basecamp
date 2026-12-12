@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { WebAttendance } from './WebAttendance';
 
 const refresh = vi.fn();
@@ -21,7 +22,7 @@ it('shows current status and signs in with only the four-digit code', async () =
       ok: true,
       json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
     });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
   await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
   const code = screen.getByLabelText('Facility code');
   expect(code).toHaveAttribute('autocomplete', 'off');
@@ -50,7 +51,7 @@ it('uses the same code form to sign out an open session', async () => {
     })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'Signed out successfully' }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
   await waitFor(() => expect(screen.getByText('Signed in')).toBeInTheDocument());
   fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -66,7 +67,7 @@ it('shows a rate limit error and clears the submitted code', async () => {
   (global.fetch as Mock)
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) })
     .mockResolvedValueOnce({ ok: false, status: 429 });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
   await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
   fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -83,7 +84,7 @@ it('refreshes the current state after a duplicate transition and explains the co
       ok: true,
       json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
     });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
   await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
   fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -94,7 +95,7 @@ it('refreshes the current state after a duplicate transition and explains the co
 
 it('shows the eligibility error without enabling the attendance form', async () => {
   (global.fetch as Mock).mockResolvedValueOnce({ ok: false, status: 403 });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'An active season membership is required',
@@ -119,7 +120,7 @@ it('ignores an older status poll that finishes after check-in', async () => {
         json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
       });
 
-    render(<WebAttendance />);
+    renderDashboard(<WebAttendance />);
     const checkIn = await screen.findByRole('button', { name: 'Sign in' });
     act(() => vi.advanceTimersByTime(15_000));
     fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
@@ -138,7 +139,7 @@ it('keeps the facility code available for correction when it is invalid or expir
   (global.fetch as Mock)
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) })
     .mockResolvedValueOnce({ ok: false, status: 400 });
-  render(<WebAttendance />);
+  renderDashboard(<WebAttendance />);
   const code = await screen.findByLabelText('Facility code');
   fireEvent.change(code, { target: { value: '0042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -149,4 +150,48 @@ it('keeps the facility code available for correction when it is invalid or expir
   expect(code).toHaveValue('0042');
   expect(code).toHaveAttribute('aria-invalid', 'true');
   expect(code).toHaveFocus();
+});
+
+it('seeds once and accepts only newer server snapshots', async () => {
+  const now = Date.now();
+  const snapshot = (updatedAt: number, checkedInAt: string | null) => (
+    <WebAttendance
+      initialSession={{ updatedAt, data: { session: { checkedInAt }, error: null } }}
+    />
+  );
+  const { rerender } = renderDashboard(snapshot(now, null));
+  expect(screen.getByText('Not signed in')).toBeVisible();
+  rerender(snapshot(now + 1000, '2026-10-15T14:00:00Z'));
+  expect(await screen.findByText('Signed in')).toBeVisible();
+  rerender(snapshot(now - 1000, null));
+  expect(screen.getByText('Signed in')).toBeVisible();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+it('hides stale actions after a failed poll and recovers on return', async () => {
+  (global.fetch as Mock).mockRejectedValueOnce(new Error('offline'));
+  renderDashboard(
+    <WebAttendance
+      initialSession={{
+        updatedAt: Date.now(),
+        data: { session: { checkedInAt: null }, error: null },
+      }}
+    />,
+  );
+  expect(screen.getByLabelText('Facility code')).toBeInTheDocument();
+  act(() => window.dispatchEvent(new Event('visibilitychange')));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Attendance status is unavailable');
+  expect(screen.queryByLabelText('Facility code')).not.toBeInTheDocument();
+  act(() => window.dispatchEvent(new Event('visibilitychange')));
+  expect(await screen.findByLabelText('Facility code')).toBeInTheDocument();
+});
+
+it.each([
+  [new Response(null, { status: 401 }), 'Your session has expired'],
+  [Response.json({ checkedInAt: 'bad date' }), 'Attendance status is unavailable'],
+] as const)('rejects unavailable or invalid session responses', async (response, message) => {
+  (global.fetch as Mock).mockResolvedValueOnce(response);
+  renderDashboard(<WebAttendance />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.queryByLabelText('Facility code')).not.toBeInTheDocument();
 });

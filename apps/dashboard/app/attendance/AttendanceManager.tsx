@@ -1,9 +1,10 @@
 'use client';
 
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, Download, History, Pencil, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, Fragment, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, Suspense, use, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { AttendanceEditorOptions } from '@/lib/attendance-editor';
 import { createAttendanceCsv } from '@/lib/attendance-export';
 import type {
   AttendanceHistoryEntry,
@@ -38,8 +40,20 @@ import type {
 import { downloadCsv } from '@/lib/csv';
 import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
+import { useViewerKey } from '@/lib/queries';
+import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
 
-export type AttendanceMember = { userId: string; name: string };
+type EditorOptions = Promise<AttendanceEditorOptions | null>;
+
+function WithEditorOptions({
+  options,
+  children,
+}: {
+  options: EditorOptions;
+  children: (options: AttendanceEditorOptions | null) => ReactNode;
+}) {
+  return children(use(options));
+}
 
 type MentorStatus = Exclude<AttendanceStatus, 'normal'>;
 
@@ -133,7 +147,7 @@ function HistoryPanel({
   events,
 }: {
   entries: AttendanceHistoryEntry[];
-  members: AttendanceMember[];
+  members: AttendanceEditorOptions['members'];
   events: TeamEvent[];
 }) {
   function describe(field: keyof AttendanceRecordSnapshot, value: unknown) {
@@ -200,15 +214,13 @@ function HistoryPanel({
 export function AttendanceManager({
   records,
   truncated,
-  members,
-  events,
+  editorOptions,
   search,
   exportQuery = '',
 }: {
   records: AttendanceRecord[];
   truncated: boolean;
-  members: AttendanceMember[];
-  events: TeamEvent[];
+  editorOptions: EditorOptions;
   search: AttendanceRecordSearch;
   exportQuery?: string;
 }) {
@@ -216,13 +228,11 @@ export function AttendanceManager({
   const [editing, setEditing] = useState<AttendanceRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<RecordForm>(emptyForm);
-  const [pending, setPending] = useState(false);
+  const client = useQueryClient();
+  const viewer = useViewerKey();
   const [error, setError] = useState('');
   const [historyFor, setHistoryFor] = useState<number | null>(null);
-  const [history, setHistory] = useState<AttendanceHistoryEntry[] | null>(null);
-  const [historyError, setHistoryError] = useState('');
-  const [exportPending, setExportPending] = useState(false);
-  const [exportError, setExportError] = useState('');
+  const history = useRecordHistory(historyFor === null ? null : String(historyFor));
   const [filterStatus, setFilterStatus] = useState(search.status ?? '');
   const [filterFrom, setFilterFrom] = useState(search.from ?? '');
   const [filterTo, setFilterTo] = useState(search.to ?? '');
@@ -260,7 +270,7 @@ export function AttendanceManager({
     setError('');
   }
 
-  function chooseEvent(eventId: string) {
+  function chooseEvent(eventId: string, events: TeamEvent[]) {
     const event = events.find((item) => String(item.id) === eventId);
     setForm((current) => ({
       ...current,
@@ -291,8 +301,9 @@ export function AttendanceManager({
     return body;
   }
 
-  async function saveRecord(event: FormEvent<HTMLFormElement>) {
+  function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setError('');
     const endRequired = !editing || editing.checkedOutAt !== null;
     if (
@@ -322,8 +333,13 @@ export function AttendanceManager({
       };
     }
 
-    setPending(true);
-    try {
+    save.mutate(body);
+  }
+
+  const save = useMutation({
+    retry: false,
+    networkMode: 'always',
+    mutationFn: async (body: Record<string, unknown>) => {
       const response = await fetch(
         editing ? `/api/attendance/records/${editing.id}` : '/api/attendance/records',
         {
@@ -331,66 +347,44 @@ export function AttendanceManager({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         },
-      );
-      if (!response.ok) {
-        setError(await errorMessage(response, 'The record could not be saved.'));
-        return;
+      ).catch(() => {
+        throw new Error('The record could not be saved. Check your connection and try again.');
+      });
+      if (!response.ok)
+        throw new Error(await errorMessage(response, 'The record could not be saved.'));
+      return editing?.id;
+    },
+    onError: (error) => setError(error.message),
+    onSuccess: (id) => {
+      if (id !== undefined) {
+        setHistoryFor((selected) => (selected === id ? null : selected));
+        void client.invalidateQueries({
+          queryKey: recordHistoryKey(viewer, String(id)),
+          refetchType: 'none',
+        });
       }
-      if (editing && historyFor === editing.id) setHistoryFor(null);
       closeForm();
       router.refresh();
-    } catch {
-      setError('The record could not be saved. Check your connection and try again.');
-    } finally {
-      setPending(false);
-    }
-  }
+    },
+  });
+  const pending = save.isPending;
 
-  // Fetch the full matching report rather than exporting the limited table.
-  async function exportAttendance() {
-    if (exportPending) return;
-    setExportPending(true);
-    setExportError('');
-
-    try {
+  const download = useMutation({
+    retry: false,
+    networkMode: 'always',
+    mutationFn: async () => {
       const query = exportQuery ? `?${exportQuery}` : '';
       const response = await fetch(`/api/attendance/records/export${query}`, {
         cache: 'no-store',
+      }).catch(() => {
+        throw new Error('Attendance could not be exported. Check your connection and try again.');
       });
-      if (!response.ok) {
-        setExportError(await errorMessage(response, 'Attendance could not be exported.'));
-        return;
-      }
-
+      if (!response.ok)
+        throw new Error(await errorMessage(response, 'Attendance could not be exported.'));
       const exportRecords = (await response.json()) as AttendanceRecord[];
       downloadCsv('attendance-records.csv', createAttendanceCsv(exportRecords));
-    } catch {
-      setExportError('Attendance could not be exported. Check your connection and try again.');
-    } finally {
-      setExportPending(false);
-    }
-  }
-
-  async function toggleHistory(record: AttendanceRecord) {
-    if (historyFor === record.id) {
-      setHistoryFor(null);
-      return;
-    }
-    setHistoryFor(record.id);
-    setHistory(null);
-    setHistoryError('');
-    try {
-      const response = await fetch(`/api/attendance/records/${record.id}/history`);
-      if (!response.ok) {
-        setHistoryError(await errorMessage(response, 'History could not be loaded.'));
-        return;
-      }
-      setHistory((await response.json()) as AttendanceHistoryEntry[]);
-    } catch {
-      setHistoryError('History could not be loaded. Check your connection and try again.');
-    }
-  }
-
+    },
+  });
   return (
     <div className="mt-8 space-y-6">
       <form
@@ -467,163 +461,200 @@ export function AttendanceManager({
           <Button
             type="button"
             variant="outline"
-            disabled={exportPending}
-            onClick={() => void exportAttendance()}
+            disabled={download.isPending}
+            onClick={() => download.mutate()}
           >
             <Download aria-hidden="true" />
-            {exportPending ? 'Exporting…' : 'Export attendance CSV'}
+            {download.isPending ? 'Exporting…' : 'Export attendance CSV'}
           </Button>
-          <Button onClick={startCreate} disabled={pending || members.length === 0}>
-            <Plus aria-hidden="true" /> Add record
-          </Button>
+          <Suspense fallback={<span role="status">Loading editor options…</span>}>
+            <WithEditorOptions options={editorOptions}>
+              {(options) =>
+                options ? (
+                  <Button onClick={startCreate} disabled={pending || options.members.length === 0}>
+                    <Plus aria-hidden="true" /> Add record
+                  </Button>
+                ) : (
+                  <span role="alert">
+                    Editor options unavailable.{' '}
+                    <Button variant="link" onClick={() => router.refresh()}>
+                      Retry
+                    </Button>
+                  </span>
+                )
+              }
+            </WithEditorOptions>
+          </Suspense>
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
         CSV exports include all matching records for the applied search filters, up to 10,000. Apply
         your filters with Search before exporting.
       </p>
-      {exportError && (
+      {download.error && (
         <Alert variant="destructive">
-          <AlertDescription>{exportError}</AlertDescription>
+          <AlertDescription>{download.error.message}</AlertDescription>
         </Alert>
       )}
 
       {showForm && (
-        <Card id="attendance-record-form" className="scroll-mt-6">
-          <CardHeader>
-            <CardTitle>
-              {editing ? `Edit ${editing.memberName ?? 'record'}` : 'Add an attendance record'}
-            </CardTitle>
-            <CardDescription>
-              {editing
-                ? 'Times are entered in your local time. The reason is saved to the record history.'
-                : 'Use this for a missed sign-in or an excused absence. Excused time counts toward hours.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="border-t pt-5">
-            <form className="grid gap-4 sm:grid-cols-2" onSubmit={saveRecord}>
-              {!editing && (
-                <div className="space-y-2">
-                  <Label htmlFor="record-member">Member</Label>
-                  <Combobox
-                    id="record-member"
-                    options={members.map((member) => ({
-                      value: member.userId,
-                      label: member.name,
-                    }))}
-                    value={form.userId}
-                    onValueChange={(value) => updateField('userId', value)}
-                    placeholder="Select a member"
-                    searchPlaceholder="Search members…"
-                    emptyMessage="No matching members."
-                  />
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="record-event">Event (optional)</Label>
-                <Combobox
-                  id="record-event"
-                  options={[
-                    { value: '__none__', label: 'No event' },
-                    ...events
-                      .filter((event) => !event.managedOutreach)
-                      .map((event) => ({
-                        value: String(event.id),
-                        label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
-                      })),
-                  ]}
-                  value={form.eventId}
-                  onValueChange={(value) => chooseEvent(value === '__none__' ? '' : value)}
-                  placeholder="No event"
-                  searchPlaceholder="Search events…"
-                  emptyMessage="No matching events."
-                />
-              </div>
-              <div className="space-y-2">
-                <DateTimePicker
-                  id="record-starts-at"
-                  label="Start"
-                  required={true}
-                  value={form.checkedInAt}
-                  onValueChange={(value) => updateField('checkedInAt', value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <DateTimePicker
-                  id="record-ends-at"
-                  label="End"
-                  required={!editing || editing.checkedOutAt !== null}
-                  value={form.checkedOutAt}
-                  onValueChange={(value) => updateField('checkedOutAt', value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="record-category">Category</Label>
-                <Select
-                  value={form.category}
-                  onValueChange={(value) =>
-                    updateField('category', value as RecordForm['category'])
-                  }
-                >
-                  <SelectTrigger id="record-category">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="meeting">Meeting</SelectItem>
-                    <SelectItem value="outreach">Outreach</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="record-status">Record status</Label>
-                <Select
-                  value={form.status || 'unchanged'}
-                  onValueChange={(value) =>
-                    updateField('status', value === 'unchanged' ? '' : (value as MentorStatus))
-                  }
-                >
-                  <SelectTrigger id="record-status" aria-label="Record status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {editing?.status === 'normal' && (
-                      <SelectItem value="unchanged">Signed in (unchanged)</SelectItem>
-                    )}
-                    <SelectItem value="manual">Added by mentor</SelectItem>
-                    <SelectItem value="excused">Excused</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="record-reason">Reason</Label>
-                <textarea
-                  id="record-reason"
-                  required
-                  maxLength={500}
-                  value={form.reason}
-                  onChange={(event) => updateField('reason', event.target.value)}
-                  placeholder={
-                    editing ? 'e.g. Forgot to sign out' : 'e.g. Excused for a school band concert'
-                  }
-                  className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                />
-              </div>
-              {error && (
-                <Alert variant="destructive" className="sm:col-span-2">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-              <div className="flex gap-2 sm:col-span-2">
-                <Button type="submit" disabled={pending}>
-                  {pending ? 'Saving…' : editing ? 'Save changes' : 'Add record'}
-                </Button>
-                <Button type="button" variant="outline" disabled={pending} onClick={closeForm}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        <Suspense>
+          <WithEditorOptions options={editorOptions}>
+            {(options) =>
+              options && (
+                <Card id="attendance-record-form" className="scroll-mt-6">
+                  <CardHeader>
+                    <CardTitle>
+                      {editing
+                        ? `Edit ${editing.memberName ?? 'record'}`
+                        : 'Add an attendance record'}
+                    </CardTitle>
+                    <CardDescription>
+                      {editing
+                        ? 'Times are entered in your local time. The reason is saved to the record history.'
+                        : 'Use this for a missed sign-in or an excused absence. Excused time counts toward hours.'}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="border-t pt-5">
+                    <form className="grid gap-4 sm:grid-cols-2" onSubmit={saveRecord}>
+                      {!editing && (
+                        <div className="space-y-2">
+                          <Label htmlFor="record-member">Member</Label>
+                          <Combobox
+                            id="record-member"
+                            options={options.members.map((member) => ({
+                              value: member.userId,
+                              label: member.name,
+                            }))}
+                            value={form.userId}
+                            onValueChange={(value) => updateField('userId', value)}
+                            placeholder="Select a member"
+                            searchPlaceholder="Search members…"
+                            emptyMessage="No matching members."
+                          />
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        <Label htmlFor="record-event">Event (optional)</Label>
+                        <Combobox
+                          id="record-event"
+                          options={[
+                            { value: '__none__', label: 'No event' },
+                            ...options.events
+                              .filter((event) => !event.managedOutreach)
+                              .map((event) => ({
+                                value: String(event.id),
+                                label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
+                              })),
+                          ]}
+                          value={form.eventId}
+                          onValueChange={(value) =>
+                            chooseEvent(value === '__none__' ? '' : value, options.events)
+                          }
+                          placeholder="No event"
+                          searchPlaceholder="Search events…"
+                          emptyMessage="No matching events."
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <DateTimePicker
+                          id="record-starts-at"
+                          label="Start"
+                          required={true}
+                          value={form.checkedInAt}
+                          onValueChange={(value) => updateField('checkedInAt', value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <DateTimePicker
+                          id="record-ends-at"
+                          label="End"
+                          required={!editing || editing.checkedOutAt !== null}
+                          value={form.checkedOutAt}
+                          onValueChange={(value) => updateField('checkedOutAt', value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="record-category">Category</Label>
+                        <Select
+                          value={form.category}
+                          onValueChange={(value) =>
+                            updateField('category', value as RecordForm['category'])
+                          }
+                        >
+                          <SelectTrigger id="record-category">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="meeting">Meeting</SelectItem>
+                            <SelectItem value="outreach">Outreach</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="record-status">Record status</Label>
+                        <Select
+                          value={form.status || 'unchanged'}
+                          onValueChange={(value) =>
+                            updateField(
+                              'status',
+                              value === 'unchanged' ? '' : (value as MentorStatus),
+                            )
+                          }
+                        >
+                          <SelectTrigger id="record-status" aria-label="Record status">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {editing?.status === 'normal' && (
+                              <SelectItem value="unchanged">Signed in (unchanged)</SelectItem>
+                            )}
+                            <SelectItem value="manual">Added by mentor</SelectItem>
+                            <SelectItem value="excused">Excused</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label htmlFor="record-reason">Reason</Label>
+                        <textarea
+                          id="record-reason"
+                          required
+                          maxLength={500}
+                          value={form.reason}
+                          onChange={(event) => updateField('reason', event.target.value)}
+                          placeholder={
+                            editing
+                              ? 'e.g. Forgot to sign out'
+                              : 'e.g. Excused for a school band concert'
+                          }
+                          className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                        />
+                      </div>
+                      {error && (
+                        <Alert variant="destructive" className="sm:col-span-2">
+                          <AlertDescription>{error}</AlertDescription>
+                        </Alert>
+                      )}
+                      <div className="flex gap-2 sm:col-span-2">
+                        <Button type="submit" disabled={pending}>
+                          {pending ? 'Saving…' : editing ? 'Save changes' : 'Add record'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={pending}
+                          onClick={closeForm}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )
+            }
+          </WithEditorOptions>
+        </Suspense>
       )}
 
       {records.length === 0 ? (
@@ -711,31 +742,40 @@ export function AttendanceManager({
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex justify-end gap-1">
-                            {events.some(
-                              (event) => event.id === record.eventId && event.managedOutreach,
-                            ) ? (
-                              <Link
-                                href="/outreach"
-                                className="self-center text-xs font-medium text-primary underline"
-                              >
-                                Outreach
-                              </Link>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={pending}
-                                onClick={() => startEdit(record)}
-                                aria-label={`Edit record for ${record.memberName ?? 'member'}`}
-                              >
-                                <Pencil aria-hidden="true" /> Edit
-                              </Button>
-                            )}
+                            <Suspense>
+                              <WithEditorOptions options={editorOptions}>
+                                {(options) =>
+                                  options &&
+                                  (options.events.some(
+                                    (event) => event.id === record.eventId && event.managedOutreach,
+                                  ) ? (
+                                    <Link
+                                      href="/outreach"
+                                      className="self-center text-xs font-medium text-primary underline"
+                                    >
+                                      Outreach
+                                    </Link>
+                                  ) : (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={pending}
+                                      onClick={() => startEdit(record)}
+                                      aria-label={`Edit record for ${record.memberName ?? 'member'}`}
+                                    >
+                                      <Pencil aria-hidden="true" /> Edit
+                                    </Button>
+                                  ))
+                                }
+                              </WithEditorOptions>
+                            </Suspense>
                             <Button
                               variant="ghost"
                               size="sm"
                               aria-expanded={historyFor === record.id}
-                              onClick={() => void toggleHistory(record)}
+                              onClick={() =>
+                                setHistoryFor(historyFor === record.id ? null : record.id)
+                              }
                               aria-label={`History for ${record.memberName ?? 'member'}`}
                             >
                               <History aria-hidden="true" /> History
@@ -746,12 +786,22 @@ export function AttendanceManager({
                       {historyFor === record.id && (
                         <tr className="border-b bg-muted/20 last:border-b-0">
                           <td colSpan={6} className="px-3 py-3">
-                            {historyError ? (
-                              <p className="text-sm text-destructive">{historyError}</p>
-                            ) : history === null ? (
+                            {history.error ? (
+                              <p className="text-sm text-destructive">{history.error.message}</p>
+                            ) : !history.data ? (
                               <p className="text-sm text-muted-foreground">Loading history…</p>
                             ) : (
-                              <HistoryPanel entries={history} members={members} events={events} />
+                              <Suspense fallback={<p>Loading history…</p>}>
+                                <WithEditorOptions options={editorOptions}>
+                                  {(options) => (
+                                    <HistoryPanel
+                                      entries={history.data}
+                                      members={options?.members ?? []}
+                                      events={options?.events ?? []}
+                                    />
+                                  )}
+                                </WithEditorOptions>
+                              </Suspense>
                             )}
                           </td>
                         </tr>

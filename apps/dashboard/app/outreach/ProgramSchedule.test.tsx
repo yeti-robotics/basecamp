@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OutreachOpportunity, OutreachView } from '@/lib/outreach';
 import type { Program, ProgramsView } from '@/lib/programs';
+import { renderDashboard } from '@/src/render-dashboard';
 import { ProgramForm, Roster } from './ProgramForms';
 import { ProgramSchedule } from './ProgramSchedule';
 
@@ -83,7 +84,7 @@ function submitted(path: string, method = 'POST') {
 }
 
 it('previews a biweekly schedule with a break and requires a new preview after changes', async () => {
-  render(<ProgramSchedule {...schedule} sessions={[]} />);
+  renderDashboard(<ProgramSchedule {...schedule} sessions={[]} />);
   click('Add schedule');
   change(/Repeats/, 'biweekly');
   change('Starts on', '2026-03-09');
@@ -123,7 +124,7 @@ it('previews a biweekly schedule with a break and requires a new preview after c
 
 it('uses just the selected weekday and date for a one-off session', async () => {
   request.mockResolvedValueOnce({ ok: true, json: async () => ({ dates: ['2026-03-08'] }) });
-  render(<ProgramSchedule {...schedule} sessions={[]} />);
+  renderDashboard(<ProgramSchedule {...schedule} sessions={[]} />);
   click('Add schedule');
   click('Add break');
   click('Remove break');
@@ -147,7 +148,7 @@ it('uses just the selected weekday and date for a one-off session', async () => 
 });
 
 it('reschedules only the chosen session with Eastern wall times and the original signup cutoff', async () => {
-  render(<ProgramSchedule {...schedule} sessions={[session(8, '2026-03-09')]} />);
+  renderDashboard(<ProgramSchedule {...schedule} sessions={[session(8, '2026-03-09')]} />);
   click('Manage session');
   expect(screen.getByLabelText('Starts on')).toHaveValue('2026-03-09');
   change('Starts on', '2026-03-10');
@@ -175,7 +176,7 @@ const series = [
   { ...session(6, '2026-04-06'), scheduleId: 9 },
 ];
 it('excludes other series, cancelled dates and overrides from a series edit', async () => {
-  render(<ProgramSchedule {...schedule} sessions={series} />);
+  renderDashboard(<ProgramSchedule {...schedule} sessions={series} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Manage session' })[1]!);
   expect(screen.getByText('1 session · 1 registration')).toBeVisible();
   change(/Apply to/, 'following');
@@ -192,7 +193,7 @@ it('excludes other series, cancelled dates and overrides from a series edit', as
 });
 
 it('counts overrides in cancellation confirmation and waits for consent', async () => {
-  render(<ProgramSchedule {...schedule} sessions={series} />);
+  renderDashboard(<ProgramSchedule {...schedule} sessions={series} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Manage session' })[1]!);
   change(/Apply to/, 'following');
   click('Cancel sessions');
@@ -214,7 +215,7 @@ it('creates a mentorship with one reach total and retains input on failure', asy
     ok: false,
     json: async () => ({ message: 'Choose a different name' }),
   });
-  render(<ProgramForm supervisors={view.supervisors} saved={refresh} close={vi.fn()} />);
+  renderDashboard(<ProgramForm supervisors={view.supervisors} saved={refresh} close={vi.fn()} />);
   change('Program name', 'Mentorship');
   change(/Program type/, 'mentorship');
   change('Partner', 'Lincoln School');
@@ -245,7 +246,7 @@ it('creates a mentorship with one reach total and retains input on failure', asy
 
 it('explains the swap restriction while keeping available dates open for signup', () => {
   const upcoming = session(8, '2026-03-09');
-  render(
+  renderDashboard(
     <ProgramSchedule
       {...schedule}
       program={{ ...program, allowSwaps: false }}
@@ -259,7 +260,7 @@ it('explains the swap restriction while keeping available dates open for signup'
 });
 
 it('distinguishes unknown reach from zero when editing a program', async () => {
-  render(
+  renderDashboard(
     <ProgramForm
       program={program}
       supervisors={view.supervisors}
@@ -306,7 +307,7 @@ it('adds a substitute through season end and only allows ending active members o
       { ...member, id: 9, name: 'Dana', programId: 6 },
     ],
   };
-  render(<Roster program={program} data={data} refresh={refresh} today="2026-03-01" />);
+  renderDashboard(<Roster program={program} data={data} refresh={refresh} today="2026-03-01" />);
   expect(screen.queryByText('Dana')).toBeNull();
   expect(screen.getByText('Ended')).toBeVisible();
   change('Student', 'b');

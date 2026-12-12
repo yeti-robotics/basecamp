@@ -156,7 +156,7 @@ test('an approved maintainer can view the dashboard as a student and switch back
   await expect(page.getByRole('link', { name: 'Attendance', exact: true })).toHaveCount(0);
 
   await page.goto('/roster');
-  await expect(page.getByText('Your current membership')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Your current membership')).toBeVisible();
   await expect(banner).toContainText('Viewing as Credit Student');
   await page.reload();
   await expect(banner).toBeVisible();
@@ -469,8 +469,26 @@ test('a Team Admin rotates the display password and locks an active attendance m
     await unlock.click();
     await expect(code).toBeVisible();
 
-    await display.reload();
+    const seedResponse = display.waitForResponse('**/api/attendance-display/seed');
+    const documentResponse = await display.reload();
     await expect(code).toBeVisible();
+    const { secret } = await (await seedResponse).json();
+    expect(typeof secret).toBe('string');
+    const html = await documentResponse?.text();
+    expect(Boolean(html)).toBe(true);
+    expect(html?.includes(secret)).toBe(false);
+    const flight = await display.request.get('/attendance/display', { headers: { RSC: '1' } });
+    expect(flight.ok()).toBe(true);
+    expect(flight.headers()['content-type']).toContain('text/x-component');
+    expect((await flight.text()).includes(secret)).toBe(false);
+    let seedRequests = 0;
+    display.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/attendance-display/seed') seedRequests++;
+    });
+    const focusCheck = display.waitForResponse('**/api/attendance-display/session');
+    await display.evaluate(() => window.dispatchEvent(new Event('focus')));
+    expect((await focusCheck).ok()).toBe(true);
+    expect(seedRequests).toBe(0);
     await savePassword('Change password', 'second-display-password');
     const check = display.waitForResponse('**/api/attendance-display/session');
     await display.clock.fastForward(30_000);
@@ -531,7 +549,9 @@ test('a student completes onboarding and facility attendance on a phone', async 
     const navigation = await openMobileNavigation(student);
     await navigation.getByRole('link', { name: 'My attendance' }).click();
     await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
-    await expect(student.getByText('Not signed in', { exact: true })).toBeVisible();
+    await expect(
+      student.getByRole('main').getByText('Not signed in', { exact: true }),
+    ).toBeVisible();
     expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await student.evaluate(() => window.innerWidth),
     );
@@ -546,7 +566,9 @@ test('a student completes onboarding and facility attendance on a phone', async 
       await expect(student.getByText(confirmation)).toBeVisible();
     }
     await student.reload();
-    await expect(student.getByText('Not signed in', { exact: true })).toBeVisible();
+    await expect(
+      student.getByRole('main').getByText('Not signed in', { exact: true }),
+    ).toBeVisible();
 
     await student
       .context()
@@ -1517,9 +1539,9 @@ test('outreach programs publish weekly sessions with a standing roster and skip 
   await expect(
     page.getByText('Credit Student', { exact: true }).filter({ visible: true }),
   ).toBeVisible();
+  await expect(page).toHaveURL(/outreach[?]tab=programs&programId=\d+/);
   await page.reload();
-  await page.getByRole('tab', { name: /Programs/ }).click();
-  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await expect(page.getByText('0 of 2 volunteers')).toHaveCount(1);
   await expect(page.getByText('1 of 2 volunteers')).toHaveCount(2);
   await page.getByRole('tab', { name: 'Attendance' }).click();
@@ -1563,8 +1585,7 @@ test('outreach attendance on mobile records substitutes, protects hours and corr
     const hours = async () => (await (await student.request.get(overview)).json()).hours.outreach;
     const baseline = await hours();
     const openAttendance = async () => {
-      await page.getByRole('tab', { name: /Programs/ }).click();
-      await page.getByRole('button', { name: program, exact: true }).click();
+      await expect(page.getByRole('heading', { name: program, exact: true })).toBeVisible();
       await page.getByRole('tab', { name: 'Attendance' }).click();
       await page.getByLabel('Session to review').selectOption(String(latest.id));
     };
@@ -1751,11 +1772,13 @@ test('outreach mentorship protects the roster and respects a single-session swap
     const [first, middle, last] = await sessions();
     const programCards = student.getByRole('article', { name: program.name, exact: true });
     const openStudentSchedule = async () => {
-      await student.reload();
+      await student.goto('/outreach');
       await showCommitments(student);
       await expect(programCards).toHaveCount(3);
       await programCards.first().getByRole('button', { name: 'View program' }).click();
-      await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+      await expect(student).toHaveURL(`/outreach?tab=programs&programId=${id}`);
+      const programs = student.getByRole('tabpanel', { name: 'Programs' });
+      await expect(programs.getByRole('heading', { name: program.name })).toBeVisible();
     };
     await openStudentSchedule();
     const swapPanels = student.getByRole('region', { name: 'Swap requests' });
@@ -1776,7 +1799,7 @@ test('outreach mentorship protects the roster and respects a single-session swap
     await page.getByRole('button', { name: 'Save program' }).click();
     await expect(page.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
 
-    await student.reload();
+    await student.goto('/outreach');
     await showCommitments(student);
     await expect(programCards.getByText('Swap expired')).toBeVisible();
     await expect(programCards.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
@@ -1850,7 +1873,7 @@ test('outreach mentorship protects the roster and respects a single-session swap
       data: { ...schedule, startsAt: '18:00', endsAt: '20:00' },
     });
     expect(additional.ok(), await additional.text()).toBe(true);
-    await student.reload();
+    await student.goto('/outreach');
     // Three open dates, two commitments and one full date now covered by someone else.
     await expect(student.getByRole('heading', { name: /Open opportunities/ })).toBeVisible();
     await expect(programCards).toHaveCount(3);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
 import { loginDisplay, logoutDisplay } from './actions';
@@ -35,6 +35,8 @@ function ActiveDisplay({ onLock }: { onLock: (message: string) => void }) {
     queryKey: seedKey,
     queryFn: readSeed,
     staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const session = useQuery({
     queryKey: sessionKey,
@@ -83,10 +85,17 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
   const [authenticated, setAuthenticated] = useState(initial);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(initialError);
-  const lock = useCallback((message: string) => {
-    setAuthenticated(false);
-    setError(message);
-  }, []);
+  const client = useQueryClient();
+  const lock = useCallback(
+    (message: string) => {
+      void client.cancelQueries({ queryKey: seedKey });
+      client.removeQueries({ queryKey: seedKey });
+      client.removeQueries({ queryKey: sessionKey });
+      setAuthenticated(false);
+      setError(message);
+    },
+    [client],
+  );
 
   function logout() {
     lock('');
@@ -103,13 +112,13 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
 
   function login() {
     setError('');
+    setPassword('');
     startTransition(async () => {
       try {
         const status = await loginDisplay(password);
         switch (status) {
           case 204:
             setLogoutFailed(false);
-            setPassword('');
             setAuthenticated(true);
             break;
           case 409:

@@ -1,0 +1,189 @@
+import { randomUUID } from 'node:crypto';
+import { type BrowserContext, expect, test } from '@playwright/test';
+
+async function setup(context: BrowserContext, options: Record<string, string> = {}) {
+  await context.addCookies(
+    Object.entries({
+      'better-auth.session_token': 'stream',
+      'stream-run': randomUUID(),
+      ...options,
+    }).map(([name, value]) => ({ name, value, domain: '127.0.0.1', path: '/' })),
+  );
+}
+
+async function timings(
+  context: BrowserContext,
+): Promise<{ path: string; ms: number; finishedAt: number }[]> {
+  return (await context.request.get('http://127.0.0.1:43173/timings')).json();
+}
+
+const cases = [
+  [
+    '/',
+    'attendance/overview',
+    '[data-slot=dashboard-shell]',
+    '#dashboard-heading',
+    'Loading your dashboard',
+  ],
+  ['/', 'attendance/session', '#dashboard-heading', '#facility-code', 'Loading your session'],
+  ['/my-attendance', 'attendance/session', '#my-hours', '#facility-code', 'Loading your session'],
+  ['/my-attendance', 'attendance/overview', '#my-history', '#my-hours', 'Loading meeting hours'],
+  [
+    '/my-attendance',
+    'attendance/records/mine',
+    '#my-hours',
+    '#my-history',
+    'Loading attendance history',
+  ],
+  [
+    '/my-attendance',
+    'attendance/absence-requests',
+    '#my-history',
+    '#my-absences',
+    'Loading absence requests',
+  ],
+  [
+    '/reports/member-progress',
+    'attendance/absence-requests/pending',
+    '0 active',
+    'No pending requests.',
+    'Loading pending requests',
+  ],
+  [
+    '/attendance',
+    'roster/current',
+    'Export attendance CSV',
+    'Add record',
+    'Loading editor options',
+  ],
+  [
+    '/outreach',
+    'attendance/overview',
+    'Upcoming',
+    'Season outreach progress',
+    'Loading outreach progress',
+  ],
+  [
+    '/outreach?tab=programs',
+    'outreach/programs',
+    'Upcoming',
+    'Outreach programs',
+    'Loading programs',
+  ],
+] as const;
+
+for (const [route, resource, sibling, section, fallback] of cases) {
+  test(`${route} streams ${resource} on direct navigation`, async ({ page, context }) => {
+    const path = `/api/${resource}`;
+    await setup(context, { slow: encodeURIComponent(path) });
+    // Observe the document before hydration. Waiting for load would miss streamed fallbacks.
+    await page.addInitScript(
+      (names) => {
+        function observe() {
+          const main = document.querySelector('main');
+          if (main)
+            for (const name of names) {
+              if (performance.getEntriesByName(name).length) continue;
+              if (
+                name.startsWith('#') || name.startsWith('[')
+                  ? document.querySelector(name)?.getClientRects().length
+                  : main.innerText.includes(name)
+              ) {
+                performance.mark(name);
+              }
+            }
+          if (performance.getEntriesByName(names[1]!).length === 0) requestAnimationFrame(observe);
+        }
+        requestAnimationFrame(observe);
+      },
+      [sibling, section, fallback],
+    );
+    await page.goto(route, { waitUntil: 'commit' });
+    await page.waitForFunction((name) => performance.getEntriesByName(name).length, section, {
+      timeout: 15000,
+    });
+    await page.waitForLoadState();
+    const marks = await page.evaluate(
+      (names) =>
+        names.map((name) => Math.round(performance.getEntriesByName(name)[0]?.startTime ?? -1)),
+      [sibling, section, fallback],
+    );
+    const log = await timings(context);
+    const origin = await page.evaluate(() => performance.timeOrigin);
+    console.log(
+      route,
+      resource,
+      'sibling, section, fallback (ms)',
+      marks,
+      'API',
+      JSON.stringify(log),
+    );
+    expect(marks[0]).toBeGreaterThan(0);
+    expect(marks[2]).toBeGreaterThan(0);
+    expect(marks[1]).toBeGreaterThan(Math.max(marks[0]!, marks[2]!));
+    const delayed = log.filter((item) => item.path === path);
+    expect(delayed).toHaveLength(1);
+    expect(Math.max(marks[0]!, marks[2]!)).toBeLessThan(delayed[0]!.finishedAt - origin);
+    for (const gate of ['/api/auth/get-session', '/api/seasons', '/api/roster/me']) {
+      expect(log.filter((item) => item.path === gate)).toHaveLength(1);
+    }
+    if (route === '/outreach')
+      expect(log.some((item) => item.path === '/api/outreach/programs')).toBe(false);
+  });
+}
+
+for (const [route, protectedPath, denied] of [
+  [
+    '/reports/member-progress',
+    '/api/attendance/absence-requests/pending',
+    'This report is available',
+  ],
+  ['/attendance', '/api/roster/current', 'Attendance management is for mentors'],
+  ['/outreach?tab=programs', '/api/outreach/programs', 'Upcoming'],
+] as const) {
+  test(`${route} skips protected reads on denial`, async ({ page, context }) => {
+    await setup(context, { denied: 'true' });
+    await page.goto(route);
+    await expect(page.getByRole('main')).toContainText(denied);
+    expect((await timings(context)).map((item) => item.path)).not.toContain(protectedPath);
+  });
+}
+
+for (const [route, path, interval, control] of [
+  ['/my-attendance', '/api/attendance/session', 15000, '#facility-code'],
+  ['/settings/bot', '/api/settings/bot', 1000, '#bot-enabled'],
+] as const) {
+  test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
+    await setup(context);
+    await page.clock.install();
+    let reads = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === path) reads++;
+    });
+    await page.goto(route);
+    await expect(page.locator(control)).toBeVisible();
+    // Exercise the same visibility signal as switching tabs in headed Chromium.
+    async function visibility(state: 'visible' | 'hidden') {
+      await page.evaluate((value) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      }, state);
+    }
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-slot=sidebar-trigger]')?.getAttribute('disabled') === null,
+    );
+    await visibility('hidden');
+    await page.clock.fastForward(interval * 2);
+    expect(reads).toBe(0);
+    const resumed = page.waitForResponse((response) => new URL(response.url()).pathname === path);
+    await visibility('visible');
+    await resumed;
+    expect(reads).toBe(1);
+    const next = page.waitForResponse((response) => new URL(response.url()).pathname === path);
+    await page.clock.fastForward(interval + 100);
+    await next;
+    expect(reads).toBe(2);
+    expect((await timings(context)).filter((item) => item.path === path)).toHaveLength(3);
+  });
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { CalendarDays, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -151,15 +152,19 @@ function SeasonForm({
   const [startsOn, setStartsOn] = useState(season?.startsOn ?? suggestedDates.startsOn);
   const [endsOn, setEndsOn] = useState(season?.endsOn ?? suggestedDates.endsOn);
   const [message, setMessage] = useState('');
-  const [pending, setPending] = useState(false);
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  const { mutate, isPending: pending } = useMutation({ mutationFn: persist });
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setMessage('');
     if (!startsOn || !endsOn) {
       setMessage('Start and end dates are required.');
       return;
     }
-    setPending(true);
+    mutate();
+  }
+
+  async function persist() {
     try {
       const response = await fetch(season ? `/api/seasons/${season.id}` : '/api/seasons', {
         method: season ? 'PATCH' : 'POST',
@@ -174,8 +179,6 @@ function SeasonForm({
       onSaved();
     } catch {
       setMessage('Could not save the season. Check your connection and try again.');
-    } finally {
-      setPending(false);
     }
   }
   return (

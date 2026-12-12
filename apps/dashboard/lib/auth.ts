@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { cache } from 'react';
+import { fetchWithCookie } from './api-server';
 
 export type SessionUser = {
   id: string;
@@ -39,8 +40,6 @@ async function loadSession(): Promise<AuthSession | null> {
     return null;
   }
 
-  const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
-  const url = `${apiInternalUrl}/api/auth/get-session`;
   const attempts = retryDelaysMs.length + 1;
   // The render shares this loader. Bypass Next.js fetch memoization so retries reach the API.
   const { signal } = new AbortController();
@@ -50,11 +49,7 @@ async function loadSession(): Promise<AuthSession | null> {
     const delayMs = retryDelaysMs[attempt - 1];
     if (delayMs !== undefined) await sleep(delayMs);
     try {
-      const response = await fetch(url, {
-        headers: { cookie },
-        cache: 'no-store',
-        signal,
-      });
+      const response = await fetchWithCookie('/api/auth/get-session', cookie, { signal });
       if (response.ok) return (await response.json()) as AuthSession | null;
 
       const failure = new SessionResponseError(response.status);

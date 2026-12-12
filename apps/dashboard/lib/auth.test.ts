@@ -48,7 +48,7 @@ it('returns the session when the API is up', async () => {
   expect(global.fetch).toHaveBeenCalledWith(
     'http://localhost:8000/api/auth/get-session',
     expect.objectContaining({
-      headers: { cookie: 'better-auth.session_token=valid' },
+      headers: new Headers({ cookie: 'better-auth.session_token=valid' }),
       cache: 'no-store',
     }),
   );

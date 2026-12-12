@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { getAttendanceRecords } from '../../lib/attendance-records';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
-import { getMemberProfile, getRosterView } from '../../lib/roster';
+import { getActiveRosterMembers, getMemberProfile } from '../../lib/roster';
 import AttendancePage from './page';
 
 vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
@@ -13,7 +14,7 @@ vi.mock('../../lib/attendance-records', async (importOriginal) => ({
 }));
 vi.mock('../../lib/events', () => ({ getEvents: vi.fn() }));
 vi.mock('../../lib/roster', () => ({
-  getRosterView: vi.fn(),
+  getActiveRosterMembers: vi.fn(),
   getMemberProfile: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
@@ -57,6 +58,13 @@ function searchParams(params: Record<string, string | string[]> = {}) {
   return Promise.resolve(params) as never;
 }
 
+async function renderPage(params: Record<string, string | string[]> = {}) {
+  const page = await AttendancePage({ searchParams: searchParams(params) });
+  await act(async () => {
+    renderDashboard(page);
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   (getSession as Mock).mockResolvedValue(session);
@@ -66,13 +74,10 @@ beforeEach(() => {
   });
   (getAttendanceRecords as Mock).mockResolvedValue({ records: [record], truncated: false });
   (getEvents as Mock).mockResolvedValue([]);
-  (getRosterView as Mock).mockResolvedValue({
-    members: [
-      member('student-2', 'Grace Hopper'),
-      member('student-1', 'Ada Lovelace'),
-      member('student-3', 'Removed Member', 'removed'),
-    ],
-  });
+  (getActiveRosterMembers as Mock).mockResolvedValue([
+    member('student-2', 'Grace Hopper'),
+    member('student-1', 'Ada Lovelace'),
+  ]);
 });
 
 it('redirects to sign-in without a session', async () => {
@@ -93,11 +98,7 @@ it('sends members without a preferred name to onboarding', async () => {
 });
 
 it('loads records for the search filters and offers active members to add', async () => {
-  render(
-    await AttendancePage({
-      searchParams: searchParams({ q: 'ada', from: '2026-11-01', status: ['excused', 'manual'] }),
-    }),
-  );
+  await renderPage({ q: 'ada', from: '2026-11-01', status: ['excused', 'manual'] });
 
   expect(getAttendanceRecords).toHaveBeenCalledWith({
     q: 'ada',
@@ -107,19 +108,19 @@ it('loads records for the search filters and offers active members to add', asyn
   });
   expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
   expect(screen.getByText('2.25')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
   const memberOptions = screen.getAllByRole('option').map((option) => option.textContent);
   expect(memberOptions).toEqual(['Ada Lovelace', 'Grace Hopper']);
 });
 
 it('identifies members by preferred and account names when adding a record', async () => {
-  (getRosterView as Mock).mockResolvedValue({
-    members: [{ ...member('student-1', 'Ada Lovelace'), preferredName: 'Sam Rivers' }],
-  });
+  (getActiveRosterMembers as Mock).mockResolvedValue([
+    { ...member('student-1', 'Ada Lovelace'), preferredName: 'Sam Rivers' },
+  ]);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
+  await renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
 
   expect(screen.getByRole('option', { name: 'Sam Rivers (Ada Lovelace)' })).toBeInTheDocument();
@@ -128,27 +129,29 @@ it('identifies members by preferred and account names when adding a record', asy
 it('tells members without mentor access where their own hours are', async () => {
   (getAttendanceRecords as Mock).mockResolvedValue('forbidden');
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Attendance management is for mentors')).toBeInTheDocument();
-  expect(getRosterView).not.toHaveBeenCalled();
+  expect(getActiveRosterMembers).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
 });
 
 it('disables adding records when the roster cannot be loaded', async () => {
-  (getRosterView as Mock).mockResolvedValue(null);
+  (getActiveRosterMembers as Mock).mockResolvedValue(null);
   (getEvents as Mock).mockResolvedValue(null);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Add record' })).toBeDisabled();
+  expect(await screen.findByText(/Editor options unavailable/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Edit record/ })).not.toBeInTheDocument();
 });
 
 it('explains when attendance could not be loaded', async () => {
   (getAttendanceRecords as Mock).mockResolvedValue(null);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Attendance could not be loaded')).toBeInTheDocument();
   expect(screen.getByText('Reload the page to try again.')).toBeInTheDocument();

@@ -11,3 +11,10 @@ For a new user workflow, start with a Chromium scenario that exercises the dashb
 
 - Use Conventional Commits for commit subjects and PR titles. Write `type: summary` or `type(scope): summary`, for example `fix(auth): prevent dashboard flash`.
 - To check a title locally, run `printf '%s\n' 'fix(auth): prevent dashboard flash' | pnpm exec commitlint`. To check branch commits, run `pnpm exec commitlint --from origin/main --to HEAD --git-log-args=--no-merges`.
+
+## Dashboard data fetching
+
+Before changing dashboard requests, read [the data fetching standards](docs/dashboard-data.md).
+Keep member API calls behind domain loaders in `apps/dashboard/lib`. Add regression
+coverage for new query lifetimes and stream boundaries. Run `pnpm --filter web test:browser`
+for these changes as well as the root checks.

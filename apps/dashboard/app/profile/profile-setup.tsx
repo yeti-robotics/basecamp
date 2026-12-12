@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,7 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const { mutate, isPending: pending } = useMutation({ mutationFn: persist });
 
   const inputHeight = editing ? 'h-10' : 'h-11';
   const readOnly = !ready || pending;
@@ -53,8 +54,9 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   // The server-rendered form can appear before React attaches its submit handler.
   useEffect(() => setReady(true), []);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const data = new FormData(event.currentTarget);
     const firstName = String(data.get('firstName') ?? '').trim();
     const lastName = String(data.get('lastName') ?? '').trim();
@@ -63,7 +65,10 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
       return;
     }
     setError('');
-    setPending(true);
+    mutate({ firstName, lastName });
+  }
+
+  async function persist({ firstName, lastName }: { firstName: string; lastName: string }) {
     try {
       const response = await fetch('/api/roster/profile', {
         method: 'PATCH',
@@ -87,8 +92,6 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
       navigateAfterAuth('/', 'replace');
     } catch {
       setError('Could not save your name. Check your connection and try again.');
-    } finally {
-      setPending(false);
     }
   }
 

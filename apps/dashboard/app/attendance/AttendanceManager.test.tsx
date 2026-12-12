@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { format } from 'date-fns';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import type { AttendanceRecord } from '../../lib/attendance-records';
 import { downloadCsv } from '../../lib/csv';
 import type { TeamEvent } from '../../lib/events';
@@ -74,21 +75,23 @@ function jsonResponse(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
-function renderManager(
+async function renderManager(
   records: AttendanceRecord[] = [signedIn, forgotSignOut, excused],
   search = {},
   exportQuery = '',
+  truncated = false,
 ) {
-  return render(
-    <AttendanceManager
-      records={records}
-      truncated={false}
-      members={members}
-      events={[meeting]}
-      search={search}
-      exportQuery={exportQuery}
-    />,
-  );
+  await act(async () => {
+    renderDashboard(
+      <AttendanceManager
+        records={records}
+        truncated={truncated}
+        editorOptions={Promise.resolve({ members, events: [meeting] })}
+        search={search}
+        exportQuery={exportQuery}
+      />,
+    );
+  });
 }
 
 function row(memberName: string, index = 0) {
@@ -129,8 +132,8 @@ beforeEach(() => {
   global.fetch = vi.fn().mockResolvedValue(jsonResponse({})) as Mock;
 });
 
-it('lists records with their hours, status, and missing sign-outs', () => {
-  renderManager();
+it('lists records with their hours, status, and missing sign-outs', async () => {
+  await renderManager();
 
   expect(screen.getByRole('heading', { name: 'Records' })).toBeInTheDocument();
   expect(row('Ada Lovelace').getByText('2.25')).toBeInTheDocument();
@@ -141,8 +144,8 @@ it('lists records with their hours, status, and missing sign-outs', () => {
   expect(row('Ada Lovelace', 1).getByText(/Saturday build session/)).toBeInTheDocument();
 });
 
-it('keeps the current filters in the search form and offers to clear them', () => {
-  renderManager([], { q: 'ada', from: '2026-11-01', status: 'excused' });
+it('keeps the current filters in the search form and offers to clear them', async () => {
+  await renderManager([], { q: 'ada', from: '2026-11-01', status: 'excused' });
 
   const filters = within(screen.getByRole('form', { name: 'Filter attendance records' }));
   expect(filters.getByLabelText('Member')).toHaveValue('ada');
@@ -152,23 +155,21 @@ it('keeps the current filters in the search form and offers to clear them', () =
   expect(screen.getByText('No records match these filters.')).toBeInTheDocument();
 });
 
-it('explains the empty state before anyone has signed in', () => {
-  renderManager([]);
+it('explains the empty state before anyone has signed in', async () => {
+  await renderManager([]);
 
   expect(screen.getByText('Records will appear here when members sign in.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Clear' })).not.toBeInTheDocument();
 });
 
-it('warns when only the most recent matches are shown', () => {
-  render(
-    <AttendanceManager records={[signedIn]} truncated members={members} events={[]} search={{}} />,
-  );
+it('warns when only the most recent matches are shown', async () => {
+  await renderManager([signedIn], {}, '', true);
 
   expect(screen.getByText(/Showing the 200 most recent matches/)).toBeInTheDocument();
 });
 
 it('adds an excused record from an event with a reason and refreshes', async () => {
-  renderManager();
+  await renderManager();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
   await chooseCombobox('Member', 'Grace Hopper');
@@ -198,7 +199,7 @@ it('adds an excused record from an event with a reason and refreshes', async () 
 });
 
 it('adds a missed sign-in with times entered by hand', async () => {
-  renderManager();
+  await renderManager();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
   await chooseCombobox('Member', 'Ada Lovelace');
@@ -223,7 +224,7 @@ it('adds a missed sign-in with times entered by hand', async () => {
 });
 
 it('fills in a forgotten sign-out and sends only the changed fields', async () => {
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
   expect(screen.getByText('Edit Grace Hopper')).toBeInTheDocument();
@@ -247,7 +248,7 @@ it('fills in a forgotten sign-out and sends only the changed fields', async () =
 });
 
 it('can excuse a signed-in record and change its event', async () => {
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /Edit/ }));
   await chooseSelect('Record status', 'Excused');
@@ -259,8 +260,8 @@ it('can excuse a signed-in record and change its event', async () => {
   expect(requestBody()).toEqual({ status: 'excused', eventId: 3, reason: 'Left for a game' });
 });
 
-it('does not send an edit with no changes', () => {
-  renderManager();
+it('does not send an edit with no changes', async () => {
+  await renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /Edit/ }));
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Just checking' } });
@@ -274,7 +275,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
   global.fetch = vi
     .fn()
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
   enterDateTime('End', '15:00');
@@ -289,7 +290,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
 
 it('shows a connection error when the save request fails', async () => {
   global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
   enterDateTime('End', '19:30');
@@ -329,7 +330,7 @@ it('shows who changed a record, why, and what changed', async () => {
       },
     ]),
   );
-  renderManager();
+  await renderManager();
 
   const historyButton = row('Ada Lovelace', 1).getByRole('button', { name: /History/ });
   fireEvent.click(historyButton);
@@ -339,7 +340,10 @@ it('shows who changed a record, why, and what changed', async () => {
   expect(screen.getByText(/by Mia Mentor/)).toBeInTheDocument();
   expect(screen.getByText('Status: Signed in → Excused')).toBeInTheDocument();
   expect(screen.getByText('Event: — → Saturday build session')).toBeInTheDocument();
-  expect(global.fetch).toHaveBeenCalledWith('/api/attendance/records/3/history');
+  expect(global.fetch).toHaveBeenCalledWith(
+    '/api/attendance/records/3/history',
+    expect.objectContaining({ signal: expect.anything() }),
+  );
 
   fireEvent.click(historyButton);
   expect(screen.queryByText('Reason: Away at a competition')).not.toBeInTheDocument();
@@ -359,7 +363,7 @@ it('shows the creation entry for a record a mentor added', async () => {
       },
     ]),
   );
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
 
@@ -399,7 +403,7 @@ it('labels mentor-assisted sign-out and stale credit in record history', async (
       },
     ]),
   );
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
 
@@ -413,7 +417,7 @@ it('explains when a record has no history or the history cannot load', async () 
     .fn()
     .mockResolvedValueOnce(jsonResponse([]))
     .mockResolvedValueOnce(jsonResponse({ message: 'Attendance record not found' }, 404));
-  renderManager();
+  await renderManager();
 
   fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
   expect(await screen.findByText('No changes have been made to this record.')).toBeInTheDocument();
@@ -429,7 +433,7 @@ describe('attendance CSV export', () => {
 
   it('exports all matching API records rather than only the displayed rows', async () => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse([signedIn, forgotSignOut]));
-    renderManager([signedIn]);
+    await renderManager([signedIn]);
 
     fireEvent.click(exportButton());
 
@@ -456,7 +460,7 @@ describe('attendance CSV export', () => {
       status: 'excused',
     }).toString();
     global.fetch = vi.fn().mockResolvedValue(jsonResponse([excused]));
-    renderManager([excused], { q: 'ada', status: 'excused' }, query);
+    await renderManager([excused], { q: 'ada', status: 'excused' }, query);
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Grace' } });
     fireEvent.click(exportButton());
@@ -470,15 +474,7 @@ describe('attendance CSV export', () => {
   it('allows exporting when the displayed list is truncated', async () => {
     const records = Array.from({ length: 201 }, (_, id) => attendanceRecord({ id: id + 1 }));
     global.fetch = vi.fn().mockResolvedValue(jsonResponse(records));
-    render(
-      <AttendanceManager
-        records={[signedIn]}
-        truncated
-        members={members}
-        events={[]}
-        search={{}}
-      />,
-    );
+    await renderManager([signedIn], {}, '', true);
 
     fireEvent.click(exportButton());
 
@@ -494,10 +490,10 @@ describe('attendance CSV export', () => {
         resolveRequest = resolve;
       }),
     );
-    renderManager();
+    await renderManager();
 
     fireEvent.click(exportButton());
-    const loading = screen.getByRole('button', { name: 'Exporting…' });
+    const loading = await screen.findByRole('button', { name: 'Exporting…' });
     expect(loading).toBeDisabled();
     fireEvent.click(loading);
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -509,7 +505,7 @@ describe('attendance CSV export', () => {
 
   it('exports headers for an empty report', async () => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse([]));
-    renderManager([]);
+    await renderManager([]);
 
     fireEvent.click(exportButton());
 
@@ -524,7 +520,7 @@ describe('attendance CSV export', () => {
     [403, 'Only active mentors and Team Admins can manage attendance'],
   ])('shows an API error for status %s without downloading', async (status, message) => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse({ message }, status));
-    renderManager();
+    await renderManager();
 
     fireEvent.click(exportButton());
 
@@ -538,7 +534,7 @@ describe('attendance CSV export', () => {
       .fn()
       .mockRejectedValueOnce(new Error('Network unavailable'))
       .mockResolvedValueOnce(jsonResponse([signedIn]));
-    renderManager();
+    await renderManager();
 
     fireEvent.click(exportButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -550,4 +546,24 @@ describe('attendance CSV export', () => {
     await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+});
+
+it('cancels history when switching records and ignores late errors after a newer result', async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi.fn().mockReturnValueOnce(late).mockResolvedValueOnce(jsonResponse([]));
+  global.fetch = fetch;
+  await renderManager();
+  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
+  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /History/ }));
+  expect(fetch.mock.calls[0]?.[1].signal.aborted).toBe(true);
+  expect(await screen.findByText('No changes have been made to this record.')).toBeVisible();
+  await act(async () => {
+    finish(Response.json({ message: 'Late failure' }, { status: 403 }));
+    await late;
+  });
+  expect(screen.queryByText('Late failure')).not.toBeInTheDocument();
+  expect(screen.getByText('No changes have been made to this record.')).toBeVisible();
 });

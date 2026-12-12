@@ -83,7 +83,7 @@ it('forwards the session cookie and filters and returns the records', async () =
   expect(global.fetch).toHaveBeenCalledWith(
     'http://localhost:8000/api/attendance/records?status=excused',
     expect.objectContaining({
-      headers: { cookie: 'better-auth.session_token=valid' },
+      headers: new Headers({ cookie: 'better-auth.session_token=valid' }),
       cache: 'no-store',
     }),
   );

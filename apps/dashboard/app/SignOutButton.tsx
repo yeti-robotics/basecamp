@@ -1,5 +1,7 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -17,6 +19,7 @@ export function SignOutButton({
   className?: string;
   iconOnly?: boolean;
 }) {
+  const client = useQueryClient();
   const [error, setError] = useState<string>();
   const [isPending, setIsPending] = useState(false);
 
@@ -33,6 +36,7 @@ export function SignOutButton({
 
       if (!data?.success) throw new Error('Sign out failed. Please try again.');
 
+      client.clear();
       navigateAfterAuth('/auth');
     } catch (signOutError) {
       const message = signOutError instanceof Error ? signOutError.message : 'Sign out failed.';

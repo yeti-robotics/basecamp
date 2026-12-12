@@ -1,38 +1,16 @@
 import { ExternalLink } from 'lucide-react';
-import { headers } from 'next/headers';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { attendanceDay, attendanceTime } from '@/lib/attendance-format';
+import { getAttendanceSettings } from '@/lib/attendance-settings';
 import { requireMember } from '@/lib/require-member';
 import { DisplayPasswordDialog } from './DisplayPasswordDialog';
 
 export const metadata = { title: 'Attendance settings | Basecamp' };
 
-type AttendanceSettings = {
-  displayPasswordConfigured: boolean;
-  updatedAt: string | null;
-  updatedBy: { name: string } | null;
-};
-
-async function getSettings(): Promise<AttendanceSettings | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-  const api = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
-  try {
-    const response = await fetch(`${api}/api/settings/attendance`, {
-      headers: { cookie },
-      cache: 'no-store',
-    });
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
 export default async function AttendanceSettingsPage() {
   await requireMember();
-  const settings = await getSettings();
+  const settings = await getAttendanceSettings();
   const changed = settings?.updatedAt ? new Date(settings.updatedAt) : null;
 
   return (

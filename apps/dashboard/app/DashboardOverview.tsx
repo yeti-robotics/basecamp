@@ -23,10 +23,10 @@ import type { AttendanceOverview } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
 import { AttendanceError } from './AttendanceError';
 import { CompetitionEligibility } from './CompetitionEligibility';
-import { WebAttendance } from './WebAttendance';
 
 type DashboardOverviewProps = {
   firstName: string;
+  checkIn?: React.ReactNode;
   justOnboarded?: boolean;
   attendance: AttendanceOverview | null;
 };
@@ -170,6 +170,7 @@ function MeetingPace({
 export function DashboardOverview({
   firstName,
   justOnboarded,
+  checkIn,
   attendance,
 }: DashboardOverviewProps) {
   const metrics = [
@@ -214,7 +215,7 @@ export function DashboardOverview({
             <AlertDescription>No active season is configured yet.</AlertDescription>
           </Alert>
         ) : (
-          <WebAttendance />
+          checkIn
         )}
         <section className="grid gap-4 md:grid-cols-3" aria-label="Hours overview">
           {!attendance ? (

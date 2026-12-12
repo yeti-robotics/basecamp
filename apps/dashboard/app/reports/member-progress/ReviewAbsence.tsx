@@ -1,26 +1,20 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { type AbsenceDecision, saveAbsence } from '@/lib/absence-requests';
 
 export function ReviewAbsence({ id }: { id: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function decide(decision: AbsenceDecision) {
-    setBusy(true);
-    setError(null);
-    const failure = await saveAbsence(`/${id}`, 'PATCH', { decision });
-    if (failure) {
-      setError(failure);
-      setBusy(false);
-      return;
-    }
-    router.refresh();
-  }
+  const review = useMutation({
+    mutationFn: (decision: AbsenceDecision) => saveAbsence(`/${id}`, 'PATCH', { decision }),
+    onSuccess(failure) {
+      if (!failure) router.refresh();
+    },
+  });
+  const { data: error, mutate: decide } = review;
+  const busy = review.isPending || (review.isSuccess && !error);
 
   return (
     <div className="space-y-2">

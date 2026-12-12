@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { RosterMember } from '@/lib/roster';
+import { renderDashboard } from '@/src/render-dashboard';
 import { downloadCsv } from '../../lib/csv';
 import { RosterTable } from './RosterTable';
 
@@ -57,7 +58,7 @@ function rosterElement(overrides: Partial<ComponentProps<typeof RosterTable>> = 
 }
 
 function renderRoster(overrides?: Partial<ComponentProps<typeof RosterTable>>) {
-  return render(rosterElement(overrides));
+  return renderDashboard(rosterElement(overrides));
 }
 
 function renderWithRefresh(initial: RosterMember[], refreshed: RosterMember[]) {
@@ -69,7 +70,7 @@ function renderWithRefresh(initial: RosterMember[], refreshed: RosterMember[]) {
     return rosterElement({ members });
   }
 
-  return render(<RefreshableRoster />);
+  return renderDashboard(<RefreshableRoster />);
 }
 
 async function chooseSelect(label: string, option: string, container: HTMLElement = document.body) {
@@ -530,7 +531,7 @@ it('keeps the saved decision and draft reason visible when an override fails', a
   global.fetch = vi
     .fn()
     .mockResolvedValue(Response.json({ message: 'Season changed.' }, { status: 409 }));
-  render(
+  renderDashboard(
     <RosterTable
       season={season}
       members={[alex, morgan]}
@@ -578,7 +579,7 @@ it('keeps the saved decision and draft reason visible when an override fails', a
 });
 
 it('lets an admin correct the attendance classification independently of current leadership', async () => {
-  render(
+  renderDashboard(
     <RosterTable
       season={season}
       members={[{ ...alex, role: 'student_leader', leadershipAtStart: true }]}

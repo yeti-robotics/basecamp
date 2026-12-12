@@ -54,3 +54,10 @@ export function missingAttendance(sessions: OutreachOpportunity[], marks: Mark[]
     )
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
 }
+
+export function programUrl(id?: number, tab: 'Schedule' | 'Attendance' = 'Schedule') {
+  const params = new URLSearchParams({ tab: 'programs' });
+  if (id) params.set('programId', String(id));
+  if (tab === 'Attendance') params.set('detail', 'attendance');
+  return `/outreach?${params}`;
+}

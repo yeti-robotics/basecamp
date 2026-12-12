@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, Ellipsis, Pencil, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
 import { AlertDialog, DropdownMenu } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -186,11 +187,11 @@ function AccessConfirmation({
   onSuccess: () => void;
 }) {
   const [reason, setReason] = useState('');
-  const [pending, setPending] = useState(false);
+  const client = useQueryClient();
+  const { mutate: confirm, isPending: pending } = useMutation({ mutationFn: changeAccess });
   const [error, setError] = useState<string | null>(null);
 
-  async function confirm() {
-    setPending(true);
+  async function changeAccess() {
     setError(null);
     const failure = await saveRosterChange(
       action.path,
@@ -198,11 +199,11 @@ function AccessConfirmation({
       action.destructive ? { reason } : undefined,
     );
     if (failure) {
-      setPending(false);
       setError(failure);
       return;
     }
     onClose();
+    client.clear();
     onSuccess();
   }
 

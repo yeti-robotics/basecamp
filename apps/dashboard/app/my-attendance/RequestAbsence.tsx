@@ -1,8 +1,9 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -10,29 +11,24 @@ import { attendanceDateTime, type OwnAbsenceRequests, saveAbsence } from '@/lib/
 
 export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'>) {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const request = useMutation({
+    mutationFn: (body: { eventId: number; reason: string }) => saveAbsence('', 'POST', body),
+    onSuccess(failure) {
+      if (!failure) router.refresh();
+    },
+  });
+  const { isPending: pending, data: error } = request;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    setError(null);
-    setSuccess(false);
-    setPending(true);
-    const failure = await saveAbsence('', 'POST', {
+    const failure = await request.mutateAsync({
       eventId: Number(data.get('meeting')),
       reason: String(data.get('reason')).trim(),
     });
-    setPending(false);
-    if (failure) {
-      setError(failure);
-      return;
-    }
-    form.reset();
-    setSuccess(true);
-    router.refresh();
+    if (!failure) form.reset();
   }
 
   return (
@@ -81,7 +77,7 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
           {pending ? 'Sending…' : 'Send request'}
         </Button>
       </fieldset>
-      {success && (
+      {request.isSuccess && !error && (
         <p role="status" className="text-sm">
           Absence request sent.
         </p>

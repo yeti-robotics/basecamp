@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import MemberProgressPage from '../reports/member-progress/page';
 import MyAttendancePage from './page';
 
@@ -84,7 +85,9 @@ it('shows meeting-only history, season pace, and past requests, then submits a n
     }
     throw new Error(`Unexpected API request: ${path}`);
   });
-  render(await MyAttendancePage({ searchParams: Promise.resolve({ page: '2' }) }));
+  await act(async () => {
+    renderDashboard(await MyAttendancePage({ searchParams: Promise.resolve({ page: '2' }) }));
+  });
 
   const hours = screen.getByRole('region', { name: 'Meeting hours' });
   expect(hours).toHaveTextContent('1 h 30 min');
@@ -126,7 +129,9 @@ it('shows meeting-only history, season pace, and past requests, then submits a n
 
 it('keeps the sign-in form reachable and offers retry when attendance data cannot load', async () => {
   fetchApi.mockRejectedValue(new Error('Network unavailable'));
-  render(await MyAttendancePage({ searchParams: Promise.resolve({ page: 'bad' }) }));
+  await act(async () => {
+    renderDashboard(await MyAttendancePage({ searchParams: Promise.resolve({ page: 'bad' }) }));
+  });
   expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(screen.getByText('Couldn’t load absence requests.')).toBeVisible();
   expect(screen.getByText('Couldn’t load attendance history.')).toBeVisible();
@@ -154,7 +159,9 @@ it('shows a pending student’s shortfall and sends the reviewer’s decision', 
     )
     .mockResolvedValueOnce(Response.json({ message: 'Please try again' }, { status: 409 }))
     .mockResolvedValueOnce(Response.json({ decision: 'approved' }));
-  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
   const queue = within(screen.getByRole('region', { name: 'Pending absence requests' }));
   expect(queue.getByText('Riley')).toBeVisible();
   expect(queue.getByText('1.45 h behind')).toBeVisible();
@@ -164,7 +171,7 @@ it('shows a pending student’s shortfall and sends the reviewer’s decision', 
   expect(await queue.findByRole('alert')).toHaveTextContent('Please try again');
   expect(queue.getByRole('button', { name: 'Approve' })).toBeEnabled();
   fireEvent.click(queue.getByRole('button', { name: 'Approve' }));
-  expect(queue.getByRole('status')).toHaveTextContent('Saving decision');
+  expect(await queue.findByRole('status')).toHaveTextContent('Saving decision');
   await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(fetchApi).toHaveBeenLastCalledWith(
     '/api/attendance/absence-requests/7',
@@ -177,7 +184,9 @@ it('shows a pending student’s shortfall and sends the reviewer’s decision', 
 
 it('includes on-track students when the reviewer asks for all members', async () => {
   fetchApi.mockResolvedValueOnce(Response.json([onTrack])).mockResolvedValueOnce(Response.json([]));
-  render(await MemberProgressPage({ searchParams: Promise.resolve({ view: 'all' }) }));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({ view: 'all' }) }));
+  });
   expect(screen.getByRole('row', { name: /Taylor Student/ })).toHaveTextContent('On track');
   expect(screen.getByRole('link', { name: 'All members' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByText('No pending requests.')).toBeVisible();
@@ -185,7 +194,9 @@ it('includes on-track students when the reviewer asks for all members', async ()
 
 it('does not fetch absence details when access to the report is denied', async () => {
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 403 }));
-  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
   expect(screen.getByText('This report is available to mentors and Team Admins.')).toBeVisible();
   expect(fetchApi).toHaveBeenCalledOnce();
 });
@@ -222,7 +233,9 @@ it('shows the assigned attendance target without rounding a near miss up to a pa
     if (String(input).endsWith('/absence-requests')) return Response.json(ownRequests);
     return Response.json({ records: [], hasMore: false });
   });
-  render(await MyAttendancePage({ searchParams: Promise.resolve({}) }));
+  await act(async () => {
+    renderDashboard(await MyAttendancePage({ searchParams: Promise.resolve({}) }));
+  });
   const summary = screen.getByRole('region', { name: 'Competition eligibility' });
   expect(summary).toHaveTextContent('Ineligible');
   expect(screen.getByRole('region', { name: 'Meeting hours' })).toHaveTextContent(
@@ -238,7 +251,9 @@ it('keeps a one-second shortfall visible in the behind-schedule report', async (
       Response.json([{ ...learner, earned: 0.75, required: 0.75, behind: 1 / 3600 }]),
     )
     .mockResolvedValueOnce(Response.json([]));
-  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
   expect(screen.getByText('1 second behind')).toBeVisible();
 });
 
@@ -256,10 +271,32 @@ it('shows separate competition targets and preserves an admin override', async (
   fetchApi
     .mockResolvedValueOnce(Response.json([{ ...learner, eligibility }]))
     .mockResolvedValueOnce(Response.json([]));
-  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
   const row = within(screen.getByRole('row', { name: /Riley Student/ }));
   expect(row.getByRole('cell', { name: /84.99%.*85%/ })).not.toHaveTextContent('Outreach');
   expect(row.getByRole('cell', { name: /20.*50 h/ })).not.toHaveTextContent('Attendance');
   expect(row.getByText('Eligible')).toBeVisible();
   expect(row.getByText('Admin override')).toBeVisible();
+});
+
+it('keeps authorized standings when pending absences are unavailable', async () => {
+  fetchApi
+    .mockResolvedValueOnce(Response.json([learner]))
+    .mockRejectedValueOnce(new Error('offline'));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
+  expect(screen.getByRole('row', { name: /Riley Student/ })).toBeVisible();
+  expect(screen.getByText('Absence requests are temporarily unavailable.')).toBeVisible();
+});
+
+it('does not fetch pending requests when the report is unavailable', async () => {
+  fetchApi.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => {
+    renderDashboard(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  });
+  expect(screen.getByText(/Attendance could not be loaded/)).toBeVisible();
+  expect(fetchApi).toHaveBeenCalledOnce();
 });

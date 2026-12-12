@@ -40,7 +40,7 @@ describe('facility display page', () => {
     fireEvent.change(input, { target: { value: 'mentor-configured-password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock display' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the display.');
-    expect(input).toHaveValue('mentor-configured-password');
+    expect(input).toHaveValue('');
   });
 
   it('unlocks with the mentor password, shows the code, and clears it on logout', async () => {
@@ -134,4 +134,24 @@ describe('facility display page', () => {
       expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument(),
     );
   });
+});
+
+it('aborts a pending seed when locking even if logout fails', async () => {
+  const fetch = vi.fn().mockReturnValue(new Promise(() => {}));
+  globalThis.fetch = fetch;
+  deleteCookie.mockImplementationOnce(() => {
+    throw new Error('Cookie failure');
+  });
+  render(<Display authenticated />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
+  expect(await screen.findByRole('button', { name: 'Retry log out' })).toBeVisible();
+  expect(fetch.mock.calls[0]?.[1].signal.aborted).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('locks an expired display without retrying the seed', async () => {
+  globalThis.fetch = vi.fn().mockResolvedValue({ status: 401 });
+  render(<Display authenticated />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Display session expired');
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 });

@@ -13,18 +13,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { Progress } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
 import { displayActual, type RosterEligibility } from '@/lib/eligibility';
-
-export type Progress = {
-  id: string;
-  name: string;
-  leader: boolean;
-  earned: number;
-  required: number;
-  behind: number;
-  eligibility?: RosterEligibility;
-};
 
 function Target({
   eligibility,

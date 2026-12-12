@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { AlertDialog, Dialog } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -350,7 +351,14 @@ export function AssignmentEditor({
   const { role, experience, leadershipAtStart } = draft;
   const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const client = useQueryClient();
+  const assignments = useMutation({
+    mutationFn: () => saveAssignments(changes, season, saved, viewerId),
+  });
+  const decision = useMutation({
+    mutationFn: (body: object) => saveRosterChange('/api/eligibility/override', 'PUT', body),
+  });
+  const saving = assignments.isPending || decision.isPending;
   const [saved, setSaved] = useState(new Set<number>());
   const [errors, setErrors] = useState<Failure[]>([]);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -364,14 +372,12 @@ export function AssignmentEditor({
   );
   async function saveDecision(eligible: boolean | null, reason: string) {
     if (!single || saving || changes.length) return;
-    setSaving(true);
-    const message = await saveRosterChange('/api/eligibility/override', 'PUT', {
+    const message = await decision.mutateAsync({
       seasonId: season.id,
       userId: single.userId,
       eligible,
       reason,
     });
-    setSaving(false);
     if (message) setErrors([{ member: single, message }]);
     else onClose('decision');
   }
@@ -386,19 +392,16 @@ export function AssignmentEditor({
   }
 
   async function save() {
-    setSaving(true);
+    if (saving) return;
     setErrors([]);
-    try {
-      const { successes, failures } = await saveAssignments(changes, season, saved, viewerId);
-      if (failures.length === 0) {
-        onClose(successes.size);
-        return;
-      }
-      setSaved(successes);
-      setErrors(failures);
-    } finally {
-      setSaving(false);
+    const { successes, failures } = await assignments.mutateAsync();
+    if (successes.size > saved.size) client.clear();
+    if (failures.length === 0) {
+      onClose(successes.size);
+      return;
     }
+    setSaved(successes);
+    setErrors(failures);
   }
 
   return (

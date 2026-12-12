@@ -9,6 +9,7 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { useInvalidateOpportunity, useOpportunityPanel, useOutreachAction } from './queries';
 
 const swapResult = {
   accepted: 'Swap accepted',
@@ -32,30 +33,27 @@ export function SwapRequests({
   swaps: OutreachSwap[];
   onChanged: () => void;
 }) {
-  const [candidates, setCandidates] = useState<OutreachPerson[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const { run, pending: busy, error } = useOutreachAction();
+  const invalidate = useInvalidateOpportunity();
   const path = `/${eventId}`;
   const pending = swaps.filter((swap) => swap.status === 'pending');
   const latest = swaps[0];
   const canSend = canRequest && !pending.some((swap) => swap.direction === 'outgoing');
 
-  async function run(operation: () => Promise<void>) {
-    setBusy(true);
-    setError('');
-    try {
-      await operation();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not update the swap.');
-    } finally {
-      setBusy(false);
-    }
+  const picker = useOpportunityPanel<OutreachPerson[]>(eventId, 'swap-candidates', open && canSend);
+  const candidates = picker.data;
+
+  function changed() {
+    setOpen(false);
+    void invalidate(eventId);
+    onChanged();
   }
 
   function resolve(swap: OutreachSwap, action: 'accept' | 'decline' | 'cancel') {
     void run(async () => {
       await outreachRequest(`${path}/swaps/${swap.id}/${action}`, outreachBody('POST'));
-      onChanged();
+      changed();
     });
   }
 
@@ -111,21 +109,18 @@ export function SwapRequests({
       {pending.length === 0 && latest && latest.status !== 'pending' && (
         <p role="status">{swapResult[latest.status]}</p>
       )}
-      {canSend && candidates === null && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!ready || busy}
-          onClick={() =>
-            void run(async () => {
-              setCandidates(await outreachRequest<OutreachPerson[]>(`${path}/swap-candidates`));
-            })
-          }
-        >
+      {canSend && open && picker.isError && (
+        <p role="alert">
+          {picker.error.message} <Button onClick={() => setOpen(false)}>Close</Button>
+        </p>
+      )}
+      {canSend && open && picker.isPending && <p role="status">Loading replacements…</p>}
+      {canSend && !open && (
+        <Button size="sm" variant="outline" disabled={!ready || busy} onClick={() => setOpen(true)}>
           Request swap
         </Button>
       )}
-      {canSend && candidates !== null && (
+      {canSend && open && candidates && !picker.isError && (
         <form
           className="space-y-2"
           onSubmit={(event) => {
@@ -133,8 +128,7 @@ export function SwapRequests({
             const incomingUserId = new FormData(event.currentTarget).get('replacement');
             void run(async () => {
               await outreachRequest(`${path}/swaps`, outreachBody('POST', { incomingUserId }));
-              setCandidates(null);
-              onChanged();
+              changed();
             });
           }}
         >
@@ -166,7 +160,7 @@ export function SwapRequests({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() => setCandidates(null)}
+                  onClick={() => setOpen(false)}
                 >
                   Cancel
                 </Button>
@@ -175,7 +169,7 @@ export function SwapRequests({
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <p>No eligible replacements are available.</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => setCandidates(null)}>
+              <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>
                 Close
               </Button>
             </div>
