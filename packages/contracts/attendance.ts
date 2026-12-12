@@ -30,6 +30,7 @@ export interface AttendanceRecord<Time = string> extends AttendanceRecordSnapsho
   eventName: string | null;
   hours: number;
   edited: boolean;
+  session: 'active' | 'missing' | null;
 }
 
 export interface AttendanceRecordList<Time = string> {
@@ -42,6 +43,7 @@ export interface AttendanceRecordFilter {
   from?: string;
   to?: string;
   status?: string;
+  session?: string;
 }
 
 export type MeetingHistory<Time = string> = {

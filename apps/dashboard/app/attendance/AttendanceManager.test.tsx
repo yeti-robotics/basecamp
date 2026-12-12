@@ -47,6 +47,7 @@ function attendanceRecord(overrides: Partial<AttendanceRecord>): AttendanceRecor
     status: 'normal',
     checkedInAt: '2026-11-05T21:30:00.000Z',
     checkedOutAt: '2026-11-05T23:45:00.000Z',
+    session: null,
     hours: 2.25,
     edited: false,
     ...overrides,
@@ -59,6 +60,7 @@ const forgotSignOut = attendanceRecord({
   userId: 'student-2',
   memberName: 'Grace Hopper',
   checkedOutAt: null,
+  session: 'missing',
   hours: 0,
 });
 const excused = attendanceRecord({
@@ -101,6 +103,13 @@ function row(memberName: string, index = 0) {
   return within(element);
 }
 
+async function rowAction(member: string, action: string, index = 0) {
+  fireEvent.keyDown(row(member, index).getByRole('button', { name: /Actions for/ }), {
+    key: 'Enter',
+  });
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
+
 function requestBody(call = 0) {
   const request = (global.fetch as Mock).mock.calls[call]?.[1];
   if (!request) throw new Error(`Expected fetch call ${call + 1}`);
@@ -139,12 +148,21 @@ it('lists records with their hours, status, and missing sign-outs', async () => 
   await renderManager();
 
   expect(screen.getByRole('heading', { name: 'Records' })).toBeInTheDocument();
-  expect(row('Ada Lovelace').getByText('2.25')).toBeInTheDocument();
-  expect(row('Ada Lovelace').getByText('Signed in')).toBeInTheDocument();
-  expect(row('Grace Hopper').getByText('no sign-out')).toBeInTheDocument();
+  expect(row('Ada Lovelace').getByText('2h 15m')).toBeInTheDocument();
+  expect(row('Ada Lovelace').queryByText('Signed in')).not.toBeInTheDocument();
+  expect(row('Grace Hopper').getByText('Missing sign-out')).toBeInTheDocument();
   expect(row('Ada Lovelace', 1).getByText('Excused')).toBeInTheDocument();
   expect(row('Ada Lovelace', 1).getByText('Edited')).toBeInTheDocument();
   expect(row('Ada Lovelace', 1).getByText(/Saturday build session/)).toBeInTheDocument();
+});
+
+it('distinguishes an active session from a short completed visit', async () => {
+  await renderManager([
+    { ...forgotSignOut, session: 'active' },
+    { ...signedIn, checkedOutAt: '2026-11-05T21:30:08.000Z', hours: 0 },
+  ]);
+  expect(row('Grace Hopper').getByText('Signed in')).toBeVisible();
+  expect(row('Ada Lovelace').getByText('<1m')).toBeVisible();
 });
 
 it('keeps the current filters in the search form and offers to clear them', async () => {
@@ -152,8 +170,8 @@ it('keeps the current filters in the search form and offers to clear them', asyn
 
   const filters = within(screen.getByRole('form', { name: 'Filter attendance records' }));
   expect(filters.getByLabelText('Member')).toHaveValue('ada');
-  expect(filters.getByRole('button', { name: 'From' })).toHaveTextContent('Nov 1');
-  expect(filters.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Excused');
+  expect(filters.getByRole('button', { name: /^Date range/ })).toHaveTextContent('Nov 1');
+  expect(filters.getByRole('combobox', { name: 'Record type' })).toHaveTextContent('Excused');
   expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute('href', '/attendance');
   expect(screen.getByText('No records match these filters.')).toBeInTheDocument();
 });
@@ -177,7 +195,9 @@ it('adds an excused record from an event with a reason and refreshes', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
   await chooseCombobox('Member', 'Grace Hopper');
   await chooseCombobox('Event (optional)', /Saturday build session/);
-  expect(screen.getByRole('combobox', { name: 'Record status' })).toHaveTextContent('Excused');
+  expect(screen.getByRole('combobox', { name: 'Record type for this entry' })).toHaveTextContent(
+    'Excused',
+  );
   fireEvent.change(screen.getByLabelText('Reason'), {
     target: { value: 'School band concert' },
   });
@@ -209,7 +229,7 @@ it('adds a missed sign-in with times entered by hand', async () => {
   enterDateTime('Start', '16:30');
   enterDateTime('End', '19:00');
   await chooseSelect('Category', 'Outreach');
-  await chooseSelect('Record status', 'Added by mentor');
+  await chooseSelect('Record type for this entry', 'Added by mentor');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Phone was dead' } });
   const form = screen.getByLabelText('Reason').closest('form') as HTMLFormElement;
   fireEvent.click(within(form).getByRole('button', { name: 'Add record' }));
@@ -229,10 +249,10 @@ it('adds a missed sign-in with times entered by hand', async () => {
 it('fills in a forgotten sign-out and sends only the changed fields', async () => {
   await renderManager();
 
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
+  await rowAction('Grace Hopper', 'Edit');
   expect(screen.getByText('Edit Grace Hopper')).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'Record status' })).toHaveTextContent(
-    'Signed in (unchanged)',
+  expect(screen.getByRole('combobox', { name: 'Record type for this entry' })).toHaveTextContent(
+    'Sign-in (unchanged)',
   );
   enterDateTime('End', '19:30');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Forgot to sign out' } });
@@ -253,8 +273,8 @@ it('fills in a forgotten sign-out and sends only the changed fields', async () =
 it('can excuse a signed-in record and change its event', async () => {
   await renderManager();
 
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /Edit/ }));
-  await chooseSelect('Record status', 'Excused');
+  await rowAction('Ada Lovelace', 'Edit');
+  await chooseSelect('Record type for this entry', 'Excused');
   await chooseCombobox('Event (optional)', /Saturday build session/);
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Left for a game' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -266,7 +286,7 @@ it('can excuse a signed-in record and change its event', async () => {
 it('does not send an edit with no changes', async () => {
   await renderManager();
 
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /Edit/ }));
+  await rowAction('Ada Lovelace', 'Edit');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Just checking' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
@@ -280,7 +300,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
   await renderManager();
 
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
+  await rowAction('Grace Hopper', 'Edit');
   enterDateTime('End', '15:00');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Typo' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -295,7 +315,7 @@ it('shows a connection error when the save request fails', async () => {
   global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   await renderManager();
 
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
+  await rowAction('Grace Hopper', 'Edit');
   enterDateTime('End', '19:30');
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Forgot' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -335,20 +355,19 @@ it('shows who changed a record, why, and what changed', async () => {
   );
   await renderManager();
 
-  const historyButton = row('Ada Lovelace', 1).getByRole('button', { name: /History/ });
-  fireEvent.click(historyButton);
+  await rowAction('Ada Lovelace', 'History', 1);
 
   expect(await screen.findByText('Reason: Away at a competition')).toBeInTheDocument();
-  expect(historyButton).toHaveAttribute('aria-expanded', 'true');
+
   expect(screen.getByText(/by Mia Mentor/)).toBeInTheDocument();
-  expect(screen.getByText('Status: Signed in → Excused')).toBeInTheDocument();
+  expect(screen.getByText('Record type: Sign-in → Excused')).toBeInTheDocument();
   expect(screen.getByText('Event: — → Saturday build session')).toBeInTheDocument();
   expect(global.fetch).toHaveBeenCalledWith(
     '/api/attendance/records/3/history',
     expect.objectContaining({ signal: expect.anything() }),
   );
 
-  fireEvent.click(historyButton);
+  await rowAction('Ada Lovelace', 'Hide history', 1);
   expect(screen.queryByText('Reason: Away at a competition')).not.toBeInTheDocument();
 });
 
@@ -368,7 +387,7 @@ it('shows the creation entry for a record a mentor added', async () => {
   );
   await renderManager();
 
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
+  await rowAction('Ada Lovelace', 'History');
 
   expect(await screen.findByText('Reason: Missed sign-in')).toBeInTheDocument();
   expect(screen.getByText('Added', { selector: 'span' })).toBeInTheDocument();
@@ -408,7 +427,7 @@ it('labels mentor-assisted sign-out and stale credit in record history', async (
   );
   await renderManager();
 
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
+  await rowAction('Ada Lovelace', 'History');
 
   expect(await screen.findByText('Signed out by mentor')).toBeInTheDocument();
   expect(screen.getByText('Credited forgotten sign-out')).toBeInTheDocument();
@@ -422,10 +441,10 @@ it('explains when a record has no history or the history cannot load', async () 
     .mockResolvedValueOnce(jsonResponse({ message: 'Attendance record not found' }, 404));
   await renderManager();
 
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
+  await rowAction('Ada Lovelace', 'History');
   expect(await screen.findByText('No changes have been made to this record.')).toBeInTheDocument();
 
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /History/ }));
+  await rowAction('Grace Hopper', 'History');
   expect(await screen.findByText('Attendance record not found')).toBeInTheDocument();
 });
 
@@ -559,8 +578,8 @@ it('cancels history when switching records and ignores late errors after a newer
   const fetch = vi.fn().mockReturnValueOnce(late).mockResolvedValueOnce(jsonResponse([]));
   global.fetch = fetch;
   await renderManager();
-  fireEvent.click(row('Ada Lovelace').getByRole('button', { name: /History/ }));
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /History/ }));
+  await rowAction('Ada Lovelace', 'History');
+  await rowAction('Grace Hopper', 'History');
   expect(fetch.mock.calls[0]?.[1].signal.aborted).toBe(true);
   expect(await screen.findByText('No changes have been made to this record.')).toBeVisible();
   await act(async () => {

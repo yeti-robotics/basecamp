@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type {
   AttendanceRecord,
   AttendanceRecordFilter,
@@ -24,6 +25,7 @@ import {
 } from '../database/schema/index.js';
 import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
+import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
 // `normal` is reserved for rows created by signing in.
@@ -54,6 +56,17 @@ type AttendanceRow = typeof attendance.$inferSelect;
 
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
 export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
+
+// Match AttendanceService.isStaleSession before applying either result limit.
+function sessionState(zone: string) {
+  return sql<AttendanceRecord['session']>`case
+    when ${attendance.checked_out_at} is not null then null
+    when ${attendance.checked_in_at} < now() - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
+      and (${attendance.checked_in_at} at time zone ${zone})::date
+        <> (now() at time zone ${zone})::date then 'missing'
+    else 'active'
+  end`;
+}
 
 const recordColumns = {
   id: attendance.id,
@@ -98,10 +111,18 @@ export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
 
 @Injectable()
 export class AttendanceRecordsService {
+  private readonly columns: typeof recordColumns & { session: ReturnType<typeof sessionState> };
+
   constructor(
     private readonly database: DatabaseService,
     private readonly authorization: SeasonAuthorizationService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.columns = {
+      ...recordColumns,
+      session: sessionState(config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC'),
+    };
+  }
 
   async own(userId: string, page: number, category?: string): Promise<MeetingHistory<Date>> {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
@@ -174,9 +195,13 @@ export class AttendanceRecordsService {
     const to = filter.to ? parseInstant(filter.to, 'To') : undefined;
     if (from && to && to < from) throw new BadRequestException('To must be on or after From');
     const status = filter.status ? this.status(filter.status, true) : undefined;
+    const session = filter.session;
+    if (session !== undefined && session !== 'active' && session !== 'missing') {
+      throw new BadRequestException('Choose a valid session');
+    }
 
     const rows = await this.database.db
-      .select(recordColumns)
+      .select(this.columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -187,6 +212,7 @@ export class AttendanceRecordsService {
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
+          session ? eq(this.columns.session, session) : undefined,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
@@ -334,7 +360,7 @@ export class AttendanceRecordsService {
 
   private async findById(id: number) {
     const [row] = await this.database.db
-      .select(recordColumns)
+      .select(this.columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))

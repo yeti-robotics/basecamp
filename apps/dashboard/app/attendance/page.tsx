@@ -25,6 +25,7 @@ export default async function AttendancePage({
     q: typeof params.q === 'string' ? params.q : undefined,
     from: typeof params.from === 'string' ? params.from : undefined,
     to: typeof params.to === 'string' ? params.to : undefined,
+    session: typeof params.session === 'string' ? params.session : undefined,
     status: typeof params.status === 'string' ? params.status : undefined,
   };
 
@@ -36,9 +37,11 @@ export default async function AttendancePage({
   return (
     <div className="min-h-svh bg-background text-foreground">
       <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
-        <header>
-          <h1 className="text-3xl font-semibold tracking-tight">Attendance</h1>
-        </header>
+        {(!result || result === 'forbidden') && (
+          <header>
+            <h1 className="text-3xl font-semibold tracking-tight">Attendance</h1>
+          </header>
+        )}
 
         {result === 'forbidden' ? (
           <Alert className="mt-8">
@@ -51,6 +54,7 @@ export default async function AttendancePage({
           </Alert>
         ) : result ? (
           <AttendanceManager
+            key={exportQuery}
             records={result.records}
             truncated={result.truncated}
             editorOptions={getAttendanceEditorOptions()}
