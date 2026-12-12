@@ -66,7 +66,10 @@ describe('RosterController', () => {
       canManage: false,
       seasons: [],
     });
-    expect(roster.currentRoster).toHaveBeenCalledWith(false);
+    expect(roster.currentRoster).toHaveBeenCalledWith({
+      includeRemoved: false,
+      includeLinkedProviders: false,
+    });
   });
 
   it('allows only a Team Admin to read past rosters', async () => {
@@ -134,7 +137,10 @@ describe('RosterController', () => {
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
     await makeController().current(session, 'true');
-    expect(roster.currentRoster).toHaveBeenLastCalledWith(true);
+    expect(roster.currentRoster).toHaveBeenLastCalledWith({
+      includeRemoved: true,
+      includeLinkedProviders: true,
+    });
   });
 
   it('returns an empty roster when the current season has no members', async () => {

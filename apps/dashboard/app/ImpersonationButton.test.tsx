@@ -17,6 +17,7 @@ it('opens a fresh page after switching to the selected roster user', async () =>
   fireEvent.click(button);
   await waitFor(() => expect(navigateAfterAuth).toHaveBeenCalledWith('/', 'replace'));
   expect(switchAuthUser).toHaveBeenCalledWith('student');
+  expect(button).toBeDisabled();
 });
 
 it('shows a failed stop and lets the maintainer retry', async () => {
@@ -31,4 +32,15 @@ it('shows a failed stop and lets the maintainer retry', async () => {
 
   fireEvent.click(button);
   await waitFor(() => expect(navigateAfterAuth).toHaveBeenCalledWith('/roster', 'replace'));
+});
+
+it('allows retry when the impersonation request rejects', async () => {
+  vi.mocked(toast.error).mockClear();
+  vi.mocked(switchAuthUser).mockRejectedValueOnce(new TypeError('Offline'));
+  render(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
+
+  const button = screen.getByRole('button', { name: 'View as user: Fixture Student' });
+  fireEvent.click(button);
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(toast.error).toHaveBeenCalledWith('Could not switch accounts. Try again.');
 });

@@ -15,6 +15,7 @@ export interface RosterMember {
   userId: string;
   name: string;
   preferredName?: string | null;
+  linkedProviders?: string[];
   image: string | null;
   role: 'team_admin' | 'mentor' | 'student_leader' | 'student';
   studentExperience: 'rookie' | 'veteran' | null;
