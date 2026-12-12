@@ -23,7 +23,12 @@ it('shows current status and signs in with only the four-digit code', async () =
     });
   render(<WebAttendance />);
   await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
-  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  const code = screen.getByLabelText('Facility code');
+  expect(code).toHaveAttribute('autocomplete', 'off');
+  expect(code).toHaveAttribute('data-1p-ignore');
+  expect(code).toHaveAttribute('data-bwignore', 'true');
+  expect(code).toHaveAttribute('inputmode', 'numeric');
+  fireEvent.change(code, { target: { value: '0042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   await waitFor(() =>
