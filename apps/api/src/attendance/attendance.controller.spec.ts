@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceController } from './attendance.controller.js';
 import type { AttendanceService } from './attendance.service.js';
+import type { AttendanceOverviewService } from './attendance-overview.service.js';
 
 const session = { user: { id: 'member-a' }, session: {} } as UserSession;
 
@@ -20,7 +21,8 @@ describe('AttendanceController', () => {
     const overview = vi.fn();
     const controller = new AttendanceController(
       { ensureMembership } as unknown as MemberContextService,
-      { overview } as unknown as AttendanceService,
+      {} as never,
+      { overview } as unknown as AttendanceOverviewService,
     );
     await expect(controller.overview(session)).rejects.toThrow(ForbiddenException);
     expect(overview).not.toHaveBeenCalled();
@@ -31,7 +33,8 @@ describe('AttendanceController', () => {
     const overview = vi.fn().mockResolvedValue({ hours: { total: 2.5 } });
     const controller = new AttendanceController(
       { ensureMembership } as unknown as MemberContextService,
-      { overview } as unknown as AttendanceService,
+      {} as never,
+      { overview } as unknown as AttendanceOverviewService,
     );
     const result = await controller.overview(session);
     expect(overview).toHaveBeenCalledWith('member-a');
@@ -48,6 +51,7 @@ describe('AttendanceController', () => {
         signInForWebUser,
         signOutForWebUser,
       } as unknown as AttendanceService,
+      {} as never,
     );
     const request = {
       is: () => true,
@@ -70,6 +74,7 @@ describe('AttendanceController', () => {
       {
         signInForWebUser,
       } as unknown as AttendanceService,
+      {} as never,
     );
 
     const nonJsonRequest = { is: () => false } as never;
@@ -92,6 +97,7 @@ describe('AttendanceController', () => {
       {
         signInForWebUser,
       } as unknown as AttendanceService,
+      {} as never,
     );
     const request = { is: () => true } as never;
 

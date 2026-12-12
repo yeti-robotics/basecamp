@@ -2,7 +2,8 @@ import { MessageFlags } from 'discord.js';
 import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceCommands } from './attendance.commands.js';
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
+import type { AttendanceOverview } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
@@ -11,15 +12,18 @@ import {
 
 const discordId = '123456789012345678';
 const targetId = '987654321098765432';
+const userId = 'member-1';
 
 const service = {
   signInWithCode: vi.fn(),
   signOutWithCode: vi.fn(),
   signInForMember: vi.fn(),
   signOutForMember: vi.fn(),
-  getOverviewForDiscordUser: vi.fn(),
+  resolveActiveDiscordUserId: vi.fn(),
   getLeaderboardForDiscordUser: vi.fn(),
 };
+
+const overviewService = { overview: vi.fn() };
 
 function makeInteraction() {
   const channel = {
@@ -78,10 +82,11 @@ const leaderboard: AttendanceLeaderboard = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  service.resolveActiveDiscordUserId.mockReturnValue(okAsync(userId));
 });
 
 describe('member attendance commands', () => {
-  const commands = new AttendanceCommands(service as never);
+  const commands = new AttendanceCommands(service as never, overviewService as never);
 
   it('signs in the Discord actor with the zero-padded display code and replies privately', async () => {
     const interaction = makeInteraction();
@@ -215,17 +220,18 @@ describe('member attendance commands', () => {
 });
 
 describe('/attendance command', () => {
-  const commands = new AttendanceCommands(service as never);
+  const commands = new AttendanceCommands(service as never, overviewService as never);
 
   it('retrieves attendance using the linked Discord identity', async () => {
     const interaction = makeInteraction();
     const data = overview();
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
-    expect(service.getOverviewForDiscordUser).toHaveBeenCalledWith(discordId);
+    expect(service.resolveActiveDiscordUserId).toHaveBeenCalledWith(discordId);
+    expect(overviewService.overview).toHaveBeenCalledWith(userId, expect.any(Date));
 
     expect(interaction.editReply).toHaveBeenCalledWith({
       content: formatAttendanceOverview(data),
@@ -236,7 +242,7 @@ describe('/attendance command', () => {
   it('defers privately before querying attendance', async () => {
     const interaction = makeInteraction();
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(overview()));
+    overviewService.overview.mockResolvedValue(overview());
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -245,7 +251,7 @@ describe('/attendance command', () => {
     });
 
     expect(interaction.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
-      service.getOverviewForDiscordUser.mock.invocationCallOrder[0],
+      service.resolveActiveDiscordUserId.mock.invocationCallOrder[0],
     );
 
     expect(interaction.reply).not.toHaveBeenCalled();
@@ -256,7 +262,7 @@ describe('/attendance command', () => {
     const interaction = makeInteraction();
     const data = overview(hours);
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -282,7 +288,7 @@ describe('/attendance command', () => {
       },
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -303,7 +309,7 @@ describe('/attendance command', () => {
       recentActivity: [],
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -321,7 +327,7 @@ describe('/attendance command', () => {
       requirements: null,
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -331,13 +337,13 @@ describe('/attendance command', () => {
     });
   });
 
-  it.each(['User not found', 'Account is suspended', 'database unavailable'])(
+  it.each(['User not found', 'Account is suspended'])(
     'handles attendance lookup error "%s" privately',
     async (message) => {
       const interaction = makeInteraction();
       const error = new Error(message);
 
-      service.getOverviewForDiscordUser.mockReturnValue(errAsync(error));
+      service.resolveActiveDiscordUserId.mockReturnValue(errAsync(error));
 
       await commands.AttendanceCommand([interaction] as never);
 
@@ -346,14 +352,26 @@ describe('/attendance command', () => {
       });
 
       expect(interaction.editReply).toHaveBeenCalledWith(formatAttendanceReadError(error));
+      expect(overviewService.overview).not.toHaveBeenCalled();
 
       expect(interaction.channel.send).not.toHaveBeenCalled();
     },
   );
+  it('shows a private error when the overview query fails', async () => {
+    const interaction = makeInteraction();
+    overviewService.overview.mockRejectedValue('database offline');
+
+    await commands.AttendanceCommand([interaction] as never);
+
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      'Attendance could not be loaded. Please try again or ask a mentor.',
+    );
+    expect(interaction.channel.send).not.toHaveBeenCalled();
+  });
 });
 
 describe('/attendance-leaderboard command', () => {
-  const commands = new AttendanceCommands(service as never);
+  const commands = new AttendanceCommands(service as never, overviewService as never);
 
   it('retrieves current-season rankings for the invoking Discord user', async () => {
     const interaction = makeInteraction();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
+import type { AttendanceOverview } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,

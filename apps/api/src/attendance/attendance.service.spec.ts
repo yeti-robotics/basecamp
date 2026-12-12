@@ -8,7 +8,7 @@ import type {
   AttendanceRepository,
   AttendanceUpdate,
 } from './attendance.repository.js';
-import { AttendanceService, completedHours } from './attendance.service.js';
+import { AttendanceService } from './attendance.service.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
 
 const discordId = '123456789012345678';
@@ -415,54 +415,38 @@ describe('AttendanceService', () => {
     });
   });
 
-  describe('getOverviewForDiscordUser', () => {
-    it('looks up the Basecamp user and returns their season overview', async () => {
-      const overview = { season: null, progress: null };
-      repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
-      const spy = vi.spyOn(service, 'overview').mockResolvedValue(overview as never);
-      const now = new Date('2026-11-09T23:00:00.000Z');
+  describe('resolveActiveDiscordUserId', () => {
+    it('returns the Basecamp user ID for an active linked Discord account', async () => {
+      const result = await service.resolveActiveDiscordUserId(discordId);
 
-      const result = await service.getOverviewForDiscordUser(discordId, now);
-
-      expect(result._unsafeUnwrap()).toBe(overview);
+      expect(result._unsafeUnwrap()).toBe(userId);
       expect(repository.getUserIdByDiscordId).toHaveBeenCalledWith(discordId);
-      expect(spy).toHaveBeenCalledWith(userId, now);
+      expect(access.isSuspended).toHaveBeenCalledWith(userId);
     });
 
-    it('rejects suspended users before loading their attendance', async () => {
-      repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
+    it('rejects suspended users', async () => {
       access.isSuspended.mockResolvedValue(true);
-      const overview = vi.spyOn(service, 'overview');
 
-      const result = await service.getOverviewForDiscordUser(discordId);
+      const result = await service.resolveActiveDiscordUserId(discordId);
 
       expect(result._unsafeUnwrapErr().message).toBe('Account is suspended');
-      expect(access.isSuspended).toHaveBeenCalledWith(userId);
-      expect(overview).not.toHaveBeenCalled();
     });
 
     it('fails closed if the suspension check fails', async () => {
-      repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
       access.isSuspended.mockRejectedValue(new Error('Access check failed'));
-      const overview = vi.spyOn(service, 'overview');
 
-      const result = await service.getOverviewForDiscordUser(discordId);
+      const result = await service.resolveActiveDiscordUserId(discordId);
 
       expect(result._unsafeUnwrapErr().message).toBe('Access check failed');
-      expect(overview).not.toHaveBeenCalled();
     });
 
-    it('returns lookup and overview failures as errors', async () => {
+    it('returns lookup failures before checking suspension', async () => {
       repository.getUserIdByDiscordId.mockReturnValueOnce(errAsync(new Error('User not found')));
-      expect((await service.getOverviewForDiscordUser(discordId))._unsafeUnwrapErr().message).toBe(
-        'User not found',
-      );
 
-      repository.getUserIdByDiscordId.mockReturnValueOnce(okAsync(userId));
-      vi.spyOn(service, 'overview').mockRejectedValueOnce('database offline');
-      expect((await service.getOverviewForDiscordUser(discordId))._unsafeUnwrapErr().message).toBe(
-        'database offline',
-      );
+      const result = await service.resolveActiveDiscordUserId(discordId);
+
+      expect(result._unsafeUnwrapErr().message).toBe('User not found');
+      expect(access.isSuspended).not.toHaveBeenCalled();
     });
   });
 
@@ -504,247 +488,6 @@ describe('AttendanceService', () => {
       expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
     });
-  });
-});
-
-describe('completedHours', () => {
-  const start = new Date('2026-10-15T14:00:00Z');
-  const end = new Date('2026-10-15T18:00:00Z');
-
-  it('returns the duration of a completed session', () => {
-    expect(
-      completedHours(
-        {
-          id: 1,
-          category: 'meeting',
-          checkedInAt: start,
-          checkedOutAt: new Date('2026-10-15T16:30:00Z'),
-          name: null,
-        },
-        start,
-        end,
-      ),
-    ).toBe(2.5);
-  });
-
-  it('clips session hours to the requested time range', () => {
-    expect(
-      completedHours(
-        {
-          id: 1,
-          category: 'meeting',
-          checkedInAt: new Date('2026-10-15T13:00:00Z'),
-          checkedOutAt: new Date('2026-10-15T19:00:00Z'),
-          name: null,
-        },
-        start,
-        end,
-      ),
-    ).toBe(4);
-  });
-
-  it('counts no hours for an open session', () => {
-    expect(
-      completedHours(
-        {
-          id: 1,
-          category: 'meeting',
-          checkedInAt: start,
-          checkedOutAt: null,
-          name: null,
-        },
-        start,
-        end,
-      ),
-    ).toBe(0);
-  });
-});
-describe('AttendanceService.overview', () => {
-  // Each query resolves to its rows whichever builder method ends the chain.
-  function query(rows: unknown[]) {
-    const builder = Object.assign(Promise.resolve(rows), {
-      from: vi.fn(() => builder),
-      leftJoin: vi.fn(() => builder),
-      where: vi.fn((_condition: Parameters<PgDialect['sqlToQuery']>[0]) => builder),
-      orderBy: vi.fn(() => builder),
-      limit: vi.fn(() => builder),
-    });
-    return builder;
-  }
-
-  const db = { select: vi.fn() };
-  const now = new Date('2026-11-09T23:00:00.000Z');
-  const season = {
-    id: 1,
-    name: '2026–27',
-    started_at: new Date('2026-05-15T04:00:00.000Z'),
-    ended_at: new Date('2027-05-15T03:59:59.000Z'),
-  };
-  const membership = {
-    role: 'student',
-    student_experience: 'rookie',
-    legacy_status: null,
-  };
-  const requirementRows = [
-    { category: 'meeting', is_leader: false, required_hours: 26 },
-    { category: 'meeting', is_leader: true, required_hours: 39 },
-    { category: 'outreach', is_leader: false, required_hours: 5 },
-  ];
-  const meetings = [
-    {
-      id: 1,
-      startsAt: new Date('2026-11-03T21:30:00.000Z'),
-      endsAt: new Date('2026-11-04T00:30:00.000Z'),
-      required: true,
-    },
-    {
-      id: 2,
-      startsAt: new Date('2026-11-07T14:00:00.000Z'),
-      endsAt: new Date('2026-11-07T18:00:00.000Z'),
-      required: true,
-    },
-    {
-      id: 3,
-      startsAt: new Date('2026-11-10T21:30:00.000Z'),
-      endsAt: new Date('2026-11-11T00:30:00.000Z'),
-      required: true,
-    },
-  ];
-  const records = [
-    {
-      id: 11,
-      category: 'meeting',
-      status: 'excused',
-      eventId: 2,
-      name: 'Saturday build',
-      checkedInAt: new Date('2026-11-07T14:00:00.000Z'),
-      checkedOutAt: new Date('2026-11-07T18:00:00.000Z'),
-    },
-    {
-      id: 10,
-      category: 'outreach',
-      status: 'normal',
-      eventId: null,
-      name: null,
-      checkedInAt: new Date('2026-11-01T16:00:00.000Z'),
-      checkedOutAt: new Date('2026-11-01T18:00:00.000Z'),
-    },
-  ];
-
-  function makeService() {
-    return new AttendanceService(
-      {} as never,
-      { db } as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      { get: vi.fn(() => 'UTC') } as never,
-    );
-  }
-
-  function mockQueries(memberships: unknown[], requirements = requirementRows) {
-    const meetingsQuery = query(meetings);
-    db.select
-      .mockReturnValueOnce(query([season]))
-      .mockReturnValueOnce(query(records))
-      .mockReturnValueOnce(query(memberships))
-      .mockReturnValueOnce(meetingsQuery)
-      .mockReturnValueOnce(query(requirements));
-    return meetingsQuery;
-  }
-
-  beforeEach(() => {
-    db.select.mockReset();
-  });
-
-  it('returns empty progress when no season is active', async () => {
-    db.select.mockReturnValueOnce(query([]));
-
-    await expect(makeService().overview('user-1', now)).resolves.toEqual({
-      season: null,
-      hours: { meeting: 0, outreach: 0, total: 0 },
-      requirements: null,
-      progress: null,
-      recentActivity: [],
-    });
-  });
-
-  it("compares a member's hours and meetings with what is expected so far", async () => {
-    mockQueries([membership]);
-
-    const overview = await makeService().overview('user-1', now);
-
-    expect(overview.hours).toEqual({ meeting: 0, outreach: 2, total: 2 });
-    expect(overview.requirements).toEqual({ meeting: 26, outreach: 5, track: 'member' });
-    expect(overview.progress).toEqual({
-      completedMeetings: 2,
-      attendedMeetings: 0,
-      excusedMeetings: 1,
-      missedMeetings: 1,
-      completedMeetingHours: 7,
-      scheduledMeetingHours: 10,
-      expectedHours: { member: 2.25, leadership: 2.55 },
-    });
-    expect(overview.recentActivity[0]).toMatchObject({
-      name: 'Saturday build',
-      status: 'excused',
-      hours: 0,
-    });
-    expect(overview.recentActivity[1]).toMatchObject({ name: 'Outreach event' });
-  });
-
-  it('measures Student Leaders against the leadership meeting target', async () => {
-    mockQueries([{ ...membership, role: 'student_leader' }]);
-
-    const overview = await makeService().overview('user-1', now);
-
-    expect(overview.requirements).toEqual({ meeting: 39, outreach: 5, track: 'leadership' });
-    expect(overview.progress?.expectedHours.leadership).toBe(2.55);
-  });
-
-  it.each(['mentor', 'team_admin'] as const)(
-    'does not assign student goals to %s',
-    async (role) => {
-      mockQueries([{ ...membership, role, student_experience: null }]);
-
-      const overview = await makeService().overview('user-1', now);
-
-      expect(overview.requirements).toEqual({ meeting: null, outreach: null, track: 'member' });
-      expect(overview.progress?.expectedHours).toEqual({ member: null, leadership: null });
-      expect(db.select).toHaveBeenCalledTimes(4);
-    },
-  );
-
-  it('limits required-meeting progress to scheduled events in the active season', async () => {
-    const meetingsQuery = mockQueries([membership]);
-
-    await makeService().overview('user-1', now);
-
-    const condition = meetingsQuery.where.mock.calls[0]?.[0];
-    if (!condition) throw new Error('Expected a required-meetings query condition');
-    const compiled = new PgDialect().sqlToQuery(condition);
-    expect(compiled.sql).toContain('"events"."season_id"');
-    expect(compiled.sql).toContain('"events"."hour_category"');
-    expect(compiled.sql).toContain('"events"."status"');
-    expect(compiled.params).toEqual(expect.arrayContaining([season.id, 'meeting', 'scheduled']));
-  });
-
-  it('still counts meetings for someone without an active membership', async () => {
-    db.select
-      .mockReturnValueOnce(query([season]))
-      .mockReturnValueOnce(query(records))
-      .mockReturnValueOnce(query([]))
-      .mockReturnValueOnce(query(meetings));
-
-    const overview = await makeService().overview('user-1', now);
-
-    expect(overview.requirements).toBeNull();
-    expect(overview.progress).toMatchObject({
-      completedMeetings: 2,
-      expectedHours: { member: null, leadership: null },
-    });
-    expect(db.select).toHaveBeenCalledTimes(4);
   });
 });
 
