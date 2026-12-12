@@ -135,9 +135,11 @@ type EditorProps = Pick<Props, 'session' | 'ended'> & {
 };
 
 function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps) {
-  const [rows, setRows] = useState(roll.participants);
+  const [draftRows, setRows] = useState<Participant[] | null>(null);
+  const rows = draftRows ?? roll.participants;
   const [substitute, setSubstitute] = useState('');
-  const [held, setHeld] = useState(roll.held);
+  const [heldOverride, setHeld] = useState<boolean | null>(null);
+  const held = heldOverride ?? roll.held;
   const present = rows.filter((r) => r.outcome === 'present');
   const revoking = rows.filter((r) => r.attendanceId && r.outcome !== 'present');
   const originals = new Map(roll.participants.map((r) => [r.userId, r]));

@@ -6,8 +6,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatOutreachDate, type OutreachView, outreachRequest } from '@/lib/outreach';
-import type { Program, ProgramsView } from '@/lib/programs';
-import { missingAttendance, ProgramAttendance } from './ProgramAttendance';
+import { missingAttendance, type Program, type ProgramsView } from '@/lib/programs';
+import { ProgramAttendance } from './ProgramAttendance';
 import { ProgramForm, panelStyle, Roster } from './ProgramForms';
 import { ProgramSchedule } from './ProgramSchedule';
 import { ProgramTotals } from './ProgramTotals';
@@ -103,82 +103,18 @@ export function Programs({
     (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
   );
   if (!program) {
-    const missing = new Map<number, number>();
-    if (view.canManage) {
-      for (const event of missingAttendance(chronological, data.marks, now)) {
-        if (event.programId != null)
-          missing.set(event.programId, (missing.get(event.programId) ?? 0) + 1);
-      }
-    }
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold">Outreach programs</h2>
-          {view.canManage && (
-            <Button onClick={() => setEditing(true)}>
-              <Plus />
-              New program
-            </Button>
-          )}
-        </div>
-        {view.canManage && <ProgramTotals data={data} view={view} />}
-        {!data.programs.length && <p className="text-sm text-muted-foreground">No programs yet.</p>}
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {data.programs.map((item) => {
-            const next = chronological.find(
-              (session) =>
-                session.programId === item.id &&
-                session.status === 'scheduled' &&
-                Date.parse(session.startsAt) > Date.parse(now),
-            );
-            const needed = next ? next.capacity - next.registeredCount : 0;
-            return (
-              <div key={item.id} className={panelStyle}>
-                <h3>
-                  <button
-                    type="button"
-                    className="flex w-full items-start justify-between gap-2 text-left text-lg font-semibold hover:underline"
-                    onClick={() => {
-                      setInitialTab('Schedule');
-                      select(item.id);
-                    }}
-                  >
-                    <span className="min-w-0 break-words">{item.name}</span>
-                    <ArrowUpRight className="mt-1 size-5 shrink-0" aria-hidden="true" />
-                  </button>
-                </h3>
-                <ProgramInfo program={item} />
-                {missing.has(item.id) && (
-                  <Button
-                    variant="outline"
-                    className="border-amber-500/50 bg-amber-500/10"
-                    onClick={() => {
-                      setInitialTab('Attendance');
-                      select(item.id);
-                    }}
-                  >
-                    Take attendance · {missing.get(item.id)} pending
-                  </Button>
-                )}
-                <div className="border-t pt-3 text-sm">
-                  {next ? (
-                    <>
-                      <p className="font-medium">Next · {formatOutreachDate(next.startsAt)} ET</p>
-                      <span className="text-muted-foreground">
-                        {needed > 0
-                          ? needed + (needed === 1 ? ' open spot' : ' open spots')
-                          : 'Fully staffed'}
-                      </span>
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground">No upcoming sessions</p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <ProgramDirectory
+        view={view}
+        data={data}
+        now={now}
+        chronological={chronological}
+        create={() => setEditing(true)}
+        open={(id, tab) => {
+          setInitialTab(tab);
+          select(id);
+        }}
+      />
     );
   }
   const sessions = chronological.filter((item) => item.programId === program.id);
@@ -253,6 +189,100 @@ export function Programs({
           </>
         )}
       </Tabs.Root>
+    </div>
+  );
+}
+
+function ProgramDirectory({
+  view,
+  data,
+  now,
+  chronological,
+  create,
+  open,
+}: {
+  view: OutreachView;
+  data: ProgramsView;
+  now: string;
+  chronological: OutreachView['opportunities'];
+  create: () => void;
+  open: (id: number, tab: 'Schedule' | 'Attendance') => void;
+}) {
+  const missing = new Map<number, number>();
+  if (view.canManage) {
+    for (const event of missingAttendance(chronological, data.marks, now)) {
+      if (event.programId != null)
+        missing.set(event.programId, (missing.get(event.programId) ?? 0) + 1);
+    }
+  }
+  const nextByProgram = new Map<number, OutreachView['opportunities'][number]>();
+  for (const event of chronological) {
+    const id = event.programId;
+    if (
+      id != null &&
+      !nextByProgram.has(id) &&
+      event.status === 'scheduled' &&
+      Date.parse(event.startsAt) > Date.parse(now)
+    )
+      nextByProgram.set(id, event);
+  }
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Outreach programs</h2>
+        {view.canManage && (
+          <Button onClick={create}>
+            <Plus />
+            New program
+          </Button>
+        )}
+      </div>
+      {view.canManage && <ProgramTotals data={data} view={view} />}
+      {!data.programs.length && <p className="text-sm text-muted-foreground">No programs yet.</p>}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {data.programs.map((item) => {
+          const next = nextByProgram.get(item.id);
+          const needed = next ? next.capacity - next.registeredCount : 0;
+          return (
+            <div key={item.id} className={panelStyle}>
+              <h3>
+                <button
+                  type="button"
+                  className="flex w-full items-start justify-between gap-2 text-left text-lg font-semibold hover:underline"
+                  onClick={() => open(item.id, 'Schedule')}
+                >
+                  <span className="min-w-0 break-words">{item.name}</span>
+                  <ArrowUpRight className="mt-1 size-5 shrink-0" aria-hidden="true" />
+                </button>
+              </h3>
+              <ProgramInfo program={item} />
+              {missing.has(item.id) && (
+                <Button
+                  variant="outline"
+                  className="border-amber-500/50 bg-amber-500/10"
+                  onClick={() => open(item.id, 'Attendance')}
+                >
+                  Take attendance · {missing.get(item.id)} pending
+                </Button>
+              )}
+              <div className="border-t pt-3 text-sm">
+                {next ? (
+                  <>
+                    <p className="font-medium">Next · {formatOutreachDate(next.startsAt)} ET</p>
+                    <span className="text-muted-foreground">
+                      {needed > 0
+                        ? needed + (needed === 1 ? ' open spot' : ' open spots')
+                        : 'Fully staffed'}
+                    </span>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">No upcoming sessions</p>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { OutreachPerson } from './outreach';
+import type { OutreachOpportunity, OutreachPerson } from './outreach';
 
 export type Program = {
   id: number;
@@ -41,3 +41,15 @@ export type ProgramsView = {
   season: { id: number; startsOn: string; endsOn: string } | null;
   marks: Mark[];
 };
+
+export function missingAttendance(sessions: OutreachOpportunity[], marks: Mark[], now: string) {
+  const unmarked = new Set(marks.filter((m) => !m.outcome).map((m) => m.eventId));
+  return sessions
+    .filter(
+      (s) =>
+        s.status === 'scheduled' &&
+        Date.parse(s.startsAt) <= Date.parse(now) &&
+        (unmarked.has(s.id) || (!s.heldAt && !s.registeredCount)),
+    )
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+}

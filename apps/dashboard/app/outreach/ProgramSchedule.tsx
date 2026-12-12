@@ -40,6 +40,176 @@ type ScheduleProps = {
   refresh: () => Promise<void>;
 };
 
+function ScheduleDates({
+  session,
+  today,
+  season,
+  scope,
+  repeat,
+  setRepeat,
+  setScope,
+}: {
+  session?: OutreachOpportunity;
+  today: string;
+  season: ScheduleProps['season'];
+  scope: string;
+  repeat: string;
+  setRepeat: (repeat: string) => void;
+  setScope: (scope: string) => void;
+}) {
+  const once = repeat === 'once';
+  return (
+    <>
+      {session ? (
+        <label className={fieldStyle}>
+          Apply to
+          <select className={selectStyle} value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="one">This session only</option>
+            {session.scheduleId && (
+              <>
+                <option value="following">This and following sessions</option>
+                <option value="all">All upcoming sessions in this series</option>
+              </>
+            )}
+          </select>
+        </label>
+      ) : (
+        <label className={fieldStyle}>
+          Repeats
+          <select
+            className={selectStyle}
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value)}
+          >
+            <option value="weekly">Weekly</option>
+            <option value="biweekly">Every other week</option>
+            <option value="once">Once</option>
+          </select>
+        </label>
+      )}
+      {scope === 'one' && (
+        <label htmlFor="program-startsOn" className={fieldStyle}>
+          Starts on
+          <Input
+            id="program-startsOn"
+            type="date"
+            name="startsOn"
+            defaultValue={session ? date.format(new Date(session.startsAt)) : undefined}
+            min={today}
+            max={season?.endsOn}
+            required
+          />
+        </label>
+      )}
+      {!session && !once && (
+        <>
+          <label htmlFor="program-endsOn" className={fieldStyle}>
+            Ends on
+            <Input
+              id="program-endsOn"
+              type="date"
+              name="endsOn"
+              min={today}
+              max={season?.endsOn}
+              required
+            />
+          </label>
+          <fieldset className="col-span-full flex flex-wrap gap-3">
+            <legend className="mb-2 text-sm font-medium">Days of the week</legend>
+            {weekdays.map((day, index) => (
+              <label key={day} className="flex items-center gap-1.5 text-sm">
+                <input
+                  type="checkbox"
+                  name="days"
+                  value={index}
+                  className="size-4 accent-primary"
+                />
+                {day}
+              </label>
+            ))}
+          </fieldset>
+        </>
+      )}
+    </>
+  );
+}
+
+function SessionFields({
+  session,
+  program,
+  view,
+}: Pick<ScheduleProps, 'program' | 'view'> & { session?: OutreachOpportunity }) {
+  return (
+    <>
+      <label htmlFor="program-startsAt" className={fieldStyle}>
+        Start time
+        <Input
+          id="program-startsAt"
+          name="startsAt"
+          type="time"
+          defaultValue={session ? clock.format(new Date(session.startsAt)) : '15:00'}
+          required
+        />
+      </label>
+      <label htmlFor="program-endsAt" className={fieldStyle}>
+        End time
+        <Input
+          id="program-endsAt"
+          name="endsAt"
+          type="time"
+          defaultValue={session ? clock.format(new Date(session.endsAt)) : '17:00'}
+          required
+        />
+      </label>
+      <label htmlFor="program-location" className={fieldStyle}>
+        Location
+        <Input
+          id="program-location"
+          name="location"
+          defaultValue={session?.location ?? program.location}
+          required
+        />
+      </label>
+      <label htmlFor="program-capacity" className={fieldStyle}>
+        Capacity
+        <Input
+          id="program-capacity"
+          name="capacity"
+          type="number"
+          min={1}
+          max={10000}
+          defaultValue={session?.capacity ?? 4}
+          required
+        />
+      </label>
+      <label htmlFor="program-leadMinutes" className={fieldStyle}>
+        Close signup (minutes before start)
+        <Input
+          id="program-leadMinutes"
+          name="leadMinutes"
+          type="number"
+          min={0}
+          max={525600}
+          defaultValue={
+            session
+              ? Math.round(
+                  (Date.parse(session.startsAt) - Date.parse(session.registrationClosesAt)) / 60000,
+                )
+              : 0
+          }
+          required
+        />
+      </label>
+      <PersonSelect
+        name="supervisorUserId"
+        label="Supervising mentor"
+        people={view.supervisors}
+        initial={session ? session.supervisorUserId : program.leadUserId}
+      />
+    </>
+  );
+}
+
 function ScheduleForm({
   program,
   view,
@@ -133,146 +303,16 @@ function ScheduleForm({
       <h3 className="font-semibold">{session ? 'Manage session' : 'Add schedule'}</h3>
       <p className="text-sm text-muted-foreground">All dates and times are Eastern.</p>
       <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" disabled={pending}>
-        {session ? (
-          <label className={fieldStyle}>
-            Apply to
-            <select
-              className={selectStyle}
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-            >
-              <option value="one">This session only</option>
-              {session.scheduleId && (
-                <>
-                  <option value="following">This and following sessions</option>
-                  <option value="all">All upcoming sessions in this series</option>
-                </>
-              )}
-            </select>
-          </label>
-        ) : (
-          <label className={fieldStyle}>
-            Repeats
-            <select
-              className={selectStyle}
-              value={repeat}
-              onChange={(e) => setRepeat(e.target.value)}
-            >
-              <option value="weekly">Weekly</option>
-              <option value="biweekly">Every other week</option>
-              <option value="once">Once</option>
-            </select>
-          </label>
-        )}
-        {scope === 'one' && (
-          <label htmlFor="program-startsOn" className={fieldStyle}>
-            Starts on
-            <Input
-              id="program-startsOn"
-              type="date"
-              name="startsOn"
-              defaultValue={session ? date.format(new Date(session.startsAt)) : undefined}
-              min={today}
-              max={season?.endsOn}
-              required
-            />
-          </label>
-        )}
-        {!session && !once && (
-          <>
-            <label htmlFor="program-endsOn" className={fieldStyle}>
-              Ends on
-              <Input
-                id="program-endsOn"
-                type="date"
-                name="endsOn"
-                min={today}
-                max={season?.endsOn}
-                required
-              />
-            </label>
-            <fieldset className="col-span-full flex flex-wrap gap-3">
-              <legend className="mb-2 text-sm font-medium">Days of the week</legend>
-              {weekdays.map((day, index) => (
-                <label key={day} className="flex items-center gap-1.5 text-sm">
-                  <input
-                    type="checkbox"
-                    name="days"
-                    value={index}
-                    className="size-4 accent-primary"
-                  />
-                  {day}
-                </label>
-              ))}
-            </fieldset>
-          </>
-        )}
-        <label htmlFor="program-startsAt" className={fieldStyle}>
-          Start time
-          <Input
-            id="program-startsAt"
-            name="startsAt"
-            type="time"
-            defaultValue={session ? clock.format(new Date(session.startsAt)) : '15:00'}
-            required
-          />
-        </label>
-        <label htmlFor="program-endsAt" className={fieldStyle}>
-          End time
-          <Input
-            id="program-endsAt"
-            name="endsAt"
-            type="time"
-            defaultValue={session ? clock.format(new Date(session.endsAt)) : '17:00'}
-            required
-          />
-        </label>
-        <label htmlFor="program-location" className={fieldStyle}>
-          Location
-          <Input
-            id="program-location"
-            name="location"
-            defaultValue={session?.location ?? program.location}
-            required
-          />
-        </label>
-        <label htmlFor="program-capacity" className={fieldStyle}>
-          Capacity
-          <Input
-            id="program-capacity"
-            name="capacity"
-            type="number"
-            min={1}
-            max={10000}
-            defaultValue={session?.capacity ?? 4}
-            required
-          />
-        </label>
-        <label htmlFor="program-leadMinutes" className={fieldStyle}>
-          Close signup (minutes before start)
-          <Input
-            id="program-leadMinutes"
-            name="leadMinutes"
-            type="number"
-            min={0}
-            max={525600}
-            defaultValue={
-              session
-                ? Math.round(
-                    (Date.parse(session.startsAt) - Date.parse(session.registrationClosesAt)) /
-                      60000,
-                  )
-                : 0
-            }
-            required
-          />
-        </label>
-        <PersonSelect
-          name="supervisorUserId"
-          label="Supervising mentor"
-          people={view.supervisors}
-          initial={session ? session.supervisorUserId : program.leadUserId}
+        <ScheduleDates
+          session={session}
+          today={today}
+          season={season}
+          scope={scope}
+          repeat={repeat}
+          setRepeat={setRepeat}
+          setScope={setScope}
         />
+        <SessionFields session={session} program={program} view={view} />
         {!session && !once && (
           <>
             {breaks.map((key) => (
@@ -376,10 +416,29 @@ function ScheduleForm({
   );
 }
 
+async function registerDate(session: OutreachOpportunity) {
+  const date = formatOutreachDate(session.startsAt);
+  try {
+    await outreachRequest(`/${session.id}/register`, outreachBody('POST'));
+    return `${date} · Registered`;
+  } catch (error) {
+    return `${date} · ${error instanceof Error ? error.message : 'Unable to register'}`;
+  }
+}
+
+// Limit requests for long schedules and return results in calendar order.
+async function registerDates(sessions: OutreachOpportunity[], offset = 0): Promise<string[]> {
+  const batchSize = 4;
+  const results = await Promise.all(sessions.slice(offset, offset + batchSize).map(registerDate));
+  if (offset + batchSize >= sessions.length) return results;
+  return results.concat(await registerDates(sessions, offset + batchSize));
+}
+
 export function ProgramSchedule(props: ScheduleProps) {
   const { view, sessions, program, now, refresh } = props;
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
+  const selectedIds = new Set(selected);
   const [results, setResults] = useState<string[]>([]);
   const { run, pending, alert } = useProgramAction();
   const currentTime = Date.parse(now);
@@ -392,18 +451,7 @@ export function ProgramSchedule(props: ScheduleProps) {
   const open = program.status === 'active';
   function signup() {
     void run(async () => {
-      const reports = [];
-      for (const session of upcoming.filter((item) => selected.includes(item.id))) {
-        const date = formatOutreachDate(session.startsAt);
-        try {
-          await outreachRequest(`/${session.id}/register`, outreachBody('POST'));
-          reports.push(`${date} · Registered`);
-        } catch (error) {
-          reports.push(
-            `${date} · ${error instanceof Error ? error.message : 'Unable to register'}`,
-          );
-        }
-      }
+      const reports = await registerDates(upcoming.filter((item) => selectedIds.has(item.id)));
       setResults(reports);
       setSelected([]);
       await refresh();
@@ -428,7 +476,7 @@ export function ProgramSchedule(props: ScheduleProps) {
                 type="checkbox"
                 aria-label={start}
                 disabled={pending}
-                checked={selected.includes(session.id)}
+                checked={selectedIds.has(session.id)}
                 onChange={(event) =>
                   setSelected(
                     event.target.checked

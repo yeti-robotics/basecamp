@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
-import type { Mark, ProgramsView } from '@/lib/programs';
+import { missingAttendance, type ProgramsView } from '@/lib/programs';
 import { ProgramReport } from './ProgramReport';
 import { RollCall } from './RollCall';
 
@@ -13,18 +13,6 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-export function missingAttendance(sessions: OutreachOpportunity[], marks: Mark[], now: string) {
-  const unmarked = new Set(marks.filter((m) => !m.outcome).map((m) => m.eventId));
-  return sessions
-    .filter(
-      (s) =>
-        s.status === 'scheduled' &&
-        Date.parse(s.startsAt) <= Date.parse(now) &&
-        (unmarked.has(s.id) || (!s.heldAt && !s.registeredCount)),
-    )
-    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
-}
-
 export function ProgramAttendance({ programId, sessions, data, now, refresh }: Props) {
   const selector = useRef<HTMLSelectElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -34,6 +22,7 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
   const started = active.filter((s) => Date.parse(s.startsAt) <= Date.parse(now)).reverse();
   const upcoming = active.filter((s) => Date.parse(s.startsAt) > Date.parse(now));
   const needsAttendance = missingAttendance(active, data.marks, now);
+  const pendingIds = new Set(needsAttendance.map((s) => s.id));
   const current = started.find((s) => s.id === selected) ?? needsAttendance[0] ?? started[0];
   const openSpots = upcoming.reduce(
     (sum, s) => sum + Math.max(0, s.capacity - s.registeredCount),
@@ -72,7 +61,7 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
               {started.map((s) => (
                 <option key={s.id} value={s.id}>
                   {formatOutreachDate(s.startsAt)} ET · {s.name}
-                  {needsAttendance.includes(s) ? ' · Attendance needed' : ''}
+                  {pendingIds.has(s.id) ? ' · Attendance needed' : ''}
                 </option>
               ))}
             </select>
