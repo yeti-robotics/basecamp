@@ -11,6 +11,7 @@ import type {
   DiscordAdmissionResult,
   DiscordAdmissionService,
 } from './auth/discord-admission.service.js';
+import { discordSeasonAdmission } from './auth/discord-season-admission.js';
 import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js';
 import type { AppDatabase } from './database/database.service.js';
 import * as schema from './database/schema/auth.js';
@@ -98,10 +99,10 @@ export function createAuth(
             try {
               await ensureSeasonMembership(
                 database,
-                {
+                discordSeasonAdmission(database, {
                   verifyLinked: (userId, discordId) =>
                     verifyLinkedDiscordAdmission(database, auth, admission, userId, discordId),
-                },
+                }),
                 session.userId,
                 new Date(),
                 config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC',

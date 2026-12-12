@@ -74,7 +74,7 @@ describe('AuthModule', () => {
 
     expect(ensureSeasonMembership).toHaveBeenCalledWith(
       database.db,
-      { verifyLinked: expect.any(Function) },
+      expect.any(Function),
       'returning-mentor',
       expect.any(Date),
       'America/New_York',
