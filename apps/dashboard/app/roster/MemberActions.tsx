@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { Ban, Ellipsis, Pencil, ShieldCheck, UserMinus, UserPlus } from 'lucide-react';
 import { AlertDialog, DropdownMenu } from 'radix-ui';
@@ -10,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { displayName, memberLabel } from '@/lib/member-name';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { stringField } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { ImpersonationButton } from '../ImpersonationButton';
 import { fitViewport } from './fit-viewport';
@@ -187,14 +189,19 @@ function AccessConfirmation({
   restoreFocus: () => void;
   onSuccess: () => void;
 }) {
-  const [reason, setReason] = useState('');
+  const form = useForm({
+    defaultValues: { reason: '' },
+    onSubmit: ({ value }) => {
+      if (!pending) confirm(value.reason);
+    },
+  });
   const client = useQueryClient();
   const {
     mutate: confirm,
     isPending: pending,
     data: error,
   } = useServerMutation({
-    mutationFn: () =>
+    mutationFn: (reason: string) =>
       saveRosterChange(action.path, 'POST', action.destructive ? { reason } : undefined),
     onSuccess(failure) {
       if (failure) return;
@@ -229,12 +236,15 @@ function AccessConfirmation({
           {action.destructive && (
             <Label className="grid gap-2">
               Optional reason
-              <Input
-                disabled={pending}
-                maxLength={action.reasonLimit}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
+              <form.Field name="reason">
+                {(field) => (
+                  <Input
+                    {...stringField(field)}
+                    disabled={pending}
+                    maxLength={action.reasonLimit}
+                  />
+                )}
+              </form.Field>
             </Label>
           )}
           {error && (
@@ -252,7 +262,7 @@ function AccessConfirmation({
               variant={action.destructive ? 'destructive' : 'default'}
               className="h-11 sm:h-9"
               disabled={pending}
-              onClick={() => void confirm()}
+              onClick={() => void form.handleSubmit()}
             >
               {pending ? 'Saving…' : action.label}
             </Button>

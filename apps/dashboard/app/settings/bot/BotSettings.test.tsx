@@ -255,8 +255,14 @@ it('skips hidden polls, refetches once on return and aborts the request when unm
 
 it('removes settings when a poll detects revoked access', async () => {
   (global.fetch as Mock).mockResolvedValueOnce({ ok: false, status: 403 });
-  renderDashboard(<BotSettings initialStatus={status} />);
+  const { rerender } = renderDashboard(<BotSettings initialStatus={status} />);
+  fireEvent.change(screen.getByLabelText('Discord bot token'), {
+    target: { value: 'draft-token' },
+  });
   act(() => window.dispatchEvent(new Event('visibilitychange')));
   expect(await screen.findByRole('alert')).toHaveTextContent('Bot settings are unavailable');
   expect(screen.queryByLabelText('Discord bot token')).not.toBeInTheDocument();
+
+  rerender(<BotSettings initialStatus={status} updatedAt={Date.now() + 500} />);
+  expect(await screen.findByLabelText('Discord bot token')).toHaveValue('');
 });

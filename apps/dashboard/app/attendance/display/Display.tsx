@@ -1,7 +1,9 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useTransition } from 'react';
+import { submitForm } from '@/lib/submit-form';
 import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
 import { loginDisplay, logoutDisplay } from './actions';
 import { CodeDisplay } from './CodeDisplay';
@@ -83,7 +85,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
   const [pending, startTransition] = useTransition();
   const [logoutFailed, setLogoutFailed] = useState(false);
   const [authenticated, setAuthenticated] = useState(initial);
-  const [password, setPassword] = useState('');
+
   const [error, setError] = useState(initialError);
   const client = useQueryClient();
   const lock = useCallback(
@@ -110,36 +112,40 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
     });
   }
 
-  function login() {
-    setError('');
-    setPassword('');
-    startTransition(async () => {
-      try {
-        const status = await loginDisplay(password);
-        switch (status) {
-          case 204:
-            setLogoutFailed(false);
-            setAuthenticated(true);
-            break;
-          case 409:
-            setError(
-              'Ask a Team Admin to set a display password in Administration → Attendance settings.',
-            );
-            break;
-          case 401:
-            setError('Incorrect display password.');
-            break;
-          case 429:
-            setError('Too many attempts. Wait a few minutes and try again.');
-            break;
-          default:
-            setError('Could not load the display. Try again.');
+  const form = useForm({
+    defaultValues: { password: '' },
+    onSubmit: ({ value: { password }, formApi }) => {
+      if (pending) return;
+      setError('');
+      formApi.reset();
+      startTransition(async () => {
+        try {
+          const status = await loginDisplay(password);
+          switch (status) {
+            case 204:
+              setLogoutFailed(false);
+              setAuthenticated(true);
+              break;
+            case 409:
+              setError(
+                'Ask a Team Admin to set a display password in Administration → Attendance settings.',
+              );
+              break;
+            case 401:
+              setError('Incorrect display password.');
+              break;
+            case 429:
+              setError('Too many attempts. Wait a few minutes and try again.');
+              break;
+            default:
+              setError('Could not load the display. Try again.');
+          }
+        } catch {
+          setError('Could not reach Basecamp. Try again.');
         }
-      } catch {
-        setError('Could not reach Basecamp. Try again.');
-      }
-    });
-  }
+      });
+    },
+  });
 
   return (
     <main className="relative flex min-h-svh flex-col overflow-hidden bg-[#08151c] text-white">
@@ -181,13 +187,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
               <p className="mt-3 text-sm leading-6 text-white/60">
                 A mentor can unlock this screen for members at the facility.
               </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  login();
-                }}
-                className="mt-8 space-y-5"
-              >
+              <form onSubmit={submitForm(form)} className="mt-8 space-y-5">
                 <div className="space-y-2">
                   <label
                     htmlFor="display-password"
@@ -195,15 +195,20 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
                   >
                     Display password
                   </label>
-                  <input
-                    id="display-password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    className="w-full rounded-xl border border-white/20 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300"
-                  />
+                  <form.Field name="password">
+                    {(field) => (
+                      <input
+                        id="display-password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(event) => field.handleChange(event.currentTarget.value)}
+                        className="w-full rounded-xl border border-white/20 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300"
+                      />
+                    )}
+                  </form.Field>
                 </div>
                 {error && (
                   <p role="alert" className="text-sm text-amber-200">

@@ -1,11 +1,13 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { Dialog } from 'radix-ui';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { saveDisplayPassword } from './actions';
 
 export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
@@ -15,38 +17,38 @@ export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
   const [error, setError] = useState('');
   const title = configured ? 'Change password' : 'Set password';
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving) return;
-    const data = new FormData(event.currentTarget);
-    const password = String(data.get('password') ?? '');
-    const length = Array.from(password).length;
-    if (!password.trim() || length < 8 || length > 128) {
-      setError('Use 8–128 characters, including at least one non-space character.');
-      return;
-    }
-    if (password !== data.get('confirmation')) {
-      setError('Passwords do not match.');
-      return;
-    }
-
-    setError('');
-    event.currentTarget.reset();
-    setVisible(false);
-    setSaving(true);
-    try {
-      if (!(await saveDisplayPassword(password))) {
-        setError('Could not save the password. Check your Team Admin access and try again.');
-        return;
+  const form = useForm({
+    defaultValues: { password: '', confirmation: '' },
+    validators: {
+      onSubmit: ({ value: { password, confirmation } }) => {
+        const length = Array.from(password).length;
+        if (!password.trim() || length < 8 || length > 128) {
+          return 'Use 8–128 characters, including at least one non-space character.';
+        }
+        if (password !== confirmation) return 'Passwords do not match.';
+      },
+    },
+    onSubmitInvalid: () => setError(''),
+    onSubmit: async ({ value: { password }, formApi }) => {
+      if (saving) return;
+      setError('');
+      formApi.reset();
+      setVisible(false);
+      setSaving(true);
+      try {
+        if (!(await saveDisplayPassword(password))) {
+          setError('Could not save the password. Check your Team Admin access and try again.');
+          return;
+        }
+        setOpen(false);
+        toast.success('Display password saved.');
+      } catch {
+        setError('Could not reach Basecamp. Try again.');
+      } finally {
+        setSaving(false);
       }
-      setOpen(false);
-      toast.success('Display password saved.');
-    } catch {
-      setError('Could not reach Basecamp. Try again.');
-    } finally {
-      setSaving(false);
-    }
-  }
+    },
+  });
 
   return (
     <Dialog.Root
@@ -55,6 +57,7 @@ export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
         if (saving) return;
         setVisible(false);
         setError('');
+        form.reset();
         setOpen(next);
       }}
     >
@@ -68,28 +71,36 @@ export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">
             Use 8–128 characters for the attendance display password.
           </Dialog.Description>
-          <form onSubmit={save} className="mt-5 space-y-4" noValidate>
+          <form onSubmit={submitForm(form)} className="mt-5 space-y-4" noValidate>
             <div className="space-y-2">
               <Label htmlFor="password">New password</Label>
-              <Input
-                id="password"
-                name="password"
-                type={visible ? 'text' : 'password'}
-                autoComplete="new-password"
-                required
-                disabled={saving}
-              />
+              <form.Field name="password">
+                {(field) => (
+                  <Input
+                    id="password"
+                    {...stringField(field)}
+                    type={visible ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    disabled={saving}
+                  />
+                )}
+              </form.Field>
             </div>
             <div className="space-y-2">
               <Label htmlFor="confirmation">Confirm new password</Label>
-              <Input
-                id="confirmation"
-                name="confirmation"
-                type={visible ? 'text' : 'password'}
-                autoComplete="new-password"
-                required
-                disabled={saving}
-              />
+              <form.Field name="confirmation">
+                {(field) => (
+                  <Input
+                    id="confirmation"
+                    {...stringField(field)}
+                    type={visible ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    disabled={saving}
+                  />
+                )}
+              </form.Field>
             </div>
             <Label>
               <input
@@ -105,11 +116,15 @@ export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
                 unlock them again with the new password.
               </p>
             )}
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
+            <form.Subscribe selector={(state) => state.errors[0]}>
+              {(validationError) =>
+                (validationError || error) && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {validationError || error}
+                  </p>
+                )
+              }
+            </form.Subscribe>
             <div className="flex flex-wrap justify-end gap-2">
               <Dialog.Close asChild>
                 <Button type="button" variant="outline" disabled={saving}>

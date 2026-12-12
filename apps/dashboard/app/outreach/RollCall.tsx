@@ -1,4 +1,5 @@
-import { type FormEvent, useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
+import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +12,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import type { Mark } from '@/lib/programs';
+import { stringField } from '@/lib/submit-form';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
 type Participant = Pick<Mark, 'userId' | 'name' | 'source' | 'outcome'> & {
@@ -124,14 +126,56 @@ type EditorProps = Pick<Props, 'session' | 'ended'> & {
 };
 
 function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps) {
-  const [draftRows, setRows] = useState<Participant[] | null>(null);
-  const rows = draftRows ?? roll.participants;
-  const [substitute, setSubstitute] = useState('');
-  const [heldOverride, setHeld] = useState<boolean | null>(null);
-  const held = heldOverride ?? roll.held;
+  const originals = new Map(roll.participants.map((r) => [r.userId, r]));
+  const form = useForm({
+    defaultValues: {
+      rows: roll.participants,
+      substitute: '',
+      held: roll.held,
+      impactNotes: roll.impactNotes ?? '',
+      reason: '',
+    },
+    onSubmitMeta: { approve: false },
+    onSubmit: ({ value, meta: { approve } }) => {
+      const marks = value.rows
+        .filter((row) => {
+          const original = originals.get(row.userId);
+          return (
+            !original ||
+            row.outcome !== original.outcome ||
+            row.note !== original.note ||
+            (approve && row.outcome === 'present')
+          );
+        })
+        .map((row) => ({
+          userId: row.userId,
+          outcome: row.outcome,
+          note: row.note,
+          substitute: row.substitute,
+          ...(approve && row.outcome === 'present'
+            ? {
+                checkedInAt: row.checkedInAt ?? session.startsAt,
+                checkedOutAt: row.checkedOutAt ?? session.endsAt,
+              }
+            : {}),
+        }));
+      void save({
+        marks,
+        approve,
+        version: roll.version,
+        reason: value.reason,
+        ...(ended
+          ? {
+              held: value.held,
+              impactNotes: value.held ? value.impactNotes : null,
+            }
+          : {}),
+      });
+    },
+  });
+  const { rows, held, substitute } = useStore(form.store, (state) => state.values);
   const present = rows.filter((r) => r.outcome === 'present');
   const revoking = rows.filter((r) => r.attendanceId && r.outcome !== 'present');
-  const originals = new Map(roll.participants.map((r) => [r.userId, r]));
   const changingTimes = present.some(
     (row) =>
       row.checkedInAt !== (originals.get(row.userId)?.checkedInAt ?? null) ||
@@ -141,14 +185,17 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
 
   function update(userId: string, patch: Partial<Participant>) {
     onEdit();
-    setRows(rows.map((r) => (r.userId === userId ? { ...r, ...patch } : r)));
+    form.setFieldValue(
+      'rows',
+      rows.map((r) => (r.userId === userId ? { ...r, ...patch } : r)),
+    );
   }
 
   function addSubstitute() {
     const person = eligible.find((p) => p.id === substitute);
     if (!person) return;
     onEdit();
-    setRows([
+    form.setFieldValue('rows', [
       ...rows,
       {
         userId: person.id,
@@ -162,52 +209,19 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         substitute: true,
       },
     ]);
-    setSubstitute('');
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const approve =
-      (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'approve';
-    const marks = rows
-      .filter((row) => {
-        const original = originals.get(row.userId);
-        return (
-          !original ||
-          row.outcome !== original.outcome ||
-          row.note !== original.note ||
-          (approve && row.outcome === 'present')
-        );
-      })
-      .map((row) => ({
-        userId: row.userId,
-        outcome: row.outcome,
-        note: row.note,
-        substitute: row.substitute,
-        ...(approve && row.outcome === 'present'
-          ? {
-              checkedInAt: row.checkedInAt ?? session.startsAt,
-              checkedOutAt: row.checkedOutAt ?? session.endsAt,
-            }
-          : {}),
-      }));
-    void save({
-      marks,
-      approve,
-      version: roll.version,
-      reason: form.get('reason'),
-      ...(ended
-        ? {
-            held,
-            impactNotes: held ? form.get('impactNotes') : null,
-          }
-        : {}),
-    });
+    form.setFieldValue('substitute', '');
   }
 
   return (
-    <form onSubmit={submit} onChange={onEdit}>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const approve =
+          (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'approve';
+        void form.handleSubmit({ approve });
+      }}
+      onChange={onEdit}
+    >
       <fieldset disabled={pending} className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -224,7 +238,10 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
             disabled={!rows.some((r) => !r.outcome)}
             onClick={() => {
               onEdit();
-              setRows(rows.map((r) => (r.outcome ? r : { ...r, outcome: 'present' })));
+              form.setFieldValue(
+                'rows',
+                rows.map((r) => (r.outcome ? r : { ...r, outcome: 'present' })),
+              );
             }}
           >
             Mark all present
@@ -235,125 +252,41 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         </p>
         <ul className="divide-y border-y">
           {rows.map((row) => (
-            <li key={row.userId} className="py-3">
-              <fieldset aria-label={row.name} className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="break-words font-medium">
-                    {row.name}
-                    {row.source === 'substitute' && (
-                      <span className="text-muted-foreground"> · Substitute</span>
-                    )}
-                    {row.attendanceId && (
-                      <span className="text-muted-foreground"> · Hours approved</span>
-                    )}
-                  </div>
-                  <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
-                    {(['present', 'absent', 'excused'] as const).map((outcome) => (
-                      <Button
-                        key={outcome}
-                        type="button"
-                        className="h-10 px-1 sm:px-3"
-                        aria-pressed={row.outcome === outcome}
-                        variant={row.outcome === outcome ? 'default' : 'outline'}
-                        onClick={() =>
-                          update(row.userId, { outcome: row.outcome === outcome ? null : outcome })
-                        }
-                      >
-                        {outcome.charAt(0).toUpperCase() + outcome.slice(1)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-                {row.substitute && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setRows(rows.filter((r) => r !== row))}
-                  >
-                    Remove substitute
-                  </Button>
-                )}
-                <details>
-                  <summary className="cursor-pointer text-muted-foreground">
-                    {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
-                  </summary>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {ended && row.outcome === 'present' && (
-                      <>
-                        <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
-                          Actual start (local)
-                          <Input
-                            id={`roll-0-${row.userId}`}
-                            type="datetime-local"
-                            step={0.001}
-                            required
-                            defaultValue={toLocalDateTimeInput(
-                              row.checkedInAt ?? session.startsAt,
-                              23,
-                            )}
-                            onChange={(e) =>
-                              update(row.userId, {
-                                checkedInAt: e.target.value
-                                  ? new Date(e.target.value).toISOString()
-                                  : null,
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
-                          Actual end (local)
-                          <Input
-                            id={`roll-1-${row.userId}`}
-                            type="datetime-local"
-                            step={0.001}
-                            required
-                            defaultValue={toLocalDateTimeInput(
-                              row.checkedOutAt ?? session.endsAt,
-                              23,
-                            )}
-                            onChange={(e) =>
-                              update(row.userId, {
-                                checkedOutAt: e.target.value
-                                  ? new Date(e.target.value).toISOString()
-                                  : null,
-                              })
-                            }
-                          />
-                        </label>
-                      </>
-                    )}
-                    <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
-                      Note
-                      <Input
-                        id={`roll-2-${row.userId}`}
-                        maxLength={500}
-                        value={row.note ?? ''}
-                        onChange={(e) => update(row.userId, { note: e.target.value || null })}
-                      />
-                    </label>
-                  </div>
-                </details>
-              </fieldset>
-            </li>
+            <ParticipantRow
+              key={row.userId}
+              row={row}
+              session={session}
+              ended={ended}
+              onChange={(patch) => update(row.userId, patch)}
+              onRemove={() =>
+                form.setFieldValue(
+                  'rows',
+                  rows.filter((r) => r !== row),
+                )
+              }
+            />
           ))}
         </ul>
         {eligible.length > 0 && (
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid min-w-0 gap-1">
-              Substitute student
-              <select
-                className="h-9 min-w-0 rounded-lg border bg-background px-2"
-                value={substitute}
-                onChange={(e) => setSubstitute(e.target.value)}
-              >
-                <option value="">Choose student</option>
-                {eligible.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <form.Field name="substitute">
+              {(input) => (
+                <label className="grid min-w-0 gap-1">
+                  Substitute student
+                  <select
+                    className="h-9 min-w-0 rounded-lg border bg-background px-2"
+                    {...stringField(input)}
+                  >
+                    <option value="">Choose student</option>
+                    {eligible.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </form.Field>
             <Button
               type="button"
               variant="outline"
@@ -368,7 +301,14 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         {ended && (
           <>
             <label className="flex items-center gap-2 font-medium">
-              <input type="checkbox" checked={held} onChange={(e) => setHeld(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={held}
+                onChange={(e) => {
+                  form.setFieldValue('held', e.target.checked);
+                  if (!e.target.checked) form.resetField('impactNotes');
+                }}
+              />
               Session held
             </label>
             {!held && roll.held && roll.impactNotes && (
@@ -380,21 +320,27 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1 sm:col-span-2" htmlFor="roll-4">
                   Impact notes
-                  <Input
-                    id="roll-4"
-                    name="impactNotes"
-                    maxLength={2000}
-                    defaultValue={roll.impactNotes ?? ''}
-                  />
+                  <form.Field name="impactNotes">
+                    {(input) => <Input id="roll-4" {...stringField(input)} maxLength={2000} />}
+                  </form.Field>
                 </label>
               </div>
             )}
           </>
         )}
-        <label className="grid gap-1" htmlFor="roll-5">
-          Reason for changes
-          <Input id="roll-5" name="reason" placeholder="Required for corrections" maxLength={500} />
-        </label>
+        <form.Field name="reason">
+          {(input) => (
+            <label className="grid gap-1" htmlFor="roll-5">
+              Reason for changes
+              <Input
+                id="roll-5"
+                {...stringField(input)}
+                placeholder="Required for corrections"
+                maxLength={500}
+              />
+            </label>
+          )}
+        </form.Field>
         {revoking.length > 0 && (
           <p role="alert" className="font-medium text-destructive">
             Saving will reverse approved hours for {revoking.map((r) => r.name).join(', ')}.
@@ -417,5 +363,104 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         </div>
       </fieldset>
     </form>
+  );
+}
+
+function ParticipantRow({
+  row,
+  session,
+  ended,
+  onChange,
+  onRemove,
+}: Pick<Props, 'session' | 'ended'> & {
+  row: Participant;
+  onChange: (patch: Partial<Participant>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <li className="py-3">
+      <fieldset aria-label={row.name} className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="break-words font-medium">
+            {row.name}
+            {row.source === 'substitute' && (
+              <span className="text-muted-foreground"> · Substitute</span>
+            )}
+            {row.attendanceId && <span className="text-muted-foreground"> · Hours approved</span>}
+          </div>
+          <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
+            {(['present', 'absent', 'excused'] as const).map((outcome) => (
+              <Button
+                key={outcome}
+                type="button"
+                className="h-10 px-1 sm:px-3"
+                aria-pressed={row.outcome === outcome}
+                variant={row.outcome === outcome ? 'default' : 'outline'}
+                onClick={() => onChange({ outcome: row.outcome === outcome ? null : outcome })}
+              >
+                {outcome.charAt(0).toUpperCase() + outcome.slice(1)}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {row.substitute && (
+          <Button type="button" variant="ghost" onClick={onRemove}>
+            Remove substitute
+          </Button>
+        )}
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
+          </summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {ended && row.outcome === 'present' && (
+              <>
+                <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
+                  Actual start (local)
+                  <Input
+                    id={`roll-0-${row.userId}`}
+                    type="datetime-local"
+                    step={0.001}
+                    required
+                    defaultValue={toLocalDateTimeInput(row.checkedInAt ?? session.startsAt, 23)}
+                    onChange={(e) =>
+                      onChange({
+                        checkedInAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                      })
+                    }
+                  />
+                </label>
+                <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
+                  Actual end (local)
+                  <Input
+                    id={`roll-1-${row.userId}`}
+                    type="datetime-local"
+                    step={0.001}
+                    required
+                    defaultValue={toLocalDateTimeInput(row.checkedOutAt ?? session.endsAt, 23)}
+                    onChange={(e) =>
+                      onChange({
+                        checkedOutAt: e.target.value
+                          ? new Date(e.target.value).toISOString()
+                          : null,
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
+              Note
+              <Input
+                id={`roll-2-${row.userId}`}
+                maxLength={500}
+                value={row.note ?? ''}
+                onChange={(e) => onChange({ note: e.target.value || null })}
+              />
+            </label>
+          </div>
+        </details>
+      </fieldset>
+    </li>
   );
 }
