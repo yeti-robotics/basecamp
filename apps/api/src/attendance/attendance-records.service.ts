@@ -22,6 +22,7 @@ import {
   events,
   user,
 } from '../database/schema/index.js';
+import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
@@ -169,8 +170,8 @@ export class AttendanceRecordsService {
   ): Promise<AttendanceRecordList<Date>> {
     await this.requireAttendanceManager(actorId);
     const search = this.optionalSearch(filter.q);
-    const from = filter.from ? this.timestamp(filter.from, 'From') : undefined;
-    const to = filter.to ? this.timestamp(filter.to, 'To') : undefined;
+    const from = filter.from ? parseInstant(filter.from, 'From') : undefined;
+    const to = filter.to ? parseInstant(filter.to, 'To') : undefined;
     if (from && to && to < from) throw new BadRequestException('To must be on or after From');
     const status = filter.status ? this.status(filter.status, true) : undefined;
 
@@ -203,8 +204,8 @@ export class AttendanceRecordsService {
       throw new BadRequestException('Attendance details are required');
     }
     const userId = this.requiredText(input.userId, 'Member');
-    const checkedInAt = this.timestamp(input.checkedInAt, 'Start time');
-    const checkedOutAt = this.timestamp(input.checkedOutAt, 'End time');
+    const checkedInAt = parseInstant(input.checkedInAt, 'Start time');
+    const checkedOutAt = parseInstant(input.checkedOutAt, 'End time');
     this.requireOrder(checkedInAt, checkedOutAt);
     const category = this.category(input.category);
     const eventId = this.optionalEventId(input.eventId);
@@ -261,10 +262,10 @@ export class AttendanceRecordsService {
 
       const changes: Partial<typeof attendance.$inferInsert> = {};
       if (input.checkedInAt !== undefined) {
-        changes.checked_in_at = this.timestamp(input.checkedInAt, 'Start time');
+        changes.checked_in_at = parseInstant(input.checkedInAt, 'Start time');
       }
       if (input.checkedOutAt !== undefined) {
-        changes.checked_out_at = this.timestamp(input.checkedOutAt, 'End time');
+        changes.checked_out_at = parseInstant(input.checkedOutAt, 'End time');
       }
       this.requireOrder(
         changes.checked_in_at ?? before.checked_in_at,
@@ -412,14 +413,5 @@ export class AttendanceRecordsService {
       throw new BadRequestException(`${field} is required`);
     }
     return value.trim();
-  }
-
-  private timestamp(value: unknown, field: string): Date {
-    if (typeof value !== 'string') throw new BadRequestException(`${field} is required`);
-    const timestamp = new Date(value);
-    if (Number.isNaN(timestamp.getTime())) {
-      throw new BadRequestException(`${field} must be a valid timestamp`);
-    }
-    return timestamp;
   }
 }

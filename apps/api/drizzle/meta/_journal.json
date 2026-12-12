@@ -169,6 +169,20 @@
       "when": 1797105861050,
       "tag": "0023_attendance_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797111813635,
+      "tag": "0024_utc_instants",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797112093436,
+      "tag": "0025_event_time_zone",
+      "breakpoints": true
     }
   ]
 }

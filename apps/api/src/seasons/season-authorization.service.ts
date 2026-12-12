@@ -49,7 +49,7 @@ export class SeasonAuthorizationService {
     return rows[0] ?? null;
   }
 
-  private timeZone(): string {
+  timeZone(): string {
     return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

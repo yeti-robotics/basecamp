@@ -77,7 +77,7 @@ export const eligibilityOverrides = pgTable(
       .references(() => user.id),
     eligible: boolean('eligible'),
     reason: text('reason').notNull(),
-    created_at: timestamp('created_at').defaultNow().notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     check('eligibility_overrides_reason', sql`length(trim(${t.reason})) > 0`),

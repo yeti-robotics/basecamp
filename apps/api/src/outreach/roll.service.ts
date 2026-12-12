@@ -15,6 +15,7 @@ import {
   outreachRegistrations as registrations,
   user,
 } from '../database/schema/index.js';
+import { instant } from '../instant.js';
 import { isStudent, OutreachService, type Transaction } from './outreach.service.js';
 import { reverseOutreachCredit, writeOutreachCredit } from './outreach-credit.js';
 
@@ -28,8 +29,8 @@ const attendanceSheet = z.strictObject({
       outcome: z.enum(['present', 'absent', 'excused']).nullable(),
       note: z.string().trim().max(500).nullish(),
       substitute: z.boolean().optional(),
-      checkedInAt: z.string().optional(),
-      checkedOutAt: z.string().optional(),
+      checkedInAt: instant.optional(),
+      checkedOutAt: instant.optional(),
     }),
   ),
   approve: z.boolean().optional(),

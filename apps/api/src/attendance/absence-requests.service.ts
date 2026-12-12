@@ -23,6 +23,7 @@ import { snapshot } from './attendance-records.service.js';
 const requestDetails = {
   id: absenceRequests.id,
   eventName: events.name,
+  timeZone: events.time_zone,
   startsAt: events.starts_at,
   reason: absenceRequests.reason,
   decision: absenceRequests.decision,
@@ -70,7 +71,12 @@ export class AbsenceRequestsService {
       seasonId === null
         ? []
         : await db
-            .select({ id: events.id, name: events.name, startsAt: events.starts_at })
+            .select({
+              id: events.id,
+              name: events.name,
+              timeZone: events.time_zone,
+              startsAt: events.starts_at,
+            })
             .from(events)
             .where(
               and(

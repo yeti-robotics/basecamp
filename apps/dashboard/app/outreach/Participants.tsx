@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { downloadCsv, toCsv } from '@/lib/csv';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import {
   formatOutreachDate,
   type OutreachOpportunity,
@@ -15,6 +15,7 @@ import {
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
@@ -29,6 +30,7 @@ export function Participants({
   canCredit: boolean;
   onChanged: () => void;
 }) {
+  const timeZone = opportunity.timeZone ?? TEAM_TIME_ZONE;
   const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const path = `/${opportunity.id}`;
@@ -64,8 +66,16 @@ export function Participants({
         `${participantPath(participant.userId)}/credit`,
         participant.attendanceId ? 'PATCH' : 'POST',
         {
-          checkedInAt: new Date(value.start).toISOString(),
-          checkedOutAt: new Date(value.end).toISOString(),
+          checkedInAt: teamTimeToIso(
+            value.start,
+            timeZone,
+            participant.checkedInAt ?? opportunity.startsAt,
+          ),
+          checkedOutAt: teamTimeToIso(
+            value.end,
+            timeZone,
+            participant.checkedOutAt ?? opportunity.endsAt,
+          ),
           reason: value.reason,
         },
       );
@@ -239,13 +249,13 @@ export function Participants({
                             {entry.before?.checkedOutAt && (
                               <p>
                                 Previous time: {formatOutreachDate(entry.before.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.before.checkedOutAt)} ET
+                                {formatOutreachDate(entry.before.checkedOutAt)} {zoneLabel}
                               </p>
                             )}
                             {entry.after?.checkedOutAt && (
                               <p>
                                 Approved time: {formatOutreachDate(entry.after.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.after.checkedOutAt)} ET
+                                {formatOutreachDate(entry.after.checkedOutAt)} {zoneLabel}
                               </p>
                             )}
                           </li>
@@ -279,8 +289,16 @@ function CreditForm({
 }) {
   const form = useForm({
     defaultValues: {
-      start: toLocalDateTimeInput(person.checkedInAt ?? opportunity.startsAt, 23),
-      end: toLocalDateTimeInput(person.checkedOutAt ?? opportunity.endsAt, 23),
+      start: toLocalDateTimeInput(
+        person.checkedInAt ?? opportunity.startsAt,
+        23,
+        opportunity.timeZone ?? TEAM_TIME_ZONE,
+      ),
+      end: toLocalDateTimeInput(
+        person.checkedOutAt ?? opportunity.endsAt,
+        23,
+        opportunity.timeZone ?? TEAM_TIME_ZONE,
+      ),
       reason: '',
     },
     onSubmit: ({ value }) => approve(person, value),
@@ -291,7 +309,7 @@ function CreditForm({
         <form.Field key={name} name={name}>
           {(input) => (
             <CreditTime
-              label={`Actual ${name}`}
+              label={`Actual ${name}${opportunity.timeZone ? ` (${opportunity.timeZone})` : ''}`}
               className="grid min-w-0 gap-2 text-sm"
               {...stringField(input)}
             />

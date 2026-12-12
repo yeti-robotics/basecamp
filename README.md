@@ -29,6 +29,10 @@ fi
 
 For the included Postgres service, keep the example `DATABASE_URL`. Keep `BETTER_AUTH_URL=http://localhost:3000` and `API_INTERNAL_URL=http://localhost:8000`. Set `BASECAMP_TIME_ZONE` to the team's IANA time zone.
 
+The dashboard reads `BASECAMP_TIME_ZONE` at build time from the environment or the local API configuration. Rebuild it after changing that setting. Seasons and reports use the team calendar. For an away event, select the venue’s IANA time zone before entering its local start and end times. The calendar places it on the venue date.
+
+PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an explicit offset to the API. Responses use UTC. Calendar dates such as season boundaries remain `YYYY-MM-DD`. During a daylight saving change, skipped times are rejected and repeated times use the earlier occurrence. See the [date and time zone convention](docs/time-zones.md).
+
 In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server's ID into `DISCORD_GUILD_ID`. The account you use to sign in needs to belong to that server. OAuth sign-in works with the interactive bot off.
 
 Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)

@@ -39,11 +39,12 @@ import type {
   AttendanceStatus,
 } from '@/lib/attendance-records';
 import { downloadCsv } from '@/lib/csv';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { useViewerKey } from '@/lib/queries';
 import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
 
 type EditorOptions = Promise<AttendanceEditorOptions | null>;
 
@@ -94,17 +95,17 @@ const recordDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 const recordTime = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   minute: '2-digit',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 const historyDate = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 
 function emptyForm(): RecordForm {
@@ -293,10 +294,10 @@ export function AttendanceManager({
     const original = formFor(record);
     const body: Record<string, unknown> = {};
     if (form.checkedInAt !== original.checkedInAt) {
-      body.checkedInAt = new Date(form.checkedInAt).toISOString();
+      body.checkedInAt = teamTimeToIso(form.checkedInAt);
     }
     if (form.checkedOutAt !== original.checkedOutAt) {
-      body.checkedOutAt = new Date(form.checkedOutAt).toISOString();
+      body.checkedOutAt = teamTimeToIso(form.checkedOutAt);
     }
     if (form.category !== original.category) body.category = form.category;
     if (form.eventId !== original.eventId)
@@ -317,25 +318,29 @@ export function AttendanceManager({
       return;
     }
     let body: Record<string, unknown>;
-    if (editing) {
-      body = changes(editing, form);
-      if (Object.keys(body).length === 0) {
-        setError('Change at least one field before saving.');
-        return;
+    try {
+      if (editing) {
+        body = changes(editing, form);
+        if (Object.keys(body).length === 0) {
+          setError('Change at least one field before saving.');
+          return;
+        }
+        body.reason = form.reason;
+      } else {
+        body = {
+          userId: form.userId,
+          eventId: form.eventId ? Number(form.eventId) : null,
+          checkedInAt: teamTimeToIso(form.checkedInAt),
+          checkedOutAt: teamTimeToIso(form.checkedOutAt),
+          category: form.category,
+          status: form.status,
+          reason: form.reason,
+        };
       }
-      body.reason = form.reason;
-    } else {
-      body = {
-        userId: form.userId,
-        eventId: form.eventId ? Number(form.eventId) : null,
-        checkedInAt: new Date(form.checkedInAt).toISOString(),
-        checkedOutAt: new Date(form.checkedOutAt).toISOString(),
-        category: form.category,
-        status: form.status,
-        reason: form.reason,
-      };
+    } catch {
+      setError(`Choose a valid start and end time in ${zoneName}.`);
+      return;
     }
-
     save.mutate(body);
   }
 
@@ -531,8 +536,8 @@ export function AttendanceManager({
                     </CardTitle>
                     <CardDescription>
                       {editing
-                        ? 'Times are entered in your local time. The reason is saved to the record history.'
-                        : 'Use this for a missed sign-in or an excused absence. Excused time counts toward hours.'}
+                        ? `Enter times in ${zoneName}. The reason is saved to the record history.`
+                        : `Enter times in ${zoneName}. Excused time counts toward hours.`}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="border-t pt-5">

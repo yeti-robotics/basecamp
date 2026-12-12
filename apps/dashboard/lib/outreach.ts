@@ -1,4 +1,5 @@
 import type { OutreachOpportunity, OutreachSwap } from '@repo/contracts/outreach';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 
 export type {
   OutreachOpportunity,
@@ -8,14 +9,13 @@ export type {
   OutreachView,
 } from '@repo/contracts/outreach';
 
-const outreachDate = new Intl.DateTimeFormat('en-US', {
+const outreachDateByZone = dateFormatterByZone('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: 'America/New_York',
 });
 
-export function formatOutreachDate(iso: string) {
-  return outreachDate.format(new Date(iso));
+export function formatOutreachDate(iso: string, timeZone = TEAM_TIME_ZONE) {
+  return outreachDateByZone(timeZone).format(new Date(iso));
 }
 
 export async function outreachRequest<T>(path = '', options?: RequestInit): Promise<T> {

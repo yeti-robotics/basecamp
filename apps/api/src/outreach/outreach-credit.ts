@@ -9,6 +9,7 @@ import {
   outreachAttendanceAudit,
   outreachRegistrations,
 } from '../database/schema/index.js';
+import { instant } from '../instant.js';
 
 export interface CreditInput {
   checkedInAt: string;
@@ -34,8 +35,8 @@ export async function writeOutreachCredit(
   const end = new Date(input?.checkedOutAt);
   const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
   if (
-    typeof input?.checkedInAt !== 'string' ||
-    typeof input?.checkedOutAt !== 'string' ||
+    !instant.safeParse(input?.checkedInAt).success ||
+    !instant.safeParse(input?.checkedOutAt).success ||
     !Number.isFinite(+start) ||
     !Number.isFinite(+end) ||
     end <= start ||

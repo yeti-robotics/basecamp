@@ -37,7 +37,7 @@ const database = {
   transaction: vi.fn(),
   execute: vi.fn(),
 };
-const authorization = { allows: vi.fn() };
+const authorization = { timeZone: () => 'America/New_York', allows: vi.fn() };
 
 const input = {
   seasonId: 4,
@@ -263,6 +263,7 @@ describe('EventsService', () => {
         name: 'Weekly build meeting',
         description: 'Drivetrain assembly',
         location: 'Robotics lab',
+        time_zone: null,
         starts_at: new Date(input.startsAt),
         ends_at: new Date(input.endsAt),
         event_type: 'meeting',
@@ -428,4 +429,16 @@ describe('EventsService', () => {
       });
     });
   });
+});
+
+it('accepts a venue override and rejects unknown zones and ambiguous API timestamps', () => {
+  const service = makeService();
+  expect(service.normalizeCreate(input).timeZone).toBeNull();
+  expect(service.normalizeCreate({ ...input, timeZone: 'America/Chicago' }).timeZone).toBe(
+    'America/Chicago',
+  );
+  expect(() => service.normalizeCreate({ ...input, timeZone: 'Invalid/Zone' })).toThrow('IANA');
+  expect(() => service.normalizeCreate({ ...input, startsAt: '2026-11-10T21:30' })).toThrow(
+    'UTC offset',
+  );
 });

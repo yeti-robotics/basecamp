@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { useHydrated } from '@/hooks/use-hydrated';
 import type { Season } from '@/lib/seasons';
 import { stringField } from '@/lib/submit-form';
+import { zoneLabel, zoneName } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
@@ -105,7 +106,7 @@ function PeriodWeeklySummary({ times }: { times: WeeklyTime[] }) {
               new Date(`2000-01-01T${time.startsAt}:00Z`),
               new Date(`2000-01-01T${time.endsAt}:00Z`),
             )}{' '}
-            ET
+            {zoneLabel}
           </span>
         </li>
       ))}
@@ -235,7 +236,7 @@ function WeeklyTimeFields({
       </div>
       <div className="grid items-start gap-3 min-[360px]:grid-cols-2">
         <label htmlFor={`${id}-start-time`} className={fieldStyle}>
-          Start time (ET)
+          Start time ({zoneLabel})
           <Input
             id={`${id}-start-time`}
             type="time"
@@ -246,7 +247,7 @@ function WeeklyTimeFields({
           />
         </label>
         <label htmlFor={`${id}-end-time`} className={fieldStyle}>
-          End time (ET)
+          End time ({zoneLabel})
           <Input
             id={`${id}-end-time`}
             type="time"
@@ -557,8 +558,8 @@ export function MeetingScheduleForm({
               Weekly schedule
             </h2>
             <p className="text-sm text-muted-foreground">
-              All times are Eastern. Add a period when hours change, such as at the start of build
-              season.
+              All times use {zoneName}. Add a period when hours change, such as at the start of
+              build season.
             </p>
           </div>
           {periods.map((period, index) => {

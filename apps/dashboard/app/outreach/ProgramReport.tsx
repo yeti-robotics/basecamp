@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
 import { activeVolunteers, approvedHours, type Mark } from '@/lib/programs';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 
 type Session = Pick<
   OutreachOpportunity,
@@ -36,7 +37,7 @@ function label(outcome: Mark['outcome']) {
 const month = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   year: 'numeric',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 
 const tone = {
@@ -188,7 +189,7 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
                     className="h-auto max-w-32 whitespace-normal py-2"
                     onClick={() => select(s.id)}
                   >
-                    {formatOutreachDate(s.startsAt)} ET
+                    {formatOutreachDate(s.startsAt)} {zoneLabel}
                   </Button>
                 </th>
               ))}

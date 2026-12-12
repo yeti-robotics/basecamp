@@ -115,3 +115,15 @@ describe('Calendar utilities', () => {
     expect(groupEventsByDay([], 2026, 11)[5]).toEqual([]);
   });
 });
+
+it('places an away event on the venue date and excludes its midnight end', () => {
+  const away = {
+    ...mockEvent,
+    timeZone: 'America/Chicago',
+    startsAt: '2026-12-06T05:30:00Z',
+    endsAt: '2026-12-06T06:00:00Z',
+  };
+  expect(groupEventsByDay([away], 2026, 11)[5]).toEqual([away]);
+  expect(groupEventsByDay([away], 2026, 11)[6]).toEqual([]);
+  expect(groupEventsByDay([{ ...away, timeZone: null }], 2026, 11)[6]).toHaveLength(1);
+});

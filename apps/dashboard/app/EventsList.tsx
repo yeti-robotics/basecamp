@@ -31,17 +31,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { eventLabels, hourLabels } from './events/calendar-utils';
+import { EventTimeZone } from './events/EventTimeZone';
 import { OpportunityForm } from './outreach/OpportunityForm';
 
+const eventDateByZone = dateFormatterByZone('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const eventTimeByZone = dateFormatterByZone('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
 type EventForm = Omit<EventInput, 'seasonId' | 'description'> & {
+  timeZone: string;
   seasonId: string;
   description: string;
 };
@@ -51,23 +65,11 @@ const emptyForm = (seasonId: string): EventForm => ({
   name: '',
   description: '',
   location: '',
+  timeZone: TEAM_TIME_ZONE,
   startsAt: '',
   endsAt: '',
   eventType: 'meeting',
   hourCategory: 'meeting',
-});
-
-const eventDate = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  timeZone: 'America/New_York',
-});
-const eventTime = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'America/New_York',
 });
 
 async function writeEvent(path: string, request: RequestInit, action: 'saved' | 'cancelled') {
@@ -132,6 +134,10 @@ function EventCard({
 }) {
   const [confirming, setConfirming] = useState(false);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const eventDate = eventDateByZone(timeZone);
+  const eventTime = eventTimeByZone(timeZone);
+
   const startsAt = new Date(event.startsAt);
   const endsAt = new Date(event.endsAt);
 
@@ -156,7 +162,12 @@ function EventCard({
               {eventDate.format(startsAt)} · {eventTime.format(startsAt)}
             </time>
             {' – '}
-            <time dateTime={event.endsAt}>{eventTime.format(endsAt)}</time>
+            <time dateTime={event.endsAt}>
+              {eventDate.format(startsAt) !== eventDate.format(endsAt) &&
+                `${eventDate.format(endsAt)} · `}
+              {eventTime.format(endsAt)}
+            </time>{' '}
+            {event.timeZone ?? zoneLabel}
           </p>
           <p className="text-muted-foreground">{event.location}</p>
           {event.description && <p className="text-muted-foreground">{event.description}</p>}
@@ -262,6 +273,7 @@ export function EventsList({
       save.mutate(value);
     },
   });
+  const timeZone = useStore(form.store, (state) => state.values.timeZone);
   const eventType = useStore(form.store, (state) => state.values.eventType);
   const creatingOutreach = editingId === null && eventType === 'outreach';
   const { upcoming, previous } = useMemo(
@@ -286,8 +298,9 @@ export function EventsList({
         name: event.name,
         description: event.description ?? '',
         location: event.location,
-        startsAt: toLocalDateTimeInput(event.startsAt),
-        endsAt: toLocalDateTimeInput(event.endsAt),
+        timeZone: event.timeZone ?? TEAM_TIME_ZONE,
+        startsAt: toLocalDateTimeInput(event.startsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
+        endsAt: toLocalDateTimeInput(event.endsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
         eventType: event.eventType,
         hourCategory: event.hourCategory,
       },
@@ -305,6 +318,7 @@ export function EventsList({
 
   async function persistEvent(draft: EventForm) {
     setError('');
+    const original = events.find((event) => event.id === editingId);
     await writeEvent(
       editingId === null ? '/api/events' : `/api/events/${editingId}`,
       {
@@ -312,10 +326,11 @@ export function EventsList({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...draft,
+          timeZone: draft.timeZone === TEAM_TIME_ZONE ? null : draft.timeZone,
           seasonId: Number(draft.seasonId),
           description: draft.description.trim() || null,
-          startsAt: new Date(draft.startsAt).toISOString(),
-          endsAt: new Date(draft.endsAt).toISOString(),
+          startsAt: teamTimeToIso(draft.startsAt, draft.timeZone, original?.startsAt),
+          endsAt: teamTimeToIso(draft.endsAt, draft.timeZone, original?.endsAt),
         } satisfies EventInput),
       },
       'saved',
@@ -413,9 +428,7 @@ export function EventsList({
             <Card>
               <CardHeader>
                 <CardTitle>{editingId === null ? 'Add an event' : 'Edit event'}</CardTitle>
-                <CardDescription>
-                  Times are entered in your local time and displayed in Eastern time.
-                </CardDescription>
+                <CardDescription>Enter times in {timeZone}.</CardDescription>
               </CardHeader>
               <CardContent className="border-t pt-5">
                 <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(form)}>
@@ -472,10 +485,17 @@ export function EventsList({
                       </form.Field>
                     </InputGroup>
                   </div>
+                  <div className="sm:col-span-2">
+                    <EventTimeZone
+                      value={timeZone}
+                      onChange={(zone) => form.setFieldValue('timeZone', zone)}
+                    />
+                  </div>
                   <div className="space-y-2">
                     <form.Field name="startsAt">
                       {(field) => (
                         <DateTimePicker
+                          timeZone={timeZone}
                           id="event-starts-at"
                           label="Start"
                           required={true}
@@ -489,6 +509,7 @@ export function EventsList({
                     <form.Field name="endsAt">
                       {(field) => (
                         <DateTimePicker
+                          timeZone={timeZone}
                           id="event-ends-at"
                           label="End"
                           required={true}

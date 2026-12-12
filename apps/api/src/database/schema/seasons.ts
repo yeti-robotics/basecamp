@@ -28,8 +28,8 @@ export const seasons = pgTable(
     starts_on: date('starts_on').notNull(),
     ends_on: date('ends_on').notNull(),
     // Kept while existing attendance views still use timestamp-based season bounds.
-    started_at: timestamp('started_at').notNull(),
-    ended_at: timestamp('ended_at').notNull(),
+    started_at: timestamp('started_at', { withTimezone: true }).notNull(),
+    ended_at: timestamp('ended_at', { withTimezone: true }).notNull(),
   },
   (table) => [check('seasons_dates_ordered_check', sql`${table.ends_on} >= ${table.starts_on}`)],
 );
@@ -48,12 +48,12 @@ export const season_memberships = pgTable(
     student_experience: studentExperience('student_experience'),
     leadership_at_start: boolean('leadership_at_start').notNull().default(false),
     state: membershipState('state').notNull().default('active'),
-    joined_at: timestamp('joined_at').defaultNow().notNull(),
-    removed_at: timestamp('removed_at'),
+    joined_at: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+    removed_at: timestamp('removed_at', { withTimezone: true }),
     legacy_status: memberStatus('legacy_status'),
     // Legacy timing fields remain for the existing attendance summary until its date model is updated.
-    started_at: timestamp('started_at').defaultNow().notNull(),
-    ended_at: timestamp('ended_at'),
+    started_at: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    ended_at: timestamp('ended_at', { withTimezone: true }),
     status_override: text('status_override'),
   },
   (table) => [

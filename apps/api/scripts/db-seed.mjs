@@ -127,8 +127,8 @@ try {
         INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
         VALUES (
           ${startsOn}::date, ${endsOn}::date,
-          (${startsOn}::date::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC',
-          ((${endsOn}::date + 1)::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC'
+          (${startsOn}::date::timestamp AT TIME ZONE ${timeZone}),
+          ((${endsOn}::date + 1)::timestamp AT TIME ZONE ${timeZone})
         ) RETURNING id, name
       `);
       season = rows[0];
@@ -158,8 +158,8 @@ try {
           (season_id, user_id, role, student_experience, leadership_at_start, state, removed_at, ended_at)
         VALUES (${season.id}, ${userId}, ${role}, ${experience}, ${role === 'student_leader'},
           ${removed ? 'removed' : 'active'},
-          ${removed ? new Date().toISOString() : null}::timestamp,
-          ${removed ? new Date().toISOString() : null}::timestamp)
+          ${removed ? new Date().toISOString() : null}::timestamptz,
+          ${removed ? new Date().toISOString() : null}::timestamptz)
         ON CONFLICT (season_id, user_id) DO NOTHING
       `);
       membershipsAdded += membershipResult.rowCount;

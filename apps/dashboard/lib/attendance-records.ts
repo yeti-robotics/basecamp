@@ -14,7 +14,9 @@ export type {
   AttendanceStatus,
 } from '@repo/contracts/attendance';
 
-export const ATTENDANCE_TIME_ZONE = 'America/New_York';
+import { Temporal } from '@js-temporal/polyfill';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+export const ATTENDANCE_TIME_ZONE = TEAM_TIME_ZONE;
 
 export interface AttendanceHistoryEntry {
   id: number;
@@ -35,38 +37,17 @@ export type AttendanceRecordsResult = AttendanceRecordList | 'forbidden' | null;
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-function zoneOffsetMs(instant: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant);
-  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  const asUtc = Date.UTC(
-    value('year'),
-    value('month') - 1,
-    value('day'),
-    value('hour'),
-    value('minute'),
-    value('second'),
-  );
-  return asUtc - instant.getTime();
-}
-
-/** The instant a local calendar day starts (or the last millisecond it covers) in a time zone. */
 export function dayBoundary(day: string, edge: 'start' | 'end', timeZone = ATTENDANCE_TIME_ZONE) {
   if (!datePattern.test(day)) return null;
-  const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number);
-  const localMidnight = Date.UTC(year, month - 1, edge === 'start' ? date : date + 1);
-  if (Number.isNaN(localMidnight)) return null;
-  const firstGuess = localMidnight - zoneOffsetMs(new Date(localMidnight), timeZone);
-  const instant = localMidnight - zoneOffsetMs(new Date(firstGuess), timeZone);
-  return new Date(edge === 'start' ? instant : instant - 1);
+  try {
+    const date = Temporal.PlainDate.from(day);
+    const boundary = edge === 'start' ? date : date.add({ days: 1 });
+    return new Date(
+      boundary.toZonedDateTime(timeZone).epochMilliseconds - (edge === 'end' ? 1 : 0),
+    );
+  } catch {
+    return null;
+  }
 }
 
 export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {

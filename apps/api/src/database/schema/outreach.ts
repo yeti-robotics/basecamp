@@ -27,13 +27,13 @@ export const outreachRegistrations = pgTable(
     user_id: text('user_id')
       .notNull()
       .references(() => user.id),
-    registered_at: timestamp('registered_at').defaultNow().notNull(),
-    withdrawn_at: timestamp('withdrawn_at'),
+    registered_at: timestamp('registered_at', { withTimezone: true }).defaultNow().notNull(),
+    withdrawn_at: timestamp('withdrawn_at', { withTimezone: true }),
     membership_id: integer('membership_id'),
     registration_source: text('registration_source').default('individual').notNull(),
     attendance_outcome: text('attendance_outcome').$type<NonNullable<Mark['outcome']>>(),
     marked_by: text('marked_by').references(() => user.id),
-    marked_at: timestamp('marked_at'),
+    marked_at: timestamp('marked_at', { withTimezone: true }),
     attendance_note: text('attendance_note'),
     attendance_id: integer('attendance_id').unique(),
   },
@@ -68,7 +68,7 @@ export const outreachAttendanceAudit = pgTable('outreach_attendance_audit', {
   before: jsonb('before').$type<AttendanceSnapshot>(),
   after: jsonb('after').$type<AttendanceSnapshot>(),
   reason: text('reason').notNull(),
-  created_at: timestamp('created_at').notNull().defaultNow(),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const outreachSwaps = pgTable(
@@ -84,8 +84,8 @@ export const outreachSwaps = pgTable(
     incoming_user_id: text('incoming_user_id')
       .notNull()
       .references(() => user.id),
-    requested_at: timestamp('requested_at').notNull(),
-    resolved_at: timestamp('resolved_at'),
+    requested_at: timestamp('requested_at', { withTimezone: true }).notNull(),
+    resolved_at: timestamp('resolved_at', { withTimezone: true }),
     status: text('status', { enum: ['pending', 'accepted', 'declined', 'cancelled', 'expired'] })
       .notNull()
       .default('pending'),
