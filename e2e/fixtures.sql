@@ -1,6 +1,6 @@
 BEGIN;
-INSERT INTO seasons (name, starts_on, ends_on, started_at, ended_at)
-VALUES ('Fixture Season', CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
+INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
+VALUES (CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
 
 INSERT INTO "user" (id, name, preferred_name, email) VALUES
   ('admin', 'Fixture Admin', 'Fixture Admin', 'admin@example.invalid'),

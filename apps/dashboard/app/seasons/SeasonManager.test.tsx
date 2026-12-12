@@ -53,7 +53,7 @@ it('shows the no-current-season state and suggests default dates for the first a
   );
 
   expect(screen.getByText('No season is active today.')).toBeInTheDocument();
-  expect(screen.getByLabelText('Season name')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('2027–28');
   expect(screen.getByRole('button', { name: 'Start date' })).toHaveTextContent('May 15');
   expect(screen.getByRole('button', { name: 'End date' })).toHaveTextContent('May 14');
 });
@@ -73,7 +73,6 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
   fireEvent.click(screen.getByLabelText(/May 20(?:th)?, 2027/));
 
   expect(screen.getByRole('button', { name: 'Start date' })).toHaveTextContent('May 20');
-  fireEvent.change(screen.getByLabelText('Season name'), { target: { value: '2027–28' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
 
   await waitFor(() =>
@@ -81,7 +80,6 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
       '/api/seasons',
       expect.objectContaining({
         body: JSON.stringify({
-          name: '2027–28',
           startsOn: '2027-05-20',
           endsOn: '2028-05-14',
         }),
@@ -103,7 +101,6 @@ it('creates a season through the same-origin API and refreshes the page', async 
     />,
   );
 
-  fireEvent.change(screen.getByLabelText('Season name'), { target: { value: '2027–28' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
 
   await waitFor(() =>
@@ -112,9 +109,47 @@ it('creates a season through the same-origin API and refreshes the page', async 
       expect.objectContaining({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: '2027–28', ...suggestedDates }),
+        body: JSON.stringify(suggestedDates),
       }),
     ),
   );
   expect(refresh).toHaveBeenCalled();
+});
+
+it('opens the selected season inline and discards edits before adding a season', () => {
+  render(
+    <SeasonManager
+      seasons={[
+        { id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14', period: 'current' },
+      ]}
+      currentSeasonId={1}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+    />,
+  );
+  expect(screen.queryByLabelText('Season name')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
+  expect(screen.getByRole('status')).toHaveTextContent('2026–27');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add season' }));
+  expect(screen.getByRole('status')).toHaveTextContent('2027–28');
+  expect(screen.getByRole('button', { name: 'Start date' })).toHaveTextContent('May 15, 2027');
+});
+
+it('updates the preview when a season crosses into the next year', () => {
+  render(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={{ startsOn: '2026-05-15', endsOn: '2026-12-31' }}
+    />,
+  );
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent(/^Season name 2026$/);
+  fireEvent.click(screen.getByRole('button', { name: 'End date' }));
+  fireEvent.click(screen.getByLabelText(/January 1(?:st)?, 2027/));
+  expect(screen.getByRole('status')).toHaveTextContent('2026–27');
 });

@@ -50,7 +50,7 @@ function transaction(overlapping: unknown[] = [], result = season) {
       set: vi.fn(() => ({ where: vi.fn(() => ({ returning })) })),
     })),
   };
-  database.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
+  database.transaction.mockImplementation(async (callback: (transaction: typeof tx) => unknown) =>
     callback(tx),
   );
   return { tx, returning, insertValues };
@@ -72,10 +72,7 @@ describe('SeasonsService', () => {
   it('rejects invalid date ranges before opening a transaction', async () => {
     const service = makeService();
     await expect(
-      service.create(
-        { name: 'Broken season', startsOn: '2027-05-16', endsOn: '2027-05-15' },
-        'admin',
-      ),
+      service.create({ startsOn: '2027-05-16', endsOn: '2027-05-15' }, 'admin'),
     ).rejects.toThrow('End date must be on or after start date');
     expect(database.transaction).not.toHaveBeenCalled();
   });
@@ -83,10 +80,7 @@ describe('SeasonsService', () => {
   it('rejects overlapping date ranges inside a serialized transaction', async () => {
     const { tx } = transaction([{ id: 3 }]);
     await expect(
-      makeService().create(
-        { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
-        'admin',
-      ),
+      makeService().create({ startsOn: season.startsOn, endsOn: season.endsOn }, 'admin'),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.execute).toHaveBeenCalledTimes(2);
   });
@@ -94,10 +88,7 @@ describe('SeasonsService', () => {
   it('creates an adjacent season and keeps local midnight bounds in the legacy timestamps', async () => {
     const { tx, returning } = transaction([]);
     await expect(
-      makeService().create(
-        { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
-        'admin',
-      ),
+      makeService().create({ startsOn: season.startsOn, endsOn: season.endsOn }, 'admin'),
     ).resolves.toEqual(season);
     expect(returning).toHaveBeenCalledOnce();
     expect(tx.insert).toHaveBeenCalledTimes(2);
@@ -108,7 +99,7 @@ describe('SeasonsService', () => {
     authorization.accessFor.mockResolvedValue(new Set(['season.bootstrap']));
     bootstrap.bootstrapDiscordIdForUser.mockResolvedValue('123456789012345678');
     await makeService().create(
-      { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
+      { startsOn: season.startsOn, endsOn: season.endsOn },
       'bootstrap-user',
     );
     expect(bootstrap.completeFirstSeasonInTransaction).toHaveBeenCalledWith(
@@ -169,10 +160,7 @@ describe('SeasonsService', () => {
   it('rejects season creation without Team Admin or bootstrap authority', async () => {
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     await expect(
-      makeService().create(
-        { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
-        'mentor',
-      ),
+      makeService().create({ startsOn: season.startsOn, endsOn: season.endsOn }, 'mentor'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(database.transaction).not.toHaveBeenCalled();
   });

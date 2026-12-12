@@ -55,7 +55,11 @@ it('lets members edit their name and reports save errors', async () => {
   render(<ProfileSetup firstName="Sam" lastName="Rivers" editing />);
 
   expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
-  expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  fireEvent.input(screen.getByLabelText('First name'), { target: { value: 'Samuel' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(screen.getByLabelText('First name')).toHaveValue('Sam');
+  fireEvent.input(screen.getByLabelText('First name'), { target: { value: 'Samuel' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(

@@ -82,9 +82,9 @@ try {
         );
       }
       const { rows } = await tx.execute(sql`
-        INSERT INTO seasons (name, starts_on, ends_on, started_at, ended_at)
+        INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
         VALUES (
-          ${`${year}–${String(year + 1).slice(-2)}`}, ${startsOn}::date, ${endsOn}::date,
+          ${startsOn}::date, ${endsOn}::date,
           (${startsOn}::date::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC',
           ((${endsOn}::date + 1)::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC'
         ) RETURNING id, name

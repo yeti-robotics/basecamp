@@ -141,6 +141,13 @@
       "when": 1797057266464,
       "tag": "0019_outreach_programs",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797101976211,
+      "tag": "0020_season_names_from_dates",
+      "breakpoints": true
     }
   ]
 }
