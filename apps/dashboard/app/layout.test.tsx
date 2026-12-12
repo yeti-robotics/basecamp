@@ -59,7 +59,7 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Discord bot'],
+    links: [...mentorLinks, 'Attendance settings', 'Discord bot'],
   },
   {
     role: 'member without a season assignment',
