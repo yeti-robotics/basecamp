@@ -83,9 +83,12 @@ export class RosterController {
 
   @Patch('profile')
   @Header('Cache-Control', 'private, no-store')
-  async updateProfile(@Req() request: Request, @Body() input: { preferredName?: string }) {
+  async updateProfile(
+    @Req() request: Request,
+    @Body() input: { firstName?: unknown; lastName?: unknown },
+  ) {
     const userId = await this.memberContext.authenticate(request.headers);
-    const updated = await this.roster.setPreferredName(userId, input?.preferredName ?? '');
+    const updated = await this.roster.setPreferredName(userId, input?.firstName, input?.lastName);
     if (!updated) throw new NotFoundException('Member profile could not be updated');
     return updated;
   }

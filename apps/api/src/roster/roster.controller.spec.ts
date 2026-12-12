@@ -102,11 +102,11 @@ describe('RosterController', () => {
 
     await expect(makeController().profile(request)).resolves.toEqual(profile);
     await expect(
-      makeController().updateProfile(request, { preferredName: 'Sam Rivers' }),
+      makeController().updateProfile(request, { firstName: 'Sam', lastName: 'Rivers' }),
     ).resolves.toEqual(profile);
     expect(memberContext.authenticate).toHaveBeenCalledWith(request.headers);
     expect(roster.profile).toHaveBeenCalledWith('member-1');
-    expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam Rivers');
+    expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
     expect(authorization.accessFor).not.toHaveBeenCalled();
   });
 
@@ -114,7 +114,7 @@ describe('RosterController', () => {
     roster.setPreferredName.mockResolvedValue(null);
 
     await expect(
-      makeController().updateProfile(request, { preferredName: 'Sam Rivers' }),
+      makeController().updateProfile(request, { firstName: 'Sam', lastName: 'Rivers' }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 

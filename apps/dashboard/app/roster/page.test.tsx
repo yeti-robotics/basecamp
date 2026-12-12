@@ -53,9 +53,9 @@ it('sends members without a preferred name to onboarding before loading the rost
   (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Ada Lovelace', preferredName: null });
 
   await expect(RosterPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
-    'NEXT_REDIRECT:/profile',
+    'NEXT_REDIRECT:/onboarding',
   );
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getRosterView).not.toHaveBeenCalled();
 });
 

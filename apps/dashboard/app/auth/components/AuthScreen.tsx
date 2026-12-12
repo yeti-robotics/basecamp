@@ -1,5 +1,6 @@
 import { ErrorToast } from '@/components/ErrorToast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { BrandHeader } from '../../BrandHeader';
 import { SignInForm } from './SignInForm';
 
 type AuthScreenProps = {
@@ -17,14 +18,7 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
         className="relative z-10 flex w-full max-w-sm flex-col items-center gap-8"
         aria-labelledby="sign-in-heading"
       >
-        <header className="text-center">
-          <h1 className="font-mono text-3xl font-bold uppercase leading-none tracking-tight">
-            Basecamp
-          </h1>
-          <p className="mt-2 font-mono text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-            YETI Robotics
-          </p>
-        </header>
+        <BrandHeader titleAs="h1" />
 
         <div className="w-full space-y-5">
           <div className="text-center">

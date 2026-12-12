@@ -40,8 +40,8 @@ it('sends signed-out visitors to sign in', async () => {
 it('sends members without a preferred name to onboarding', async () => {
   (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Ada Lovelace', preferredName: null });
 
-  await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/profile');
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getAttendanceOverview).not.toHaveBeenCalled();
 });
 

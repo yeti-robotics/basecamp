@@ -40,20 +40,20 @@ it('sends members without a preferred name to onboarding', async () => {
     preferredName: null,
   });
 
-  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/profile');
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
 });
 
 it('treats a missing profile and a blank name as incomplete onboarding', async () => {
   (getMemberProfile as jest.Mock).mockResolvedValueOnce(null);
-  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/profile');
+  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
 
   (getMemberProfile as jest.Mock).mockResolvedValueOnce({
     name: 'Ada Lovelace',
     preferredName: '',
   });
-  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/profile');
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  await expect(requireMember()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
 });
 
 it('leaves a profile API failure in place so the page does not continue', async () => {

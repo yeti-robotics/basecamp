@@ -72,7 +72,7 @@ beforeEach(() => {
 
   (getMemberProfile as jest.Mock).mockResolvedValue({
     name: 'Ada',
-    preferredName: 'Ada',
+    preferredName: 'Ada Lovelace',
   });
 
   (getEvents as jest.Mock).mockResolvedValue([event]);
@@ -94,7 +94,7 @@ it('sends members without a preferred name to onboarding', async () => {
 
   await expect(loadEventsPage()).rejects.toThrow('NEXT_REDIRECT');
 
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getEvents).not.toHaveBeenCalled();
 });
 

@@ -1,11 +1,8 @@
-import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
-import { getMemberProfile } from '@/lib/roster';
+import { memberName } from '@/lib/member-name';
+import { requireMember } from '@/lib/require-member';
 import { ProfileSetup } from './profile-setup';
 
 export default async function ProfilePage() {
-  const session = await getSession();
-  if (!session?.user) redirect('/auth');
-  const profile = await getMemberProfile();
-  return <ProfileSetup initialName={profile?.preferredName ?? ''} />;
+  const { profile } = await requireMember();
+  return <ProfileSetup {...memberName(profile)} editing />;
 }
