@@ -22,7 +22,10 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div className="flex items-center border-b px-3" cmdk-input-wrapper="">
+    <div
+      className="flex items-center border-b px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring"
+      cmdk-input-wrapper=""
+    >
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
@@ -39,7 +42,7 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn('max-h-64 overflow-y-auto overflow-x-hidden p-1', className)}
+      className={cn('max-h-64 overflow-y-auto overscroll-contain overflow-x-hidden p-1', className)}
       {...props}
     />
   );

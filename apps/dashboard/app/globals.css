@@ -16,6 +16,8 @@ body {
 
 html {
   color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  font-synthesis: none;
   scroll-behavior: smooth;
   @apply sm:[scrollbar-gutter:stable];
 }
@@ -167,10 +169,31 @@ html {
 }
 
 html:has([data-slot="dashboard-shell"]) {
-  @apply scroll-pt-14;
+  scroll-padding-top: calc(--spacing(14) + env(safe-area-inset-top));
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 @layer base {
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
   * {
     @apply border-border outline-ring/50;
   }

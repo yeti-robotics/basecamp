@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OutreachOpportunity, OutreachView } from '@/lib/outreach';
 import type { Program, ProgramsView } from '@/lib/programs';
@@ -192,14 +192,19 @@ it('excludes other series, cancelled dates and overrides from a series edit', as
 });
 
 it('counts overrides in cancellation confirmation and waits for consent', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   render(<ProgramSchedule {...schedule} sessions={series} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Manage session' })[1]!);
   change(/Apply to/, 'following');
   click('Cancel sessions');
-  expect(confirm).toHaveBeenCalledWith('Cancel 3 sessions · 5 registrations?');
+  expect(
+    screen.getByRole('alertdialog', { name: 'Cancel 3 sessions · 5 registrations?' }),
+  ).toBeVisible();
+  click('Go back');
   expect(request).not.toHaveBeenCalled();
   click('Cancel sessions');
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel sessions' }),
+  );
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(submitted('/5/sessions/2')).toEqual({ scope: 'following', cancel: true });
 });
@@ -315,11 +320,16 @@ it('adds a substitute through season end and only allows ending active members o
     endsOn: season.endsOn,
   });
   expect(screen.getByLabelText('Student')).toHaveValue('');
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   click('End membership');
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Avery'));
+  expect(screen.getByRole('alertdialog', { name: /Avery/ })).toHaveAccessibleDescription(
+    /Existing signups remain/,
+  );
+  click('Go back');
   expect(request).toHaveBeenCalledTimes(1);
   click('End membership');
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'End membership' }),
+  );
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
   expect(request).toHaveBeenLastCalledWith(
     '/api/outreach/programs/5/roster/7/end',

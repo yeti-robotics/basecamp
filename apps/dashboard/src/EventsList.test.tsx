@@ -226,33 +226,37 @@ it('shows a connection error when the save request fails', async () => {
 });
 
 it('cancels an event after confirmation and refreshes', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });
+  expect(dialog).toHaveAccessibleDescription('It will remain visible as cancelled.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel event' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  expect(window.confirm).toHaveBeenCalledWith(
-    'Cancel “STEM night”? It will remain visible as cancelled.',
-  );
   expect(global.fetch).toHaveBeenCalledWith('/api/events/1/cancel', { method: 'POST' });
 });
 
-it('does nothing when the admin backs out of cancelling', () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(false);
+it('does nothing when the admin backs out of cancelling', async () => {
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const trigger = screen.getByRole('button', { name: 'Cancel event' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('button', { name: 'Go back' })).toHaveFocus();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(trigger).toHaveFocus());
 
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it('shows why an event could not be cancelled', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   global.fetch = vi.fn().mockResolvedValue(jsonResponse({}, 500));
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });
+  expect(dialog).toHaveAccessibleDescription('It will remain visible as cancelled.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel event' }));
 
   expect(await screen.findByText('The event could not be cancelled.')).toBeInTheDocument();
   expect(mockRefresh).not.toHaveBeenCalled();

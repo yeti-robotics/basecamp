@@ -546,8 +546,12 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await page.getByLabel('Location').fill('Updated practice room');
   await page.getByRole('button', { name: 'Save event' }).click();
   await expect(page.getByText('Updated practice room', { exact: true })).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
   await scheduled.getByRole('button', { name: 'Cancel event' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  await expect(scheduled.getByRole('button', { name: 'Cancel event' })).toBeFocused();
+  await scheduled.getByRole('button', { name: 'Cancel event' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel event' }).click();
   const pastEvents = page.getByRole('region', { name: 'Past and cancelled events' });
   await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
@@ -1450,8 +1454,8 @@ test('outreach programs publish weekly sessions with a standing roster and skip 
   await page.getByRole('button', { name: 'Manage session' }).nth(1).click();
   await page.getByLabel('Apply to').selectOption('following');
   await expect(page.getByText(/2 sessions · 2 registrations/)).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Cancel sessions' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel sessions' }).click();
   await expect(page.getByText('Cancelled', { exact: true })).toHaveCount(2);
   expect(await sessions()).toMatchObject([
     { id: dates[0].id, status: 'scheduled' },

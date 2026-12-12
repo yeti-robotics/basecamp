@@ -2,6 +2,8 @@ import { getBotStatus } from '@/lib/bot-settings';
 import { requireMember } from '@/lib/require-member';
 import { BotSettings } from './BotSettings';
 
+export const metadata = { title: 'Discord bot settings | Basecamp' };
+
 export default async function BotSettingsPage() {
   await requireMember();
 
