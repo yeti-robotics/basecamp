@@ -1,5 +1,5 @@
 import { requireMember } from '@/lib/require-member';
-import { getSeasons } from '@/lib/seasons';
+import { getSeasons } from '@/lib/season-render';
 import { SeasonManager } from './SeasonManager';
 
 export default async function SeasonsPage() {

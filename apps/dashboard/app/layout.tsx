@@ -3,7 +3,7 @@ import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
 import { getSession } from '@/lib/auth';
 import { getOwnRosterMembership } from '@/lib/roster';
-import { getSeasons } from '@/lib/seasons';
+import { getSeasons } from '@/lib/season-render';
 import { DashboardNav } from './DashboardNav';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import './globals.css';
