@@ -13,14 +13,14 @@ vi.mock('next/headers', () => ({ headers: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
 vi.mock('../lib/auth', () => ({ getSession: vi.fn() }));
 vi.mock('./SignOutButton', () => ({
-  SignOutButton: () => <button type="button">Sign out</button>,
+  SignOutButton: () => <button type="button">Sign out of Basecamp</button>,
 }));
 
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const originalFetch = globalThis.fetch;
 const fetchApi = vi.fn();
-const baseLinks = ['Overview', 'Calendar', 'Outreach'];
-const mentorLinks = [...baseLinks, 'Attendance', 'Roster', 'Seasons'];
+const baseLinks = ['Overview', 'My attendance', 'Calendar', 'Outreach'];
+const mentorLinks = [...baseLinks, 'Attendance', 'Roster', 'Seasons', 'Member progress'];
 
 beforeEach(() => {
   globalThis.fetch = fetchApi;
@@ -117,6 +117,7 @@ it.each([
   if (links.includes('Attendance') || links.includes('Seasons') || links.includes('Roster')) {
     expectedCategories.push('Team');
   }
+  if (links.includes('Member progress')) expectedCategories.push('Reports');
   if (links.includes('Discord bot')) expectedCategories.push('Administration');
   expect(nav.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
     expectedCategories,
@@ -127,5 +128,5 @@ it.each([
       name: 'Profile',
     }),
   ).toHaveAttribute('href', '/profile');
-  expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Sign out of Basecamp' })).toBeVisible();
 });

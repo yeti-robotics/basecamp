@@ -30,6 +30,8 @@ export const config = {
     '/events/:path*',
     '/outreach',
     '/attendance',
+    '/my-attendance',
+    '/reports/member-progress',
     '/seasons',
     '/roster',
     '/settings/bot',

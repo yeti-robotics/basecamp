@@ -90,7 +90,7 @@ it('redirects to the sign-in page only after successful sign-out', async () => {
     ReturnType<typeof signOut>
   >);
   render(<SignOutButton />);
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out of Basecamp' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/auth'));
 });
 
@@ -99,11 +99,11 @@ it('shows sign-out errors and enables retry', async () => {
     ReturnType<typeof signOut>
   >);
   render(<SignOutButton />);
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out of Basecamp' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign out unavailable');
   expect(toast.error).toHaveBeenCalledWith('Could not sign out', {
     description: 'Sign out unavailable',
   });
-  expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Sign out of Basecamp' })).toBeEnabled();
   expect(navigate).not.toHaveBeenCalled();
 });

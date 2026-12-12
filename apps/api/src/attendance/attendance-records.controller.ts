@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  DefaultValuePipe,
   Get,
   Header,
   Param,
@@ -36,6 +37,16 @@ export class AttendanceRecordsController {
   @Header('Cache-Control', 'private, no-store')
   async exportRecords(@Session() session: UserSession, @Query() filter: AttendanceRecordFilter) {
     return this.records.exportRecords(session.user.id, filter);
+  }
+
+  @Get('mine')
+  @Header('Cache-Control', 'private, no-store')
+  async own(
+    @Session() session: UserSession,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('category') category?: string,
+  ) {
+    return this.records.own(session.user.id, page, category);
   }
 
   @Post()

@@ -19,11 +19,6 @@ export interface ProgressRecord {
   eventStatus?: 'scheduled' | 'cancelled' | null;
 }
 
-export interface MeetingRequirements {
-  member: number | null;
-  leadership: number | null;
-}
-
 export interface MeetingProgress {
   completedMeetings: number;
   attendedMeetings: number;
@@ -31,7 +26,7 @@ export interface MeetingProgress {
   missedMeetings: number;
   completedMeetingHours: number;
   scheduledMeetingHours: number;
-  expectedHours: MeetingRequirements;
+  expectedHours: { member: number; leadership: number };
 }
 
 function round2(value: number): number {
@@ -130,12 +125,11 @@ export function calculateRecordedHours(
 /**
  * Compares a member's meeting attendance with required meetings completed so far this season.
  * Optional extra meetings add recorded hours but do not change required pace. Excused required
- * meetings reduce the expected-hours target for the elapsed portion of the schedule.
+ * meetings are removed before applying the 75% member and 85% student leader targets.
  */
 export function calculateMeetingProgress(
   meetings: ProgressMeeting[],
   records: ProgressRecord[],
-  requirements: MeetingRequirements,
   now: Date,
 ): MeetingProgress {
   const requiredMeetings = meetings.filter((meeting) => meeting.required);
@@ -148,32 +142,26 @@ export function calculateMeetingProgress(
     (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
     0,
   );
-  const excusedHours = completed.reduce(
-    (total, meeting) =>
-      total +
-      (meetingOutcome(meeting, records) === 'excused'
-        ? hoursBetween(meeting.startsAt, meeting.endsAt)
-        : 0),
+  const outcomes = completed.map((meeting) => ({
+    status: meetingOutcome(meeting, records),
+    hours: hoursBetween(meeting.startsAt, meeting.endsAt),
+  }));
+  const excusedHours = outcomes.reduce(
+    (total, outcome) => total + (outcome.status === 'excused' ? outcome.hours : 0),
     0,
   );
-  const eligibleShare =
-    scheduledMeetingHours > 0
-      ? Math.max(0, completedMeetingHours - excusedHours) / scheduledMeetingHours
-      : 0;
-  const expected = (required: number | null) =>
-    required === null ? null : round2(Math.min(required, required * eligibleShare));
+  const eligibleHours = completedMeetingHours - excusedHours;
 
-  const outcomes = completed.map((meeting) => meetingOutcome(meeting, records));
   return {
     completedMeetings: completed.length,
-    attendedMeetings: outcomes.filter((outcome) => outcome === 'attended').length,
-    excusedMeetings: outcomes.filter((outcome) => outcome === 'excused').length,
-    missedMeetings: outcomes.filter((outcome) => outcome === 'missed').length,
+    attendedMeetings: outcomes.filter((outcome) => outcome.status === 'attended').length,
+    excusedMeetings: outcomes.filter((outcome) => outcome.status === 'excused').length,
+    missedMeetings: outcomes.filter((outcome) => outcome.status === 'missed').length,
     completedMeetingHours: round2(completedMeetingHours),
     scheduledMeetingHours: round2(scheduledMeetingHours),
     expectedHours: {
-      member: expected(requirements.member),
-      leadership: expected(requirements.leadership),
+      member: round2(eligibleHours * 0.75),
+      leadership: round2(eligibleHours * 0.85),
     },
   };
 }

@@ -108,7 +108,6 @@ describe('calculateMeetingProgress', () => {
           checkedOutAt: saturday.endsAt,
         }),
       ],
-      { member: 26, leadership: 39 },
       now,
     );
 
@@ -119,19 +118,14 @@ describe('calculateMeetingProgress', () => {
       missedMeetings: 1,
       completedMeetingHours: 10,
       scheduledMeetingHours: 13,
-      expectedHours: { member: 12, leadership: 18 },
+      expectedHours: { member: 4.5, leadership: 5.1 },
     });
   });
 
-  it('expects the full requirement once every scheduled meeting has finished', () => {
-    const progress = calculateMeetingProgress(
-      [tuesday, thursday],
-      [],
-      { member: 4.5, leadership: null },
-      now,
-    );
+  it('applies the member and student leader percentages to completed required hours', () => {
+    const progress = calculateMeetingProgress([tuesday, thursday], [], now);
 
-    expect(progress.expectedHours).toEqual({ member: 4.5, leadership: null });
+    expect(progress.expectedHours).toEqual({ member: 4.5, leadership: 5.1 });
     expect(progress.missedMeetings).toBe(2);
   });
 
@@ -145,7 +139,6 @@ describe('calculateMeetingProgress', () => {
     const progress = calculateMeetingProgress(
       [tuesday, extra, nextTuesday],
       [extraAttendance],
-      { member: 8, leadership: 10 },
       now,
     );
 
@@ -155,18 +148,20 @@ describe('calculateMeetingProgress', () => {
       missedMeetings: 1,
       completedMeetingHours: 3,
       scheduledMeetingHours: 6,
-      expectedHours: { member: 4, leadership: 5 },
+      expectedHours: { member: 2.25, leadership: 2.55 },
     });
     expect(calculateRecordedHours([extraAttendance], tuesday.startsAt, now).meeting).toBe(6);
   });
 
   it('expects nothing before any meetings are scheduled or finished', () => {
-    expect(
-      calculateMeetingProgress([], [], { member: 26, leadership: 39 }, now).expectedHours,
-    ).toEqual({ member: 0, leadership: 0 });
-    expect(
-      calculateMeetingProgress([nextTuesday], [], { member: 26, leadership: 39 }, now),
-    ).toMatchObject({ completedMeetings: 0, expectedHours: { member: 0, leadership: 0 } });
+    expect(calculateMeetingProgress([], [], now).expectedHours).toEqual({
+      member: 0,
+      leadership: 0,
+    });
+    expect(calculateMeetingProgress([nextTuesday], [], now)).toMatchObject({
+      completedMeetings: 0,
+      expectedHours: { member: 0, leadership: 0 },
+    });
   });
 });
 

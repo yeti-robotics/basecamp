@@ -74,3 +74,30 @@ export const hour_requirements = pgTable(
     check('hour_requirements_required_hours_nonnegative', sql`${table.required_hours} >= 0`),
   ],
 );
+
+export const absenceRequests = pgTable(
+  'absence_requests',
+  {
+    id: serial('id').primaryKey(),
+    user_id: text('user_id')
+      .notNull()
+      .references(() => user.id),
+    event_id: integer('event_id')
+      .notNull()
+      .references(() => events.id),
+    reason: text('reason').notNull(),
+    requested_at: timestamp('requested_at').defaultNow().notNull(),
+    decision: text('decision', { enum: ['approved', 'declined'] }),
+    reviewed_by: text('reviewed_by').references(() => user.id),
+    reviewed_at: timestamp('reviewed_at'),
+  },
+  (table) => [
+    unique('absence_requests_user_event_unique').on(table.user_id, table.event_id),
+    check(
+      'absence_requests_review_check',
+      sql`(${table.decision} is null and ${table.reviewed_by} is null and ${table.reviewed_at} is null)
+        or (${table.decision} is not null and ${table.decision} in ('approved', 'declined')
+          and ${table.reviewed_by} is not null and ${table.reviewed_at} is not null)`,
+    ),
+  ],
+);

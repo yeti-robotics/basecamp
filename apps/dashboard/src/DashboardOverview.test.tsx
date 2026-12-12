@@ -32,10 +32,9 @@ it('renders fetched hours, caps progress, and identifies open attendance', () =>
   expect(screen.getByText('16.5')).toBeInTheDocument();
   expect(screen.getByText('Robot build')).toBeInTheDocument();
   expect(screen.getByText('In progress')).toBeInTheDocument();
-  expect(screen.getByRole('progressbar', { name: 'Meeting attendance progress' })).toHaveAttribute(
-    'aria-valuenow',
-    '100',
-  );
+  expect(
+    screen.getByRole('progressbar', { name: 'Season meeting target progress' }),
+  ).toHaveAttribute('aria-valuenow', '100');
   expect(
     screen.queryByRole('progressbar', { name: 'Outreach participation progress' }),
   ).not.toBeInTheDocument();
@@ -75,10 +74,9 @@ it('keeps progress within the accessible range for negative hours', () => {
       attendance={{ ...attendance, hours: { ...attendance.hours, meeting: -1 } }}
     />,
   );
-  expect(screen.getByRole('progressbar', { name: 'Meeting attendance progress' })).toHaveAttribute(
-    'aria-valuenow',
-    '0',
-  );
+  expect(
+    screen.getByRole('progressbar', { name: 'Season meeting target progress' }),
+  ).toHaveAttribute('aria-valuenow', '0');
 });
 
 it('handles zero requirements without rendering an invalid progress bar', () => {
@@ -134,8 +132,8 @@ it('compares meeting hours with what is expected so far and counts meetings', ()
 
   expect(screen.getByRole('heading', { name: 'Meetings so far' })).toBeInTheDocument();
   expect(screen.getByText('5 finished · 16.0 hrs')).toBeInTheDocument();
-  expect(screen.getByText('2.1 hrs ahead')).toBeInTheDocument();
-  expect(screen.getByText('Expected by now: 10.4 hrs. You have 12.5.')).toBeInTheDocument();
+  expect(screen.getByText('2.10 hrs ahead')).toBeInTheDocument();
+  expect(screen.getByText('Expected by now: 10.40 hrs. You have 12.50.')).toBeInTheDocument();
   const counts = Object.fromEntries(
     ['Attended', 'Excused', 'Missed'].map((label) => [
       label,
@@ -145,22 +143,32 @@ it('compares meeting hours with what is expected so far and counts meetings', ()
   expect(counts).toEqual({ Attended: '3', Excused: '1', Missed: '1' });
 });
 
-it('uses the leadership target for Student Leaders and shows when they are behind', () => {
+it('shows a student leader the required hours to date and their shortfall to the hundredth', () => {
   render(
     <DashboardOverview
       firstName="Alex"
       attendance={{
         ...attendance,
+        hours: { meeting: 13, outreach: 0, total: 13 },
         requirements: { meeting: 39, outreach: 5, track: 'leadership' },
-        progress,
+        progress: {
+          completedMeetings: 2,
+          attendedMeetings: 1,
+          excusedMeetings: 1,
+          missedMeetings: 0,
+          completedMeetingHours: 20,
+          scheduledMeetingHours: 30,
+          expectedHours: { member: 12.75, leadership: 14.45 },
+        },
       }}
     />,
   );
 
-  expect(screen.getByText('3.1 hrs behind')).toBeInTheDocument();
+  expect(screen.getByText('1.45 hrs behind')).toBeInTheDocument();
   expect(
-    screen.getByText('Expected by now: 15.6 hrs for the leadership target. You have 12.5.'),
+    screen.getByText('Expected by now: 14.45 hrs for the leadership target. You have 13.00.'),
   ).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Season meeting target' })).toBeInTheDocument();
 });
 
 it('explains when no meetings have finished and hides the pace without a requirement', () => {

@@ -62,6 +62,7 @@ const sections: readonly NavSection[] = [
     label: 'Member',
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
+      { href: '/my-attendance', label: 'My attendance', icon: ClipboardCheck },
       {
         label: 'Team activities',
         icon: CalendarDays,
@@ -90,6 +91,11 @@ const sections: readonly NavSection[] = [
         ],
       },
     ],
+  },
+  {
+    label: 'Reports',
+    permission: 'canManageAttendance',
+    items: [{ href: '/reports/member-progress', label: 'Member progress', icon: ClipboardCheck }],
   },
   {
     label: 'Administration',

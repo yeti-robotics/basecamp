@@ -46,8 +46,10 @@ export function SignOutButton({
     <div className={cn('mt-6', className)}>
       <Button
         className="w-full"
-        aria-label={iconOnly ? (isPending ? 'Signing out…' : 'Sign out') : undefined}
-        title={iconOnly ? 'Sign out' : undefined}
+        aria-label={
+          iconOnly ? (isPending ? 'Signing out of Basecamp…' : 'Sign out of Basecamp') : undefined
+        }
+        title={iconOnly ? 'Sign out of Basecamp' : undefined}
         disabled={isPending}
         onClick={signOut}
         type="button"
@@ -61,7 +63,7 @@ export function SignOutButton({
         ) : iconOnly ? (
           <LogOut aria-hidden="true" />
         ) : (
-          'Sign out'
+          'Sign out of Basecamp'
         )}
       </Button>
       {error ? (
