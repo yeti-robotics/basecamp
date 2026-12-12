@@ -542,8 +542,8 @@ test('outreach signups enforce permissions and serialize the last available spot
     expect((await winner.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
     const roster = await page.request.get(`/api/outreach/${id}/participants`);
     expect(await roster.json()).toHaveLength(1);
-    expect((await winner.request.post(`/api/outreach/${id}/withdraw`)).ok()).toBe(true);
-    expect((await waiting.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/withdraw`)).status()).toBe(409);
+    expect((await waiting.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
     const listing = await waiting.request.get('/api/outreach');
     expect((await listing.json()).opportunities).toContainEqual(
       expect.objectContaining({ id, capacity: 1, registeredCount: 1 }),
@@ -557,6 +557,120 @@ test('outreach signups enforce permissions and serialize the last available spot
   } finally {
     await first.close();
     await second.close();
+  }
+});
+
+test('an outreach spot transfers only when the named replacement accepts', async ({
+  browser,
+  baseURL,
+  page,
+}) => {
+  await signIn(page, 'mentor');
+  const start = Date.now() + 72 * 3_600_000;
+  const opportunity = {
+    name: 'Library outreach swap',
+    location: 'Library',
+    startsAt: new Date(start).toISOString(),
+    endsAt: new Date(start + 3_600_000).toISOString(),
+    registrationClosesAt: new Date(start - 3_600_000).toISOString(),
+    capacity: 1,
+  };
+  const created = await page.request.post('/api/outreach', { data: opportunity });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = await created.json();
+  const outgoing = await browser.newPage({ baseURL });
+  const incoming = await browser.newPage({ baseURL });
+  try {
+    await signIn(outgoing, 'mobile-student', { returnTo: '/api/events' });
+    await outgoing.goto('/outreach');
+    if (new URL(outgoing.url()).pathname === '/onboarding') {
+      await outgoing.getByLabel('First name').fill('Mobile');
+      await outgoing.getByRole('button', { name: 'Save and continue' }).click();
+      await outgoing.getByLabel('Last name').fill('Rookie');
+      await outgoing.getByRole('button', { name: 'Save and continue' }).click();
+      await expect(outgoing).toHaveURL('/');
+      await openDashboardPage(outgoing, 'Outreach');
+    }
+    await signIn(incoming, 'credit-student', { returnTo: '/outreach' });
+    const outgoingEvent = outgoing.getByRole('article', { name: 'Library outreach swap' });
+    const incomingEvent = incoming.getByRole('article', { name: 'Library outreach swap' });
+    await outgoingEvent.getByRole('button', { name: 'Sign up' }).click();
+    const requestSwap = async () => {
+      await outgoingEvent.getByRole('button', { name: 'Request swap' }).click();
+      await outgoingEvent.getByLabel('Replacement').selectOption({ label: 'Credit Student' });
+      await outgoingEvent.getByRole('button', { name: 'Send swap request' }).click();
+      await expect(outgoingEvent.getByText('Waiting for Credit Student to accept.')).toBeVisible();
+      await expect(outgoingEvent.getByText('Registered', { exact: true })).toBeVisible();
+      await incoming.reload();
+      await expect(incomingEvent.getByRole('button', { name: 'Accept swap' })).toBeVisible();
+    };
+    await requestSwap();
+    await incomingEvent.getByRole('button', { name: 'Decline swap' }).click();
+    await expect(incomingEvent.getByText('Swap declined')).toBeVisible();
+    await outgoing.reload();
+    await expect(outgoingEvent.getByText('Swap declined')).toBeVisible();
+    const closed = await page.request.put(`/api/outreach/${id}`, {
+      data: { ...opportunity, registrationClosesAt: new Date(Date.now() - 60_000).toISOString() },
+    });
+    expect(closed.ok(), await closed.text()).toBe(true);
+    await requestSwap();
+    const listing = await (await outgoing.request.get('/api/outreach')).json();
+    const swap = listing.swaps.find(
+      (item: { eventId: number; status: string }) =>
+        item.eventId === id && item.status === 'pending',
+    );
+    const pendingRoster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
+    expect(pendingRoster).toHaveLength(1);
+    expect(pendingRoster[0].withdrawnAt).toBeNull();
+    const outgoingId: string = pendingRoster[0].userId;
+    const accept = `/api/outreach/${id}/swaps/${swap.id}/accept`;
+    expect((await outgoing.request.post(accept)).status()).toBe(403);
+    expect((await page.request.post(accept)).status()).toBe(403);
+    expect(
+      (
+        await page.request.post(
+          `/api/outreach/${id}/participants/${encodeURIComponent(outgoingId)}`,
+          {
+            data: { registered: false },
+          },
+        )
+      ).status(),
+    ).toBe(409);
+    await incomingEvent.getByRole('button', { name: 'Accept swap' }).click();
+    await expect(incomingEvent.getByText('Registered', { exact: true })).toBeVisible();
+    await expect(incomingEvent.getByText('0 of 1 spots available')).toBeVisible();
+    expect((await incoming.request.post(accept)).status()).toBe(409);
+    await outgoing.reload();
+    await expect(outgoingEvent.getByText('Swap accepted')).toBeVisible();
+    await expect(outgoingEvent.getByText('Registered', { exact: true })).toHaveCount(0);
+    const roster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
+    expect(
+      roster
+        .filter((person: { withdrawnAt: string | null }) => !person.withdrawnAt)
+        .map((person: { userId: string }) => person.userId),
+    ).toEqual(['credit-student']);
+
+    // A cancellation and an acceptance of the same request can race. Exactly one wins.
+    const reverse = await incoming.request.post(`/api/outreach/${id}/swaps`, {
+      data: { incomingUserId: outgoingId },
+    });
+    expect(reverse.status(), await reverse.text()).toBe(201);
+    const { id: reverseId } = await reverse.json();
+    const reversePath = `/api/outreach/${id}/swaps/${reverseId}`;
+    const [accepted, cancelled] = await Promise.all([
+      outgoing.request.post(`${reversePath}/accept`),
+      incoming.request.post(`${reversePath}/cancel`),
+    ]);
+    expect([accepted.status(), cancelled.status()].sort()).toEqual([201, 409]);
+    const finalRoster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
+    expect(
+      finalRoster
+        .filter((person: { withdrawnAt: string | null }) => !person.withdrawnAt)
+        .map((person: { userId: string }) => person.userId),
+    ).toEqual([accepted.ok() ? outgoingId : 'credit-student']);
+  } finally {
+    await outgoing.close();
+    await incoming.close();
   }
 });
 
@@ -677,10 +791,12 @@ test('students use the Outreach page on mobile and staff export an approved part
       await phone.evaluate(() => window.innerWidth),
     );
     await opportunity.getByRole('button', { name: 'Sign up' }).click();
-    await expect(opportunity.getByRole('button', { name: 'Withdraw' })).toBeVisible();
     await expect(opportunity.getByText(/1 of 2 spots/)).toBeVisible();
-    await opportunity.getByRole('button', { name: 'Withdraw' }).click();
-    await expect(opportunity.getByRole('button', { name: 'Sign up' })).toBeVisible();
+    await opportunity.getByRole('button', { name: 'Request swap' }).click();
+    await expect(opportunity.getByLabel('Replacement')).toBeVisible();
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await phone.evaluate(() => window.innerWidth),
+    );
   } finally {
     await phone.close();
   }

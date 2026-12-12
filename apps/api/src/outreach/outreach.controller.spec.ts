@@ -11,6 +11,9 @@ describe('OutreachController', () => {
       cancel: vi.fn(),
       register: vi.fn(),
       withdraw: vi.fn(),
+      swapCandidates: vi.fn(),
+      requestSwap: vi.fn(),
+      resolveSwap: vi.fn(),
       participants: vi.fn(),
       manageParticipant: vi.fn(),
       eligibleParticipants: vi.fn(),
@@ -30,6 +33,9 @@ describe('OutreachController', () => {
     controller.cancel(session, 3);
     controller.register(session, 3);
     controller.withdraw(session, 3);
+    controller.swapCandidates(session, 3);
+    controller.requestSwap(session, 3, 'replacement');
+    controller.resolveSwap(session, 3, 8, 'accept');
     controller.participants(session, 3);
     controller.manageParticipant(session, 3, 'student', true);
     controller.eligibleParticipants(session, 3);
@@ -44,11 +50,14 @@ describe('OutreachController', () => {
       service.cancel,
       service.register,
       service.withdraw,
+      service.swapCandidates,
       service.participants,
       service.eligibleParticipants,
     ]) {
       expect(operation).toHaveBeenCalledWith('actor', 3);
     }
+    expect(service.requestSwap).toHaveBeenCalledWith('actor', 3, 'replacement');
+    expect(service.resolveSwap).toHaveBeenCalledWith('actor', 3, 8, 'accept');
     expect(service.manageParticipant).toHaveBeenCalledWith('actor', 3, 'student', true);
     expect(service.credit.mock.calls).toEqual([
       ['actor', 3, 'student', credit, false],

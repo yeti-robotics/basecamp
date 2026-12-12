@@ -30,12 +30,21 @@ export type OutreachParticipant = {
   creditedHours: number;
 };
 
+export type OutreachSwap = {
+  id: number;
+  eventId: number;
+  direction: 'incoming' | 'outgoing';
+  otherName: string;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+};
+
 export type OutreachView = {
   seasonId: number | null;
   canManage: boolean;
   canRegister: boolean;
   opportunities: OutreachOpportunity[];
   supervisors: OutreachPerson[];
+  swaps: OutreachSwap[];
 };
 
 export function formatOutreachDate(iso: string) {

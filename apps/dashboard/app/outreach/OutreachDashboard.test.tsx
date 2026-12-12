@@ -44,6 +44,7 @@ const view: OutreachView = {
   canManage: false,
   canRegister: true,
   opportunities: [upcoming, completed],
+  swaps: [],
   supervisors: [{ id: 'mentor', name: 'Fixture Mentor' }],
 };
 const overview: AttendanceOverview = {
@@ -88,13 +89,61 @@ it('shows goal progress and personal history, and submits registration separatel
       now={now}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
-  await waitFor(() =>
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/outreach/1/withdraw', {
-      method: 'POST',
-      cache: 'no-store',
-    }),
+  expect(screen.getByRole('button', { name: 'Request swap' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument();
+});
+
+it('lets the registered student choose a replacement and reports a rejected request', async () => {
+  fetchMock
+    .mockResolvedValueOnce(response([{ id: 'replacement', name: 'Replacement Student' }]))
+    .mockResolvedValueOnce(response({ message: 'The replacement is already registered' }, false))
+    .mockResolvedValueOnce(response({ id: 9 }));
+  render(
+    <OutreachDashboard
+      view={{ ...view, opportunities: [{ ...upcoming, registeredAt: now }] }}
+      overview={null}
+      now={now}
+    />,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Request swap' }));
+  fireEvent.change(await screen.findByLabelText('Replacement'), {
+    target: { value: 'replacement' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send swap request' }));
+  expect(await screen.findByText('The replacement is already registered')).toBeVisible();
+  expect(screen.getByText('Registered', { exact: true })).toBeVisible();
+  expect(screen.getByLabelText('Replacement')).toHaveValue('replacement');
+  fireEvent.click(screen.getByRole('button', { name: 'Send swap request' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(fetchMock).toHaveBeenLastCalledWith('/api/outreach/1/swaps', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ incomingUserId: 'replacement' }),
+    cache: 'no-store',
+  });
+});
+
+it('shows the replacement who is asking and refreshes after their decision', async () => {
+  fetchMock.mockResolvedValue(response({ status: 'accepted' }));
+  render(
+    <OutreachDashboard
+      view={{
+        ...view,
+        swaps: [
+          { id: 9, eventId: 1, direction: 'incoming', status: 'pending', otherName: 'Sender' },
+        ],
+      }}
+      overview={null}
+      now={now}
+    />,
+  );
+  expect(screen.getByText('Sender asked you to take their spot.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Accept swap' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(fetchMock).toHaveBeenLastCalledWith('/api/outreach/1/swaps/9/accept', {
+    method: 'POST',
+    cache: 'no-store',
+  });
 });
 
 it('shows a friendly message when registration is denied', async () => {
@@ -199,7 +248,7 @@ it('records approved time, loads the audit entry, and offers the participant CSV
   fireEvent.click(within(panel).getByRole('button', { name: 'Export participation CSV' }));
 });
 
-it('allows staff to add and remove eligible participants', async () => {
+it('allows staff to add eligible participants', async () => {
   const person = {
     userId: 'student',
     name: 'Fixture Student',
@@ -210,9 +259,7 @@ it('allows staff to add and remove eligible participants', async () => {
     .mockResolvedValueOnce(response([]))
     .mockResolvedValueOnce(response([{ id: 'student', name: 'Fixture Student' }]))
     .mockResolvedValueOnce(response({ registered: true }))
-    .mockResolvedValueOnce(response([person]))
-    .mockResolvedValueOnce(response({ registered: false }))
-    .mockResolvedValueOnce(response([{ ...person, withdrawnAt: now }]));
+    .mockResolvedValueOnce(response([person]));
   render(
     <OutreachDashboard
       view={{ ...view, canManage: true, canRegister: false, opportunities: [upcoming] }}
@@ -226,8 +273,8 @@ it('allows staff to add and remove eligible participants', async () => {
     target: { value: 'student' },
   });
   fireEvent.click(within(panel).getByRole('button', { name: 'Add participant' }));
-  fireEvent.click(await within(panel).findByRole('button', { name: 'Remove' }));
-  expect(await within(panel).findByText('Withdrawn')).toBeVisible();
+  expect(await within(panel).findByText('Registered')).toBeVisible();
+  expect(within(panel).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
 });
 
 it('sorts scheduled rows by start time and displays opportunities with no supervising mentor', () => {

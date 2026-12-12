@@ -46,6 +46,7 @@ function setup(...results: object[][]) {
     values: vi.fn().mockReturnThis(),
     returning: vi.fn(async () => [{ id: 4 }]),
     onConflictDoUpdate: vi.fn(),
+    onConflictDoNothing: vi.fn().mockReturnThis(),
     update: vi.fn().mockReturnThis(),
     set: vi.fn().mockReturnThis(),
     where: vi.fn(),
@@ -165,13 +166,130 @@ describe('OutreachService', () => {
     ).rejects.toThrow('closed');
   });
 
-  it('allows withdrawal and staff participant removal, and keeps cancelled opportunities', async () => {
+  it('records the sender’s consent with no roster change and rejects duplicate requests', async () => {
+    const registered = { withdrawn_at: null, attendance_id: null };
+    const membershipAndRegistration = [[event], [season], [student], [registered], [student], []];
+    const first = setup(...membershipAndRegistration);
+    await expect(first.service.requestSwap('sender', 4, 'replacement')).resolves.toEqual({ id: 4 });
+    expect(first.tx.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_id: 4,
+        outgoing_user_id: 'sender',
+        incoming_user_id: 'replacement',
+      }),
+    );
+    expect(first.tx.update).not.toHaveBeenCalled();
+
+    const duplicate = setup(...membershipAndRegistration);
+    duplicate.tx.returning.mockResolvedValueOnce([]);
+    await expect(duplicate.service.requestSwap('sender', 4, 'replacement')).rejects.toThrow(
+      'already have a pending swap',
+    );
+    expect(() => first.service.requestSwap('sender', 4, 'sender')).toThrow('different member');
+  });
+
+  it('rejects acceptance from the sender and lets the sender cancel without changing the roster', async () => {
+    const pending = {
+      outgoing_user_id: 'sender',
+      incoming_user_id: 'replacement',
+      status: 'pending',
+    };
+    const unauthorized = setup([pending]);
+    await expect(unauthorized.service.resolveSwap('sender', 4, 1, 'accept')).rejects.toThrow(
+      'Only the designated participant',
+    );
+    expect(unauthorized.tx.update).not.toHaveBeenCalled();
+    const cancelled = setup([pending], [event], [season]);
+    await expect(cancelled.service.resolveSwap('sender', 4, 1, 'cancel')).resolves.toEqual({
+      status: 'cancelled',
+    });
+    expect(cancelled.tx.update).toHaveBeenCalledTimes(1);
+    expect(cancelled.tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('shows an expired request to its replacement after the opportunity starts', async () => {
+    const { service } = setup(
+      [season],
+      [student],
+      [event],
+      [
+        {
+          id: 1,
+          eventId: 4,
+          outgoingId: 'sender',
+          outgoingName: 'Sender Name',
+          incomingName: 'Replacement Name',
+          status: 'pending',
+          eventStatus: 'scheduled',
+          startsAt: new Date(0),
+          seasonId: 1,
+        },
+      ],
+    );
+    await expect(service.list('replacement')).resolves.toMatchObject({
+      swaps: [
+        { id: 1, eventId: 4, direction: 'incoming', otherName: 'Sender Name', status: 'expired' },
+      ],
+    });
+  });
+
+  it('allows the named replacement to accept and take the spot after registration closes', async () => {
+    const pending = {
+      outgoing_user_id: 'sender',
+      incoming_user_id: 'replacement',
+      status: 'pending',
+    };
+    const { service, tx } = setup(
+      [pending],
+      [{ ...event, registration_closes_at: new Date(0) }],
+      [season],
+      [student],
+      [{ withdrawn_at: null, attendance_id: null }],
+      [student],
+      [],
+    );
+    await expect(service.resolveSwap('replacement', 4, 1, 'accept')).resolves.toEqual({
+      status: 'accepted',
+    });
+    expect(tx.values).toHaveBeenCalledWith(
+      expect.objectContaining({ event_id: 4, user_id: 'replacement' }),
+    );
+  });
+
+  it('blocks acceptance after the opportunity starts or the replacement loses eligibility', async () => {
+    const request = {
+      outgoing_user_id: 'sender',
+      incoming_user_id: 'replacement',
+      status: 'pending',
+    };
+    const started = setup([request], [{ ...event, starts_at: new Date(0) }], [season]);
+    await expect(started.service.resolveSwap('replacement', 4, 1, 'accept')).rejects.toThrow(
+      'until an opportunity starts',
+    );
+    expect(started.tx.update).not.toHaveBeenCalled();
+
+    const ineligible = setup(
+      [request],
+      [event],
+      [season],
+      [student],
+      [{ withdrawn_at: null, attendance_id: null }],
+      [],
+    );
+    await expect(ineligible.service.resolveSwap('replacement', 4, 1, 'accept')).rejects.toThrow(
+      'replacement must have an active student membership',
+    );
+    expect(ineligible.tx.update).not.toHaveBeenCalled();
+    expect(ineligible.tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects unilateral withdrawal and staff removal while allowing event cancellation', async () => {
     await expect(
       setup([season], [event], [student]).service.withdraw('student', 4),
-    ).resolves.toEqual({ registered: false });
+    ).rejects.toThrow('through an accepted swap');
     await expect(
       setup([season], [staff], [event]).service.manageParticipant('mentor', 4, 'student', false),
-    ).resolves.toEqual({ registered: false });
+    ).rejects.toThrow('through an accepted swap');
     await expect(
       setup([season], [staff], [event], [{ userId: 'student' }]).service.participants('mentor', 4),
     ).resolves.toEqual([{ userId: 'student' }]);

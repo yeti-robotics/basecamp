@@ -19,6 +19,7 @@ import {
 } from '@/lib/outreach';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
+import { SwapRequests } from './SwapRequests';
 
 const easternTime = { timeZone: 'America/New_York' };
 const eventDay = new Intl.DateTimeFormat('en-US', { ...easternTime, day: 'numeric' });
@@ -72,7 +73,7 @@ export function OutreachDashboard({
     },
   ];
 
-  async function mutate(event: OutreachOpportunity, action: 'register' | 'withdraw' | 'cancel') {
+  async function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
     if (action === 'cancel' && !window.confirm(`Cancel “${event.name}”?`)) return;
     setError('');
     setPending(true);
@@ -121,25 +122,16 @@ export function OutreachDashboard({
                 )}
               </div>
             )}
-            {(canRegister || view.canManage) && (
+            {((canRegister && !registered) || view.canManage) && (
               <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-1 lg:col-start-4 lg:justify-end">
-                {canRegister &&
-                  (registered ? (
-                    <Button
-                      variant="outline"
-                      disabled={!ready || pending}
-                      onClick={() => void mutate(event, 'withdraw')}
-                    >
-                      Withdraw
-                    </Button>
-                  ) : (
-                    <Button
-                      disabled={!ready || pending || !open || available === 0}
-                      onClick={() => void mutate(event, 'register')}
-                    >
-                      {!open ? 'Registration closed' : available === 0 ? 'Full' : 'Sign up'}
-                    </Button>
-                  ))}
+                {canRegister && !registered && (
+                  <Button
+                    disabled={!ready || pending || !open || available === 0}
+                    onClick={() => void mutate(event, 'register')}
+                  >
+                    {!open ? 'Registration closed' : available === 0 ? 'Full' : 'Sign up'}
+                  </Button>
+                )}
                 {view.canManage && (
                   <Button
                     variant="outline"
@@ -204,6 +196,14 @@ export function OutreachDashboard({
               </div>
             )}
           </div>
+          <SwapRequests
+            eventId={event.id}
+            canRequest={canRegister && registered}
+            canRespond={canRegister}
+            ready={ready}
+            swaps={view.swaps.filter((swap) => swap.eventId === event.id)}
+            onChanged={() => router.refresh()}
+          />
           {view.canManage && panel === event.id && (
             <Participants
               opportunity={event}
