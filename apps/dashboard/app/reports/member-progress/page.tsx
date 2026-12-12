@@ -24,11 +24,7 @@ export default async function MemberProgressPage({
   const pending = response.ok ? await getPendingRequests(cookie) : null;
   const standings = new Map(members.map((member) => [member.id, member.behind]));
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="dashboard-page @container"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page @container">
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Member progress</h1>
         {response.ok && (
