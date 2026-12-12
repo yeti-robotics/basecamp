@@ -230,6 +230,114 @@ function SaveErrors({ errors, bulk }: { errors: Failure[]; bulk: boolean }) {
   );
 }
 
+type AssignmentDraft = { role: Role | ''; experience: Experience; leadershipAtStart: boolean };
+
+function initialDraft(single?: RosterMember): AssignmentDraft {
+  return {
+    role: single?.role ?? '',
+    experience: single?.studentExperience ?? 'rookie',
+    leadershipAtStart: single?.leadershipAtStart ?? false,
+  };
+}
+
+function canCorrectLeadership(single: boolean, season: RosterSeason, role: Role | '') {
+  return single && !season.readOnly && isStudent(role);
+}
+
+function AssignmentFields({
+  draft,
+  season,
+  single,
+  disabled,
+  onChange,
+}: {
+  draft: AssignmentDraft;
+  season: RosterSeason;
+  single: boolean;
+  disabled: boolean;
+  onChange: (draft: AssignmentDraft) => void;
+}) {
+  const { role, experience, leadershipAtStart } = draft;
+  return (
+    <div className="space-y-5 py-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-semibold">Season assignment</h3>
+        <span className="text-right text-xs text-muted-foreground">{season.name}</span>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="assignment-role" className="text-sm font-normal">
+          Role
+        </Label>
+        <Select
+          disabled={disabled}
+          value={role}
+          onValueChange={(value) => {
+            onChange({ ...draft, role: value as Role });
+          }}
+        >
+          <SelectTrigger id="assignment-role" className="h-10">
+            <SelectValue placeholder="Choose a role" />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(roleLabels).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {isStudent(role) &&
+        (single ? (
+          <div className="space-y-2">
+            <Label htmlFor="assignment-experience" className="text-sm font-normal">
+              Experience
+            </Label>
+            <Select
+              disabled={disabled}
+              value={experience}
+              onValueChange={(value) => {
+                onChange({ ...draft, experience: value as Experience });
+              }}
+            >
+              <SelectTrigger id="assignment-experience" className="h-10">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="rookie">Rookie</SelectItem>
+                <SelectItem value="veteran">Veteran</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Students keep their experience. Members without experience start as Rookie.
+          </p>
+        ))}
+      {canCorrectLeadership(single, season, role) && (
+        <div className="space-y-1">
+          <Label className="text-sm font-normal">
+            <input
+              type="checkbox"
+              checked={leadershipAtStart}
+              disabled={disabled}
+              onChange={(event) => {
+                onChange({ ...draft, leadershipAtStart: event.target.checked });
+              }}
+              aria-describedby="leadership-help"
+              className="size-4 accent-primary"
+            />
+            Leader at season start
+          </Label>
+          <p id="leadership-help" className="text-xs leading-5 text-muted-foreground">
+            Applies the leadership attendance target. Leave unchecked for midseason promotions.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AssignmentEditor({
   members,
   season,
@@ -238,9 +346,8 @@ export function AssignmentEditor({
   onClose,
 }: AssignmentEditorProps) {
   const single = members.length === 1 ? members[0] : undefined;
-  const [role, setRole] = useState<Role | ''>(single?.role ?? '');
-  const [experience, setExperience] = useState<Experience>(single?.studentExperience ?? 'rookie');
-  const [leadershipAtStart, setLeadershipAtStart] = useState(single?.leadershipAtStart ?? false);
+  const [draft, setDraft] = useState(() => initialDraft(single));
+  const { role, experience, leadershipAtStart } = draft;
   const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -249,12 +356,11 @@ export function AssignmentEditor({
   const returnFocus = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const remaining = members.filter((member) => !saved.has(member.id));
-  const showClassification = single && !season.readOnly && isStudent(role);
   const changes = changedAssignments(
     remaining,
     role,
     single ? experience : undefined,
-    showClassification ? leadershipAtStart : undefined,
+    canCorrectLeadership(!!single, season, role) ? leadershipAtStart : undefined,
   );
   async function saveDecision(eligible: boolean | null, reason: string) {
     if (!single || saving || changes.length) return;
@@ -322,86 +428,16 @@ export function AssignmentEditor({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere] -mx-2 px-2 pb-5">
             <SelectedMembers single={single} remaining={remaining} />
-            <div className="space-y-5 py-5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="font-semibold">Season assignment</h3>
-                <span className="text-right text-xs text-muted-foreground">{season.name}</span>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="assignment-role" className="text-sm font-normal">
-                  Role
-                </Label>
-                <Select
-                  disabled={saving || decisionDirty}
-                  value={role}
-                  onValueChange={(value) => {
-                    setRole(value as Role);
-                    setErrors([]);
-                  }}
-                >
-                  <SelectTrigger id="assignment-role" className="h-10">
-                    <SelectValue placeholder="Choose a role" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(roleLabels).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {isStudent(role) &&
-                (single ? (
-                  <div className="space-y-2">
-                    <Label htmlFor="assignment-experience" className="text-sm font-normal">
-                      Experience
-                    </Label>
-                    <Select
-                      disabled={saving || decisionDirty}
-                      value={experience}
-                      onValueChange={(value) => {
-                        setExperience(value as Experience);
-                        setErrors([]);
-                      }}
-                    >
-                      <SelectTrigger id="assignment-experience" className="h-10">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="rookie">Rookie</SelectItem>
-                        <SelectItem value="veteran">Veteran</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Students keep their experience. Members without experience start as Rookie.
-                  </p>
-                ))}
-              {showClassification && (
-                <div className="space-y-1">
-                  <Label className="text-sm font-normal">
-                    <input
-                      type="checkbox"
-                      checked={leadershipAtStart}
-                      disabled={saving || decisionDirty}
-                      onChange={(event) => {
-                        setLeadershipAtStart(event.target.checked);
-                        setErrors([]);
-                      }}
-                      aria-describedby="leadership-help"
-                      className="size-4 accent-primary"
-                    />
-                    Leader at season start
-                  </Label>
-                  <p id="leadership-help" className="text-xs leading-5 text-muted-foreground">
-                    Applies the leadership attendance target. Leave unchecked for midseason
-                    promotions.
-                  </p>
-                </div>
-              )}
-            </div>
+            <AssignmentFields
+              draft={draft}
+              season={season}
+              single={!!single}
+              disabled={saving || decisionDirty}
+              onChange={(value) => {
+                setDraft(value);
+                setErrors([]);
+              }}
+            />
             {single && eligibility && !changes.length && (
               <section className="space-y-3 border-t py-4">
                 <h3 className="font-semibold">Competition eligibility</h3>

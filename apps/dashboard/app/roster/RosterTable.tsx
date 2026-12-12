@@ -249,6 +249,64 @@ function MemberRow({
   );
 }
 
+function RosterHeader({
+  canManage,
+  hasActions,
+  activeCount,
+  selectedCount,
+  refreshing,
+  selectAll,
+}: {
+  canManage: boolean;
+  hasActions: boolean;
+  activeCount: number;
+  selectedCount: number;
+  refreshing: boolean;
+  selectAll: (select: boolean) => void;
+}) {
+  return (
+    <thead className="border-b bg-muted/40 text-xs text-muted-foreground [&_th]:font-normal">
+      <tr className="h-0 @2xl:h-10">
+        {canManage && (
+          <th scope="col" className="w-10 text-center @2xl:w-11">
+            <span className="sr-only">Selection</span>
+            <input
+              type="checkbox"
+              aria-label="Select all active matches"
+              className="size-4 align-middle accent-primary @max-2xl:hidden"
+              disabled={refreshing || !activeCount}
+              ref={(el) => {
+                if (el) el.indeterminate = selectedCount > 0 && selectedCount < activeCount;
+              }}
+              checked={activeCount > 0 && selectedCount === activeCount}
+              onChange={(e) => selectAll(e.target.checked)}
+            />
+          </th>
+        )}
+        <th scope="col" aria-sort="ascending" className={canManage ? '' : 'pl-3'}>
+          <span className="items-center gap-1 @max-2xl:sr-only @2xl:flex">
+            Member <ArrowUp className="size-3" aria-hidden="true" />
+          </span>
+        </th>
+        <th scope="col" className="w-28 @2xl:w-[23%]">
+          <span className="@max-2xl:sr-only">Role</span>
+        </th>
+        <th scope="col" className="hidden w-[17%] @2xl:table-cell">
+          Experience
+        </th>
+        <th scope="col" className="hidden w-[16%] @2xl:table-cell">
+          Account
+        </th>
+        {hasActions && (
+          <th scope="col" className="w-12 @2xl:w-24">
+            <span className="sr-only">Actions</span>
+          </th>
+        )}
+      </tr>
+    </thead>
+  );
+}
+
 function SeasonRoster({
   season,
   eligibilityByUser,
@@ -358,46 +416,14 @@ function SeasonRoster({
       <div className="overflow-hidden rounded-xl border bg-card">
         <table className="w-full table-fixed text-left text-sm">
           <caption className="sr-only">Members of {season.name}</caption>
-          <thead className="border-b bg-muted/40 text-xs text-muted-foreground [&_th]:font-normal">
-            <tr className="h-0 @2xl:h-10">
-              {canManage && (
-                <th scope="col" className="w-10 text-center @2xl:w-11">
-                  <span className="sr-only">Selection</span>
-                  <input
-                    type="checkbox"
-                    aria-label="Select all active matches"
-                    className="size-4 align-middle accent-primary @max-2xl:hidden"
-                    disabled={refreshing || !active.length}
-                    ref={(el) => {
-                      if (el)
-                        el.indeterminate = selected.length > 0 && selected.length < active.length;
-                    }}
-                    checked={active.length > 0 && selected.length === active.length}
-                    onChange={(e) => selectAll(e.target.checked)}
-                  />
-                </th>
-              )}
-              <th scope="col" aria-sort="ascending" className={canManage ? '' : 'pl-3'}>
-                <span className="items-center gap-1 @max-2xl:sr-only @2xl:flex">
-                  Member <ArrowUp className="size-3" aria-hidden="true" />
-                </span>
-              </th>
-              <th scope="col" className="w-28 @2xl:w-[23%]">
-                <span className="@max-2xl:sr-only">Role</span>
-              </th>
-              <th scope="col" className="hidden w-[17%] @2xl:table-cell">
-                Experience
-              </th>
-              <th scope="col" className="hidden w-[16%] @2xl:table-cell">
-                Account
-              </th>
-              {hasActions && (
-                <th scope="col" className="w-12 @2xl:w-24">
-                  <span className="sr-only">Actions</span>
-                </th>
-              )}
-            </tr>
-          </thead>
+          <RosterHeader
+            canManage={canManage}
+            hasActions={hasActions}
+            activeCount={active.length}
+            selectedCount={selected.length}
+            refreshing={refreshing}
+            selectAll={selectAll}
+          />
           <tbody>
             {matches.map((member, index) => (
               <MemberRow
@@ -530,17 +556,71 @@ function SeasonSelector({
   );
 }
 
-export function RosterTable({
+function RosterContent({
   season,
-  eligibilityByUser,
-  members,
   ownMember,
-  seasons,
+  canManage,
+  members,
+  eligibilityByUser,
   selectedSeasonId,
   impersonatorId,
   viewerId,
-  canManage,
 }: RosterTableProps) {
+  if (ownMember) return <MembershipSummary member={ownMember} />;
+  if (!season)
+    return (
+      <Card className="mt-8">
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CalendarDays aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No active season is configured yet.</EmptyTitle>
+            <EmptyDescription>
+              A roster will be available once a current season is set up.
+            </EmptyDescription>
+          </EmptyHeader>
+          {canManage && (
+            <Button asChild variant="outline">
+              <Link href="/seasons">Manage seasons</Link>
+            </Button>
+          )}
+        </Empty>
+      </Card>
+    );
+  if (members.length === 0)
+    return (
+      <Card className="mt-8">
+        <Empty className="py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Users aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No one has joined this season yet.</EmptyTitle>
+            <EmptyDescription>
+              Members will appear here when they join the current season.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </Card>
+    );
+  return (
+    <SeasonRoster
+      key={season.id}
+      season={season}
+      eligibilityByUser={
+        canManage && !season.readOnly && !selectedSeasonId ? eligibilityByUser : undefined
+      }
+      members={members}
+      canManage={canManage}
+      impersonatorId={impersonatorId}
+      viewerId={viewerId}
+    />
+  );
+}
+
+export function RosterTable(props: RosterTableProps) {
+  const { season, members, ownMember, seasons, selectedSeasonId, canManage } = props;
   return (
     <main
       id="main-content"
@@ -571,56 +651,7 @@ export function RosterTable({
           </AlertDescription>
         </Alert>
       )}
-      {!season && !ownMember && (
-        <Card className="mt-8">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarDays aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>No active season is configured yet.</EmptyTitle>
-              <EmptyDescription>
-                A roster will be available once a current season is set up.
-              </EmptyDescription>
-            </EmptyHeader>
-            {canManage && (
-              <Button asChild variant="outline">
-                <Link href="/seasons">Manage seasons</Link>
-              </Button>
-            )}
-          </Empty>
-        </Card>
-      )}
-
-      {ownMember ? (
-        <MembershipSummary member={ownMember} />
-      ) : season && members.length === 0 ? (
-        <Card className="mt-8">
-          <Empty className="py-16">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Users aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>No one has joined this season yet.</EmptyTitle>
-              <EmptyDescription>
-                Members will appear here when they join the current season.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </Card>
-      ) : season ? (
-        <SeasonRoster
-          key={season.id}
-          season={season}
-          eligibilityByUser={
-            canManage && !season.readOnly && !selectedSeasonId ? eligibilityByUser : undefined
-          }
-          members={members}
-          canManage={canManage}
-          impersonatorId={impersonatorId}
-          viewerId={viewerId}
-        />
-      ) : null}
+      <RosterContent {...props} />
     </main>
   );
 }
