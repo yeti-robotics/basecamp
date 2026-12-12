@@ -8,11 +8,7 @@ export default async function BotSettingsPage() {
   const status = await getBotStatus();
   return (
     <div className="min-h-svh bg-background">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-5xl space-y-8 px-5 py-9 sm:px-8 sm:py-12"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page space-y-8">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Discord bot settings</h1>
         </div>

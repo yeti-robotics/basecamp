@@ -47,11 +47,7 @@ export function SeasonManager({
     router.refresh();
   }
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto w-full max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={typographyVariants({ variant: 'h2' })}>Seasons</h1>
         {canCreate && !empty && !editor && (

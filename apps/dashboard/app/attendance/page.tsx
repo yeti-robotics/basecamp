@@ -49,11 +49,7 @@ export default async function AttendancePage({
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
         <header>
           <h1 className="text-3xl font-semibold tracking-tight">Attendance</h1>
         </header>
