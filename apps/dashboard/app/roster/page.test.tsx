@@ -3,6 +3,7 @@ import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile, getRosterView } from '../../lib/roster';
 import RosterPage from './page';
+import { RosterTable } from './RosterTable';
 
 vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
 vi.mock('../../lib/roster', () => ({
@@ -10,7 +11,7 @@ vi.mock('../../lib/roster', () => ({
   getRosterView: vi.fn(),
 }));
 vi.mock('./RosterTable', () => ({
-  RosterTable: () => <h1>Roster</h1>,
+  RosterTable: vi.fn(() => <h1>Roster</h1>),
 }));
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((path: string) => {
@@ -59,9 +60,33 @@ it('sends members without a preferred name to onboarding before loading the rost
   expect(getRosterView).not.toHaveBeenCalled();
 });
 
-it('uses the roster response and does not request the profile again', async () => {
-  render(await RosterPage({ searchParams: Promise.resolve({}) }));
+it('loads the selected season and supplies the signed-in viewer to the roster', async () => {
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
 
   expect(screen.getByRole('heading', { name: 'Roster' })).toBeInTheDocument();
+  expect(getRosterView).toHaveBeenCalledExactlyOnceWith(3);
+  expect(vi.mocked(RosterTable).mock.calls[0]?.[0]).toMatchObject({
+    viewerId: session.user.id,
+    impersonatorId: undefined,
+    canManage: false,
+    ownMember: { userId: session.user.id, name: session.user.name },
+  });
   expect(getMemberProfile).toHaveBeenCalledTimes(1);
+});
+
+it('does not offer current roster edits when the requested past season failed to load', async () => {
+  (getRosterView as Mock).mockResolvedValue({
+    canManage: true,
+    season: { id: 4, name: 'Current season' },
+    members: [],
+    ownMember: null,
+  });
+
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
+
+  expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByRole('link', { name: 'Reload roster' })).toHaveAttribute(
+    'href',
+    '/roster?seasonId=3',
+  );
 });

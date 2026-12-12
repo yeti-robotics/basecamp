@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
-import { user } from '../database/schema/auth.js';
+import { account, user } from '../database/schema/auth.js';
 import type { SeasonRole, StudentExperience } from '../database/schema/enums.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
@@ -24,6 +24,7 @@ export interface RosterMember {
   userId: string;
   name: string;
   preferredName: string | null;
+  linkedProviders?: string[];
   image: string | null;
   role: string;
   studentExperience: string | null;
@@ -31,6 +32,11 @@ export interface RosterMember {
   suspended: boolean | null;
   joinedAt: Date;
   removedAt: Date | null;
+}
+
+interface RosterOptions {
+  includeRemoved: boolean;
+  includeLinkedProviders: boolean;
 }
 
 export interface MembershipCorrection {
@@ -115,7 +121,7 @@ export class RosterService {
     return memberships[0] ?? null;
   }
 
-  async currentRoster(includeRemoved = false, now = new Date()) {
+  async currentRoster(options: RosterOptions, now = new Date()) {
     const localToday = localDateInTimeZone(now, this.timeZone());
     const currentSeasons = await this.database.db
       .select({
@@ -129,11 +135,11 @@ export class RosterService {
       .limit(1);
     const season = currentSeasons[0] ?? null;
     if (!season) return { season: null, members: [] as RosterMember[] };
-    const members = await this.membersForSeason(season.id, includeRemoved);
+    const members = await this.membersForSeason(season.id, options);
     return { season, members };
   }
 
-  async seasonRoster(seasonId: number, includeRemoved = false, now = new Date()) {
+  async seasonRoster(seasonId: number, options: RosterOptions, now = new Date()) {
     const [season] = await this.database.db
       .select({
         id: seasons.id,
@@ -148,7 +154,7 @@ export class RosterService {
     const localToday = localDateInTimeZone(now, this.timeZone());
     if (season.endsOn >= localToday)
       throw new BadRequestException('Only past seasons are available here');
-    const members = await this.membersForSeason(seasonId, includeRemoved);
+    const members = await this.membersForSeason(seasonId, options);
     return { season: { ...season, readOnly: true }, members };
   }
 
@@ -366,7 +372,7 @@ export class RosterService {
 
   private async membersForSeason(
     seasonId: number,
-    includeRemoved: boolean,
+    { includeRemoved, includeLinkedProviders }: RosterOptions,
   ): Promise<RosterMember[]> {
     const conditions = [eq(season_memberships.season_id, seasonId)];
     if (!includeRemoved) conditions.push(eq(season_memberships.state, 'active'));
@@ -377,6 +383,17 @@ export class RosterService {
         name: user.name,
         preferredName: user.preferredName,
         image: user.image,
+        // Keep one row per membership, even for users with several linked identities.
+        // Local password credentials are not external connections.
+        ...(includeLinkedProviders && {
+          linkedProviders: sql<string[]>`array(
+            select distinct ${account.providerId}
+            from ${account}
+            where ${account.userId} = ${user.id}
+              and ${account.providerId} <> 'credential'
+            order by ${account.providerId}
+          )`,
+        }),
         role: season_memberships.role,
         studentExperience: season_memberships.student_experience,
         state: season_memberships.state,

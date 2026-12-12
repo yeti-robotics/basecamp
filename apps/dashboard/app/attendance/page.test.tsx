@@ -113,7 +113,7 @@ it('loads records for the search filters and offers active members to add', asyn
   expect(memberOptions).toEqual(['Ada Lovelace', 'Grace Hopper']);
 });
 
-it('identifies members by preferred and Discord names when adding a record', async () => {
+it('identifies members by preferred and account names when adding a record', async () => {
   (getRosterView as Mock).mockResolvedValue({
     members: [{ ...member('student-1', 'Ada Lovelace'), preferredName: 'Sam Rivers' }],
   });
@@ -122,9 +122,7 @@ it('identifies members by preferred and Discord names when adding a record', asy
   fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
 
-  expect(
-    screen.getByRole('option', { name: 'Sam Rivers (Discord: Ada Lovelace)' }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Sam Rivers (Ada Lovelace)' })).toBeInTheDocument();
 });
 
 it('tells members without mentor access where their own hours are', async () => {

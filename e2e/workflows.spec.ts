@@ -132,7 +132,8 @@ test('an approved maintainer can view the dashboard as a student and switch back
   const unapproved = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
     await signIn(unapproved, 'admin', { returnTo: '/roster' });
-    await expect(unapproved.getByRole('button', { name: /View as user/ })).toHaveCount(0);
+    await unapproved.getByRole('button', { name: 'Actions for Credit Student' }).click();
+    await expect(unapproved.getByRole('menuitem', { name: /View as user/ })).toHaveCount(0);
     const denied = await unapproved.request.post('/api/auth/admin/impersonate-user', {
       headers: { origin: baseURL! },
       data: { userId: 'credit-student' },
@@ -144,7 +145,10 @@ test('an approved maintainer can view the dashboard as a student and switch back
 
   await signIn(page, 'mentor', { returnTo: '/roster' });
   const target = page.getByRole('row', { name: /Credit Student/ });
-  await target.getByRole('button', { name: 'View as user: Credit Student' }).click();
+  const actions = target.getByRole('button', { name: 'Actions for Credit Student' });
+  const viewAs = page.getByRole('menuitem', { name: 'View as user: Credit Student' });
+  await actions.click();
+  await viewAs.click();
   await expect(page).toHaveURL('/');
   const banner = page.getByRole('region', { name: 'Impersonation' });
   await expect(banner).toContainText('Viewing as Credit Student');
@@ -161,7 +165,8 @@ test('an approved maintainer can view the dashboard as a student and switch back
   await expect(page).toHaveURL('/roster');
   await expect(banner).toHaveCount(0);
   await expect(page.locator('[data-slot=sidebar-footer]')).toContainText('Fixture Mentor');
-  await expect(target.getByRole('button', { name: 'View as user: Credit Student' })).toBeVisible();
+  await actions.click();
+  await expect(viewAs).toBeVisible();
 });
 
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
@@ -258,9 +263,174 @@ test('first sign-in adds an active Rookie Student to the mentor’s roster', asy
   const member = page
     .getByRole('row')
     .filter({ has: page.getByText('New Student', { exact: true }) });
-  for (const assignment of ['Student', 'Rookie', 'Active']) {
+  for (const assignment of ['Student', 'Rookie']) {
     await expect(member.getByRole('cell', { name: assignment, exact: true })).toBeVisible();
   }
+});
+
+test('a Team Admin changes roles for the selected roster members and can read them after reloading', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const selectedNames = ['Correction Student', 'Export Student'];
+  const member = (name: string) =>
+    page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+
+  const search = page.getByRole('searchbox', { name: 'Search members' });
+  await search.fill('student');
+  for (const name of selectedNames) {
+    await expect(member(name).getByRole('cell', { name: 'Student', exact: true })).toBeVisible();
+    await member(name)
+      .getByRole('checkbox', { name: `Select ${name}` })
+      .check();
+  }
+  await page.getByRole('button', { name: 'Edit roles' }).click();
+  const editor = page.getByRole('dialog', { name: 'Assign role' });
+  await editor.getByRole('combobox', { name: 'Role' }).click();
+  await page.getByRole('option', { name: 'Student Leader', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save assignments' }).click();
+  await expect(editor).toBeHidden();
+  await expect(search).toHaveValue('student');
+
+  for (const name of selectedNames) {
+    await expect(
+      member(name).getByRole('cell', { name: 'Student Leader', exact: true }),
+    ).toBeVisible();
+  }
+  await page.reload();
+  for (const name of selectedNames) {
+    await expect(
+      member(name).getByRole('cell', { name: 'Student Leader', exact: true }),
+    ).toBeVisible();
+  }
+  await expect(
+    member('Credit Student').getByRole('cell', { name: 'Student', exact: true }),
+  ).toBeVisible();
+});
+
+test('a Team Admin can discard an individual edit and save an experience change', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const member = page.getByRole('row', { name: /Correction Student/ });
+  const editor = page.getByRole('dialog', { name: 'Edit member' });
+  const experience = editor.getByRole('combobox', { name: 'Experience' });
+  const chooseVeteran = async () => {
+    await experience.click();
+    await page.getByRole('option', { name: 'Veteran', exact: true }).click();
+  };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await member.getByRole('button', { name: 'Correction Student', exact: true }).click();
+  await expect(experience).toHaveText('Rookie');
+  await chooseVeteran();
+  await expect(editor.getByRole('button', { name: 'Save assignment' })).toBeInViewport();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  await confirm.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(editor.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(experience).toHaveText('Veteran');
+  await page.keyboard.press('Escape');
+  await confirm.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(editor).toBeHidden();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await member.getByRole('button', { name: 'Edit Correction Student' }).click();
+  await expect(experience).toHaveText('Rookie');
+  await chooseVeteran();
+  await editor.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(editor).toBeHidden();
+  const veteran = member.getByRole('cell', { name: 'Veteran', exact: true });
+  await expect(veteran).toBeVisible();
+  await page.reload();
+  await expect(veteran).toBeVisible();
+});
+
+test('the roster shows connected provider names only to Team Admins', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const roster = page.getByRole('table');
+  const credit = roster.getByRole('row', { name: /Credit Student/ });
+  await expect(credit.getByText('Credit Student', { exact: true })).toHaveCount(1);
+  await expect(roster.getByText(/^Discord:/)).toHaveCount(0);
+
+  const editor = page.getByRole('dialog', { name: 'Edit member' });
+  await credit.getByRole('button', { name: 'Credit Student', exact: true }).click();
+  await editor.getByText('Connected accounts', { exact: true }).click();
+  await expect(editor.getByText('Discord', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toBeHidden();
+  await roster.getByRole('button', { name: 'Correction Student', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await expect(editor.getByText('Connected accounts', { exact: true })).toHaveCount(0);
+
+  const path = '/api/roster/current';
+  const response = await page.request.get(`${path}?includeRemoved=true`);
+  expect(response.ok()).toBe(true);
+  const { members } = (await response.json()) as {
+    members: { userId: string; linkedProviders?: string[] }[];
+  };
+  expect(members.find(({ userId }) => userId === 'credit-student')?.linkedProviders).toEqual([
+    'discord',
+  ]);
+  expect(members.filter(({ userId }) => userId === 'export')).toMatchObject([
+    { linkedProviders: ['github', 'google'] },
+  ]);
+  expect(members.find(({ userId }) => userId === 'edit')?.linkedProviders).toEqual([]);
+  expect(JSON.stringify(members)).not.toMatch(/"[\w_]*(?:token|account_?id)[\w_]*"\s*:/i);
+
+  const mentor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(mentor, 'mentor', { returnTo: '/roster' });
+    const response = await mentor.request.get(path);
+    expect(response.ok()).toBe(true);
+    const { members } = await response.json();
+    expect(members).toContainEqual(expect.objectContaining({ userId: 'credit-student' }));
+    expect(JSON.stringify(members)).not.toMatch(/"linkedProviders"\s*:/);
+  } finally {
+    await mentor.close();
+  }
+});
+
+test('a Team Admin can change season membership and account access independently', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const member = page.getByRole('row', { name: /Credit Student/ });
+  const enabled = member.getByText('Enabled', { exact: true });
+  const suspended = member.getByRole('cell', { name: 'Suspended', exact: true });
+  const change = async (action: string, reason?: string) => {
+    await member.getByRole('button', { name: 'Actions for Credit Student' }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+    const confirmation = page.getByRole('alertdialog');
+    if (reason) await confirmation.getByRole('textbox', { name: 'Optional reason' }).fill(reason);
+    await confirmation.getByRole('button', { name: action, exact: true }).click();
+    await expect(confirmation).toBeHidden();
+  };
+
+  await change('Suspend account access', 'Review account access');
+  await expect(suspended).toBeVisible();
+  await page.reload();
+  await expect(suspended).toBeVisible();
+  await change('Restore account access');
+  await expect(enabled).toBeVisible();
+
+  await change('Remove from season', 'No longer participating this season');
+  await expect(member).toBeHidden();
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Membership status' }).click();
+  await page.getByRole('option', { name: 'Removed members', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(member.getByText('Removed', { exact: true })).toBeVisible();
+  await change('Restore to season');
+  await expect(member).toBeHidden();
+  await page.reload();
+  await expect(member).toBeVisible();
 });
 
 test('a student completes onboarding and facility attendance on a phone', async ({

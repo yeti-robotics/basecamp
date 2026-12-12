@@ -58,7 +58,7 @@ UPDATE "user" SET role = 'local_maintainer'
 WHERE id = '<Basecamp user ID>' AND (role IS NULL OR role = 'user');
 ```
 
-Set `BASECAMP_LOCAL_IMPERSONATION=true` in `apps/api/.env.local` and restart the API. The feature requires a loopback `BETTER_AUTH_URL` and is disabled under `NODE_ENV=production`. Use **View as user** in the current roster, then **Stop impersonating** in the banner to return to your account. To remove a maintainer’s approval, reset their `local_maintainer` role to `user` in the local database. Sessions already started last until stopped or expired. Better Auth expires them after one hour.
+Set `BASECAMP_LOCAL_IMPERSONATION=true` in `apps/api/.env.local` and restart the API. The feature requires a loopback `BETTER_AUTH_URL` and is disabled under `NODE_ENV=production`. Open the member’s **…** menu in the current roster and choose **View as user**, then **Stop impersonating** in the banner to return to your account. To remove a maintainer’s approval, reset their `local_maintainer` role to `user` in the local database. Sessions already started last until stopped or expired. Better Auth expires them after one hour.
 
 ## Develop and deploy
 
