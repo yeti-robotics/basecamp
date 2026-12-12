@@ -49,4 +49,15 @@ SELECT id, 'Outreach credit UI rehearsal', 'School', date_trunc('minute', now())
 FROM seasons;
 INSERT INTO outreach_registrations (event_id, user_id, registered_at)
 SELECT id, 'credit-student', now() - interval '7 days' FROM events WHERE name = 'Outreach credit UI rehearsal';
+
+-- Persist sessions without running the sign-in hook, like accounts already signed in at rollover.
+INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email, banned) VALUES
+  ('rollover-student', 'Rollover Student', 'Rollover Student', 'Rollover', 'Student', 'rollover@example.invalid', false),
+  ('suspended-session', 'Suspended Student', 'Suspended Student', 'Suspended', 'Student', 'suspended@example.invalid', true);
+INSERT INTO account (id, account_id, provider_id, user_id, access_token, scope, updated_at)
+VALUES ('rollover-discord', '100000000000000007', 'discord', 'rollover-student',
+        'rollover-student', 'guilds.members.read', now());
+INSERT INTO session (id, user_id, token, expires_at, updated_at) VALUES
+  ('rollover-fixture', 'rollover-student', 'rollover-fixture', now() + interval '1 day', now()),
+  ('suspended-fixture', 'suspended-session', 'suspended-fixture', now() + interval '1 day', now());
 COMMIT;

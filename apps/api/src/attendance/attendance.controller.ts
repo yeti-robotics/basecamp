@@ -9,15 +9,15 @@ import {
   InternalServerErrorException,
   Post,
   Req,
-  UnauthorizedException,
   UnsupportedMediaTypeException,
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { IsString, Matches } from 'class-validator';
 import type { Request } from 'express';
-import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceWebThrottlerGuard } from './attendance-web-throttler.guard.js';
@@ -29,11 +29,6 @@ class AttendanceCodeDto {
 }
 
 const codeBody = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true });
-
-function actorId(request: AuthenticatedRequest): string {
-  if (!request.authUserId) throw new UnauthorizedException();
-  return request.authUserId;
-}
 
 function attendanceError(error: Error): Error {
   if (error instanceof ForbiddenException) {
@@ -55,15 +50,14 @@ function attendanceError(error: Error): Error {
   }
 }
 
-function submissionActor(request: AuthenticatedRequest): string {
-  const userId = actorId(request);
+function requireJson(request: Request): void {
   if (!request.is('application/json')) {
     throw new UnsupportedMediaTypeException('Send the attendance code as JSON');
   }
-  return userId;
 }
 
 @Controller('api/attendance')
+@UseGuards(ActiveAccountGuard)
 export class AttendanceController {
   constructor(
     private readonly memberContext: MemberContextService,
@@ -72,38 +66,45 @@ export class AttendanceController {
 
   @Get('overview')
   @Header('Cache-Control', 'private, no-store')
-  async overview(@Req() request: Request) {
-    const userId = await this.memberContext.authenticate(request.headers);
+  async overview(@Session() session: UserSession) {
+    const userId = await this.memberContext.ensureMembership(session);
     return this.attendance.overview(userId);
   }
 
   @Get('session')
-  @UseGuards(SessionGuard)
   @Header('Cache-Control', 'private, no-store')
-  async currentSession(@Req() request: AuthenticatedRequest) {
-    const result = await this.attendance.currentSessionForWebUser(actorId(request));
+  async currentSession(@Session() session: UserSession) {
+    const result = await this.attendance.currentSessionForWebUser(session.user.id);
     if (result.isErr()) throw attendanceError(result.error);
     return { checkedInAt: result.value?.checkedInAt ?? null };
   }
 
   @Post('check-in')
-  @UseGuards(SessionGuard, AttendanceWebThrottlerGuard)
+  @UseGuards(AttendanceWebThrottlerGuard)
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
-  async checkIn(@Req() request: AuthenticatedRequest, @Body(codeBody) body: AttendanceCodeDto) {
-    const userId = submissionActor(request);
-    const result = await this.attendance.signInForWebUser(userId, body.code);
+  async checkIn(
+    @Session() session: UserSession,
+    @Req() request: Request,
+    @Body(codeBody) body: AttendanceCodeDto,
+  ) {
+    requireJson(request);
+    const result = await this.attendance.signInForWebUser(session.user.id, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed in successfully' };
   }
 
   @Post('check-out')
-  @UseGuards(SessionGuard, AttendanceWebThrottlerGuard)
+  @UseGuards(AttendanceWebThrottlerGuard)
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
-  async checkOut(@Req() request: AuthenticatedRequest, @Body(codeBody) body: AttendanceCodeDto) {
-    const userId = submissionActor(request);
-    const result = await this.attendance.signOutForWebUser(userId, body.code);
+  async checkOut(
+    @Session() session: UserSession,
+    @Req() request: Request,
+    @Body(codeBody) body: AttendanceCodeDto,
+  ) {
+    requireJson(request);
+    const result = await this.attendance.signOutForWebUser(session.user.id, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed out successfully' };
   }

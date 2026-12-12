@@ -8,101 +8,92 @@ import {
   Patch,
   Post,
   Put,
-  Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { type OpportunityInput, OutreachService } from './outreach.service.js';
 import type { CreditInput } from './outreach-credit.js';
 
 @Controller('api/outreach')
-@UseGuards(SessionGuard)
+@UseGuards(ActiveAccountGuard)
 export class OutreachController {
   constructor(private readonly outreach: OutreachService) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  list(@Req() request: AuthenticatedRequest) {
-    return this.outreach.list(this.actor(request));
+  list(@Session() session: UserSession) {
+    return this.outreach.list(session.user.id);
   }
 
   @Post()
-  create(@Req() request: AuthenticatedRequest, @Body() input: OpportunityInput) {
-    return this.outreach.save(this.actor(request), input);
+  create(@Session() session: UserSession, @Body() input: OpportunityInput) {
+    return this.outreach.save(session.user.id, input);
   }
 
   @Put(':id')
   edit(
-    @Req() request: AuthenticatedRequest,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Body() input: OpportunityInput,
   ) {
-    return this.outreach.save(this.actor(request), input, id);
+    return this.outreach.save(session.user.id, input, id);
   }
 
   @Post(':id/cancel')
-  cancel(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.outreach.cancel(this.actor(request), id);
+  cancel(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.cancel(session.user.id, id);
   }
 
   @Post(':id/register')
-  register(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.outreach.register(this.actor(request), id);
+  register(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.register(session.user.id, id);
   }
 
   @Post(':id/withdraw')
-  withdraw(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.outreach.withdraw(this.actor(request), id);
+  withdraw(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.withdraw(session.user.id, id);
   }
 
   @Get(':id/participants')
   @Header('Cache-Control', 'private, no-store')
-  participants(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.outreach.participants(this.actor(request), id);
+  participants(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.participants(session.user.id, id);
   }
 
   @Post(':id/participants/:userId')
   manageParticipant(
-    @Req() request: AuthenticatedRequest,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId') userId: string,
     @Body('registered') registered: unknown,
   ) {
-    return this.outreach.manageParticipant(this.actor(request), id, userId, registered);
+    return this.outreach.manageParticipant(session.user.id, id, userId, registered);
   }
 
   @Get(':id/eligible-participants')
   @Header('Cache-Control', 'private, no-store')
-  eligibleParticipants(
-    @Req() request: AuthenticatedRequest,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
-    return this.outreach.eligibleParticipants(this.actor(request), id);
+  eligibleParticipants(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.outreach.eligibleParticipants(session.user.id, id);
   }
 
   @Post(':id/participants/:userId/credit')
   approve(
-    @Req() request: AuthenticatedRequest,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId') userId: string,
     @Body() input: CreditInput,
   ) {
-    return this.outreach.credit(this.actor(request), id, userId, input, false);
+    return this.outreach.credit(session.user.id, id, userId, input, false);
   }
 
   @Patch(':id/participants/:userId/credit')
   correct(
-    @Req() request: AuthenticatedRequest,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Param('userId') userId: string,
     @Body() input: CreditInput,
   ) {
-    return this.outreach.credit(this.actor(request), id, userId, input, true);
-  }
-
-  private actor(request: AuthenticatedRequest) {
-    if (!request.authUserId) throw new UnauthorizedException();
-    return request.authUserId;
+    return this.outreach.credit(session.user.id, id, userId, input, true);
   }
 }
