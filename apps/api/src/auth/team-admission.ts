@@ -95,44 +95,46 @@ async function hasInviteApproval(db: Reader, userId: string) {
 
 // Better Auth has committed the local identity and session, but hasn't issued the cookie yet.
 // Serialize with policy updates so a concurrent change either rejects or revokes this session.
-export async function confirmLogin(db: AppDatabase, userId: string, grant: LoginGrant) {
-  return db.transaction(async (tx) => {
-    const current = await readAdmissionSettings(tx, 'share');
-    if (
-      current.policy !== grant.policy ||
-      (grant.policy === 'guild' && current.guildId !== grant.guildId)
-    )
-      return false;
-    const [linked] = await tx
-      .select({ banned: user.banned, guildDenials: account.guildDenials })
-      .from(account)
-      .innerJoin(user, eq(user.id, account.userId))
-      .where(and(linkedDiscord(grant.discordId), eq(account.userId, userId)))
-      .for('share')
-      .limit(1);
-    if (!linked || linked.banned) return false;
-    if (grant.policy === 'guild') {
-      if (linked.guildDenials !== grant.guildDenials) return false;
-      // Evidence for the last-admin check only. Every guild login still verifies remotely.
-      await tx.insert(admissionApprovals).values({ userId, policy: 'guild' }).onConflictDoNothing();
-      return true;
-    }
-    if (await hasInviteApproval(tx, userId)) return true;
-
-    const [consumed] = await tx
-      .delete(admissionInvitations)
-      .where(liveInvitation(grant.discordId))
-      .returning();
-    if (!consumed) return hasInviteApproval(tx, userId);
-    await tx.insert(admissionApprovals).values({ userId, policy: 'invite' });
-    await tx.insert(rosterAudit).values({
-      actor_user_id: userId,
-      subject_user_id: userId,
-      action: 'invitation_accepted',
-      after: { discordId: grant.discordId },
-    });
+export async function confirmLogin(
+  tx: Pick<AppDatabase, 'select' | 'insert' | 'delete'>,
+  userId: string,
+  grant: LoginGrant,
+) {
+  const current = await readAdmissionSettings(tx, 'share');
+  if (
+    current.policy !== grant.policy ||
+    (grant.policy === 'guild' && current.guildId !== grant.guildId)
+  )
+    return false;
+  const [linked] = await tx
+    .select({ banned: user.banned, guildDenials: account.guildDenials })
+    .from(account)
+    .innerJoin(user, eq(user.id, account.userId))
+    .where(and(linkedDiscord(grant.discordId), eq(account.userId, userId)))
+    .for('share')
+    .limit(1);
+  if (!linked || linked.banned) return false;
+  if (grant.policy === 'guild') {
+    if (linked.guildDenials !== grant.guildDenials) return false;
+    // Evidence for the last-admin check only. Every guild login still verifies remotely.
+    await tx.insert(admissionApprovals).values({ userId, policy: 'guild' }).onConflictDoNothing();
     return true;
+  }
+  if (await hasInviteApproval(tx, userId)) return true;
+
+  const [consumed] = await tx
+    .delete(admissionInvitations)
+    .where(liveInvitation(grant.discordId))
+    .returning();
+  if (!consumed) return hasInviteApproval(tx, userId);
+  await tx.insert(admissionApprovals).values({ userId, policy: 'invite' });
+  await tx.insert(rosterAudit).values({
+    actor_user_id: userId,
+    subject_user_id: userId,
+    action: 'invitation_accepted',
+    after: { discordId: grant.discordId },
   });
+  return true;
 }
 
 export function teamSeasonAdmission(

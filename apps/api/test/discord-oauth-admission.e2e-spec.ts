@@ -22,8 +22,6 @@ vi.mock('@better-auth/drizzle-adapter', () => ({
 const settings = {
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:8000',
-  DISCORD_CLIENT_ID: 'test-client-id',
-  DISCORD_CLIENT_SECRET: 'test-client-secret',
 };
 const discordProfile = {
   id: '123456789012345678',
@@ -70,9 +68,16 @@ describe('Discord OAuth admission callback', () => {
 
     const config = new ConfigService(settings);
     const admission = new DiscordAdmissionService(vi.fn(), fetcher);
-    auth = createAuth({} as AppDatabase, config, admission, {
-      isDiscordIdentitySuspended: async () => false,
-    });
+    auth = createAuth(
+      {} as AppDatabase,
+      config,
+      admission,
+      {
+        isDiscordIdentitySuspended: async () => false,
+      },
+      { clientId: 'test-client-id', clientSecret: 'test-client-secret', pendingVersion: null },
+      { confirm: vi.fn(), isCurrent: async () => true },
+    );
     const module = await Test.createTestingModule({ imports: [AuthHttpModule] })
       .overrideProvider(AUTH)
       .useValue(auth)

@@ -3,6 +3,7 @@ import type { AdmissionPolicy, AdmissionSettings } from '@repo/contracts/admissi
 import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
+import { DiscordOAuthSettings } from '../auth/discord-oauth-settings.js';
 import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import { canSignInByInvitation, readAdmissionSettings } from '../auth/team-admission.js';
@@ -44,12 +45,27 @@ export class AdmissionService {
     private readonly database: DatabaseService,
     private readonly access: AccessService,
     private readonly linkedAdmission: LinkedDiscordAdmissionService,
+    private readonly oauth: DiscordOAuthSettings,
   ) {}
 
   status(actor: Actor) {
     return this.database.db.transaction(async (tx) =>
       view(tx, await this.authorize(tx, actor, 'share')),
     );
+  }
+
+  oauthStatus(actor: Actor) {
+    return this.database.db.transaction(async (tx) => {
+      await this.authorize(tx, actor, 'share');
+      return this.oauth.status(tx);
+    });
+  }
+
+  stageOAuth(actor: Actor, credentials: { clientId: string; clientSecret: string }) {
+    return this.database.db.transaction(async (tx) => {
+      await this.authorize(tx, actor, 'update');
+      return this.oauth.stage(tx, actor.userId, credentials);
+    });
   }
 
   async setPolicy(actor: Actor, policy: AdmissionPolicy) {

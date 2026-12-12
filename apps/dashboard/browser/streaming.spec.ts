@@ -20,6 +20,13 @@ async function timings(
 const cases = [
   [
     '/settings/discord',
+    'access/admission/oauth',
+    '#discord-server-id',
+    '#discord-client-id',
+    'Loading OAuth credentials',
+  ],
+  [
+    '/settings/discord',
     'access/admission',
     '#bot-enabled',
     '#discord-server-id',

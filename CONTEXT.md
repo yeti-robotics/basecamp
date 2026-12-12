@@ -74,7 +74,7 @@ A new season starts with an empty roster, except when first-season setup assigns
 
 ## Admission
 
-Team Admins configure the verified Discord server and optional bot in **Administration → Discord**. They choose the admission rule in **Administration → Admission settings**. Each invitation targets one Discord user ID and expires after seven days. Basecamp records approval against the local user when they sign in. Approval carries across seasons. A season removal still prevents rejoining that season, and suspension prevents sign-in under either rule.
+Team Admins configure the verified Discord server and optional bot in **Administration → Discord**. A fresh Team Admin sign-in after an API restart confirms staged OAuth credentials and revokes other sessions. Operators provision and recover the encrypted credentials outside the portal. Team Admins choose the admission rule in **Administration → Admission settings**. Each invitation targets one Discord user ID and expires after seven days. Basecamp records approval against the local user when they sign in. Approval carries across seasons. A season removal still prevents rejoining that season, and suspension prevents sign-in under either rule.
 
 ## Roster access
 

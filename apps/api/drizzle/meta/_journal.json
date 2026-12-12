@@ -204,6 +204,13 @@
       "when": 1797116959881,
       "tag": "0028_discord_server",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797117209411,
+      "tag": "0029_discord_oauth",
+      "breakpoints": true
     }
   ]
 }

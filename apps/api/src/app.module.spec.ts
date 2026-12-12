@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DiscordOAuthSettings } from './auth/discord-oauth-settings.js';
 import { BotContextFactory } from './bot/bot-context.factory.js';
 import { BotRuntimeService } from './bot/bot-runtime.service.js';
 import { BotSettingsStore } from './bot/bot-settings.store.js';
@@ -16,8 +17,7 @@ describe('AppModule', () => {
     'BETTER_AUTH_URL',
     'ATTENDANCE_TOTP_SECRET',
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
+    'BOT_SETTINGS_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
     'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
@@ -33,8 +33,7 @@ describe('AppModule', () => {
       BETTER_AUTH_URL: 'http://localhost:3000',
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      DISCORD_CLIENT_ID: 'client-id',
-      DISCORD_CLIENT_SECRET: 'client-secret',
+      BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
       BASECAMP_TIME_ZONE: 'America/New_York',
       DISCORD_DEVELOPMENT_GUILD_ID: ' ',
@@ -63,6 +62,14 @@ describe('AppModule', () => {
 
     const { AppModule } = await import('./app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue({
+        load: async () => ({
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          pendingVersion: null,
+        }),
+      })
       .overrideProvider(BotSettingsStore)
       .useValue({ load: vi.fn().mockResolvedValue({ enabled: false, tokenCiphertext: null }) })
       .compile();
@@ -76,6 +83,14 @@ describe('AppModule', () => {
   it('serves health when a saved bot token fails during startup', async () => {
     const { AppModule } = await import('./app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue({
+        load: async () => ({
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          pendingVersion: null,
+        }),
+      })
       .overrideProvider(BotSettingsStore)
       .useValue({
         load: vi.fn().mockResolvedValue({ enabled: true, tokenCiphertext: 'ciphertext' }),

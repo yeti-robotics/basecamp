@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -50,22 +49,16 @@ export function ServerForm({ guildId, policy }: Pick<AdmissionSettings, 'guildId
 
   return (
     <Card>
-      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5">
-          <CardTitle>Discord OAuth</CardTitle>
-          <CardDescription>
-            {policy === 'guild'
-              ? 'People must belong to this server to sign in.'
-              : 'Admission is by invitation. Members can sign in without joining this server.'}{' '}
-            <Link
-              href="/settings/admission"
-              className="text-foreground underline underline-offset-4"
-            >
-              Admission settings
-            </Link>
-          </CardDescription>
-        </div>
-        <Badge variant="outline">Configured</Badge>
+      <CardHeader>
+        <CardTitle>Discord server</CardTitle>
+        <CardDescription>
+          {policy === 'guild'
+            ? 'People must belong to this server to sign in.'
+            : 'Admission is by invitation. Members can sign in without joining this server.'}{' '}
+          <Link href="/settings/admission" className="text-foreground underline underline-offset-4">
+            Admission settings
+          </Link>
+        </CardDescription>
       </CardHeader>
       <CardContent className="border-t pt-5">
         <form className="space-y-4" onSubmit={submitForm(form)}>

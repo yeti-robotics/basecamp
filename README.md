@@ -33,9 +33,9 @@ The dashboard reads `BASECAMP_TIME_ZONE` at build time from the environment or t
 
 PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an explicit offset to the API. Responses use UTC. Calendar dates such as season boundaries remain `YYYY-MM-DD`. During a daylight saving change, skipped times are rejected and repeated times use the earlier occurrence. See the [date and time zone convention](docs/time-zones.md).
 
-In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server’s ID for the one-time setup command below. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
+In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Have the application’s client ID and secret ready for the initial database setup. With Discord Developer Mode on, copy your test server’s ID for the one-time setup command below. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
 
-Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
+Run `openssl rand -base64 32` three times to generate separate values for `BETTER_AUTH_SECRET`, `ATTENDANCE_DISPLAY_SESSION_SECRET` and `BOT_SETTINGS_ENCRYPTION_KEY`. Back up the encryption key separately from the database. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
 
 ```sh
 python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
@@ -48,8 +48,12 @@ docker compose up -d postgres
 pnpm --filter api db:migrate
 # Once per new database, replace the placeholder with the Discord server ID.
 node --env-file=apps/api/.env.local apps/api/scripts/set-discord-server.ts '<server-id>'
+# Supply the client ID as an argument and enter the secret at the hidden prompt.
+python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | node --env-file=apps/api/.env.local apps/api/scripts/recover-discord-oauth.ts set '<client-id>'
 pnpm dev
 ```
+
+If your API configuration is in `.env`, adjust both file paths. The setup commands are for a fresh database. Running `set` again replaces the credentials and signs everyone out. For routine changes, use **Administration → Discord → Sign-in**. See [rotation and recovery](apps/api/README.md#discord-oauth-rotation-and-recovery).
 
 If the migration runs before Postgres is ready, check with `docker compose exec postgres pg_isready -U basecamp -d basecamp` and retry. Apply pending migrations after pulling changes that include new ones. Check which database your checkout uses before running migrations. [Worktree database setup](docs/worktrees.md#running-multiple-worktrees)
 

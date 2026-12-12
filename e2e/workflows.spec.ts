@@ -1,4 +1,6 @@
+import { fork } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
 import { discordServers } from './fixtures/discord-servers.js';
@@ -1997,6 +1999,11 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
     data: { guildId: discordServers.second },
   });
   expect(changeServer.status()).toBe(403);
+  expect((await page.request.get(`${settings}/oauth`)).status()).toBe(403);
+  const stage = await page.request.put(`${settings}/oauth`, {
+    data: { clientId: '100000000000000011', clientSecret: 'unauthorized' },
+  });
+  expect(stage.status()).toBe(403);
   expect((await page.request.put(settings, { data: { policy: 'invite' } })).status()).toBe(403);
   expect((await page.request.post(invitations, { data: { discordId } })).status()).toBe(403);
   expect((await page.request.delete(`${invitations}/${discordId}`)).status()).toBe(403);
@@ -2202,5 +2209,96 @@ test('a Team Admin changes the Discord server only after membership verification
     expect((await mentor.request.get(membership)).status()).toBe(200);
   } finally {
     await Promise.all([mentor.close(), newcomer.close()]);
+  }
+});
+
+// Run last. Confirmation changes the OAuth client for the entire installation.
+test('a Team Admin stages Discord OAuth credentials without exposing the secret', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const endpoint = '/api/access/admission/oauth';
+  const clientId = '100000000000000010';
+  const pendingClientId = '100000000000000011';
+  const clientSecret = 'synthetic-new-client-secret';
+  await signIn(page, 'admin', { returnTo: '/settings/discord' });
+  const secret = page.getByLabel(/client secret/i);
+  await expect(secret).toHaveValue('');
+  await page.getByLabel(/client ID/i).fill(pendingClientId);
+  await secret.fill(clientSecret);
+  let stageResponse: unknown;
+  await page.route(
+    `**${endpoint}`,
+    async (route) => {
+      // The form leaves successful response bodies unread. Inspect the actual API reply.
+      const response = await route.fetch();
+      stageResponse = await response.json();
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Stage credentials' }).click();
+  const staged = {
+    clientId,
+    pendingClientId,
+    loadedClientId: clientId,
+    pendingLoaded: false,
+    activeLoaded: true,
+  };
+  await expect(page.getByRole('status').filter({ hasText: 'Restart the API' })).toBeVisible();
+  expect(stageResponse).toEqual(staged);
+  await expect(secret).toHaveCount(0);
+  await page.reload();
+  expect(await (await page.request.get(endpoint)).json()).toEqual(staged);
+  await expect(page.getByRole('status').filter({ hasText: 'Restart the API' })).toBeVisible();
+  const html = await page.content();
+  expect(html).not.toContain(clientSecret);
+  expect(html).not.toContain('test-client-secret');
+
+  // Use a second API process to exercise loading the encrypted credentials at startup.
+  const api = fork(new URL('./dist/browser-api.js', import.meta.url), {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  try {
+    const [origin] = await Promise.race([
+      once(api, 'message', { signal: AbortSignal.timeout(15000) }),
+      once(api, 'exit').then(([code]) => {
+        throw new Error(`Restarted API exited with ${code}`);
+      }),
+    ]);
+    expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const loaded = await page.request.get(origin + endpoint);
+    expect(await loaded.json()).toEqual({
+      ...staged,
+      loadedClientId: pendingClientId,
+      pendingLoaded: true,
+      activeLoaded: false,
+    });
+
+    // A fresh OAuth round trip through the restarted API confirms the replacement.
+    const start = await request.post(`${origin}/api/auth/sign-in/social`, {
+      data: { provider: 'discord', callbackURL: baseURL, disableRedirect: true },
+      headers: { origin: baseURL! },
+    });
+    expect(start.status()).toBe(200);
+    const authorization = new URL((await start.json()).url);
+    expect(authorization.searchParams.get('client_id')).toBe(pendingClientId);
+    const callback = new URL('/api/auth/callback/discord', origin);
+    callback.searchParams.set('state', authorization.searchParams.get('state')!);
+    callback.searchParams.set('code', 'admin');
+    const login = await request.get(callback.href, { maxRedirects: 0 });
+    expect(login.status()).toBe(302);
+    expect((await page.request.get(endpoint)).status()).toBe(401);
+    const confirmed = await request.get(origin + endpoint);
+    expect(await confirmed.json()).toEqual({
+      clientId: pendingClientId,
+      pendingClientId: null,
+      loadedClientId: pendingClientId,
+      pendingLoaded: false,
+      activeLoaded: true,
+    });
+  } finally {
+    api.kill();
   }
 });

@@ -24,7 +24,7 @@ Run the API tests with `pnpm --filter api test` or `pnpm --filter api test:e2e`.
 
 The API owns the PostgreSQL connection pool, Better Auth, and database migrations. The API process creates one pool with a maximum of 10 connections, a 5-second connection timeout, and a 30-second idle timeout. The pool closes during Nest application shutdown, so the deployment's total possible connections are the per-process limit multiplied by the number of API instances.
 
-Create `.env.local` from the [API environment example](.env.example). The API also reads `.env` as a fallback. The API validates its environment at startup. Set `DATABASE_URL` to a PostgreSQL URL, `BETTER_AUTH_SECRET` to a random value of at least 32 characters (for example, `openssl rand -base64 32`), `BETTER_AUTH_URL` to the public dashboard URL, and provide the Discord client ID and secret. After migration, initialize the server once with `node --env-file=.env.local scripts/set-discord-server.ts <server-id>` from `apps/api`. Sign-in fails closed until the server is set. The command refuses to overwrite a configured server. Discord is the only sign-in provider. Basecamp identifies people by their linked Discord ID and never uses email to grant access or automatically link accounts.
+Create `.env.local` from the [API environment example](.env.example). The API also reads `.env` as a fallback. The API validates its environment at startup. Set `DATABASE_URL` to a PostgreSQL URL, `BETTER_AUTH_SECRET` to a random value of at least 32 characters (for example, `openssl rand -base64 32`), `BETTER_AUTH_URL` to the public dashboard URL, and set `BOT_SETTINGS_ENCRYPTION_KEY` to a base64-encoded 32-byte key generated with `openssl rand -base64 32`. Keep the key separate from PostgreSQL. After migration, initialize the server once with `node --env-file=.env.local scripts/set-discord-server.ts <server-id>` from `apps/api`. Sign-in fails closed until the server is set. With the API stopped, rerun the command to correct a typo before any local users exist. After that, use the Discord page. Provision the encrypted OAuth credentials below before starting the API. Discord is the only sign-in provider. Basecamp identifies people by their linked Discord ID and never uses email to grant access or automatically link accounts.
 
 The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` to reach NestJS.
 
@@ -33,6 +33,34 @@ To establish the first Team Admin, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to
 Set `BASECAMP_TIME_ZONE` to the team's IANA timezone (for example, `America/New_York`). Season dates are local calendar dates, and API authorization selects the current season using this timezone.
 
 See [domain context](../../CONTEXT.md) for enrollment, role, and access rules.
+
+### Discord OAuth rotation and recovery
+
+The Discord app must have the dashboard origin plus `/api/auth/callback/discord` registered as a redirect URI. Basecamp stores the client ID and secret together in PostgreSQL using AES-256-GCM. The API requires a readable credential pair at startup. Only client IDs and loading status are returned to the dashboard.
+
+**Routine rotation**
+
+1. Keep your existing admin session open and verify operator access. In **Administration → Discord → Sign-in**, keep the current client ID for a secret reset or enter the replacement app’s ID. Paste the new secret and select **Stage credentials**.
+2. Drain old API processes and restart every API instance. The pending credentials are now used for new Discord sign-ins. A second rotation is blocked while one is pending.
+3. Sign in as an active Team Admin in a private window. The first successful Team Admin sign-in with the pending pair confirms it automatically and revokes every other session. Ordinary members and impersonated sessions cannot confirm a rotation. Verify **Configured** on the Discord page from the new session.
+
+**Initial setup and operator recovery**
+
+Run from `apps/api` with the API stopped. Verify the target `DATABASE_URL` and `BOT_SETTINGS_ENCRYPTION_KEY`. The commands below load `.env.local`. Omit the flag when supplying both settings from the operator environment. Use a trusted terminal with shell tracing disabled. Pipe the secret from a secret manager or enter it at the hidden prompt.
+
+- On first setup, if the previous secret has been revoked, or if you need to replace an unusable pair, install working credentials directly. This clears any pending change and bypasses the normal confirmation step.
+
+```sh
+python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | node --env-file=.env.local scripts/recover-discord-oauth.ts set '<client-id>'
+```
+
+- If the pending pair fails and the previously confirmed credentials still work, discard the pending change.
+
+```sh
+node --env-file=.env.local scripts/recover-discord-oauth.ts discard-pending
+```
+
+Both commands revoke existing sessions when they change the database. Restart all API instances and verify a fresh Team Admin sign-in. Operator actions are recorded in `discord_oauth_recovery_audit`. Staging and confirmation appear in the roster audit. A lost encryption key requires restoring the original key or provisioning credentials again with a new key and replacing any saved bot token.
 
 ### Discord server
 
@@ -62,7 +90,7 @@ node scripts/recover-admin.mjs '<userId>' '<seasonId>'
 
 The API and portal work without an interactive bot token. Team Admins manage the interactive Discord bot from **Administration → Discord → Bot**. A new installation starts with the bot off, and the API reapplies the last saved on/off setting after restart. A failed bot connection leaves the HTTP API available.
 
-`BOT_SETTINGS_ENCRYPTION_KEY` is optional until a token is saved; set it to a base64-encoded 32-byte key (for example, `openssl rand -base64 32`) first. Back up the key separately from the database. Losing it makes the saved token unreadable, and a replacement key cannot decrypt old ciphertext. Team Admins enter the token on the Discord page. The API encrypts it at rest and never returns its value. The portal displays the saved on/off setting separately from the live connection status. `DISCORD_DEVELOPMENT_GUILD_ID` is an optional development-only command registration target; production can omit it.
+The bot uses the same required `BOT_SETTINGS_ENCRYPTION_KEY` with a separate encryption context. Back up the key separately from the database. Losing it makes the saved token unreadable, and a replacement key cannot decrypt old ciphertext. Team Admins enter the token on the Discord page. The API encrypts it at rest and never returns its value. The portal displays the saved on/off setting separately from the live connection status. `DISCORD_DEVELOPMENT_GUILD_ID` is an optional development-only command registration target; production can omit it.
 
 ## Facility attendance display
 
@@ -95,7 +123,7 @@ pnpm --filter api db:generate --name=describe_the_change
 pnpm --filter api db:migrate
 ```
 
-To delete and recreate the local `basecamp` database, then apply all migrations, run `pnpm --filter api db:nuke`. This command only accepts a loopback PostgreSQL URL whose database name is `basecamp`. All data in that database is deleted.
+To delete and recreate the local `basecamp` database, then apply all migrations, run `pnpm --filter api db:nuke`. This command only accepts a loopback PostgreSQL URL whose database name is `basecamp`. All data in that database is deleted. Repeat server and OAuth setup before restarting.
 
 Run this from the repository root to add a demo roster to an already migrated local database.
 

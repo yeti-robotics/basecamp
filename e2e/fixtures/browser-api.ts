@@ -79,7 +79,14 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(req.url);
   if (url.origin !== 'https://discord.com') throw new Error(`Unexpected fetch to ${url.origin}`);
   if (url.pathname === '/api/oauth2/token' && req.method === 'POST') {
-    const code = new URLSearchParams(await req.text()).get('code');
+    const body = new URLSearchParams(await req.text());
+    const code = body.get('code');
+    const validClient =
+      (body.get('client_id') === '100000000000000010' &&
+        body.get('client_secret') === 'test-client-secret') ||
+      (body.get('client_id') === '100000000000000011' &&
+        body.get('client_secret') === 'synthetic-new-client-secret');
+    if (!validClient) return Response.json({ error: 'invalid_client' }, { status: 401 });
     if (code && profiles.has(code)) {
       return Response.json({
         access_token: code,
@@ -132,4 +139,6 @@ app.use(
   },
 );
 app.enableShutdownHooks();
-await app.listen(43171, '127.0.0.1');
+// The rotation test starts a fresh process against the same isolated database.
+await app.listen(process.send ? 0 : 43171, '127.0.0.1');
+process.send?.(await app.getUrl());

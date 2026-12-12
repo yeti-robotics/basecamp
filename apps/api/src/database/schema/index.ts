@@ -3,6 +3,7 @@ export * from './attendance.js';
 export * from './attendance-settings.js';
 export * from './auth.js';
 export * from './bot-settings.js';
+export * from './discord-oauth.js';
 export * from './enums.js';
 export * from './events.js';
 export * from './outreach.js';

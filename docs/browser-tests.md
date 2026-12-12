@@ -41,6 +41,8 @@ Both suites accept `BROWSER_EXECUTABLE` to use an installed Chromium binary. Lea
 
 The fixture provisions a server after migration. Run `pnpm test:e2e -g "Discord server only"` to check failed verification, a successful server change and session revocation. Run `pnpm test:e2e -g admission` for the mentor and Team Admin scenarios. The tests cover unauthorized changes, invitation revocation, repeat sign-in, and switching back to server membership. The fixture counts membership checks for an outside account. Accepting its invitation must leave the count unchanged. The policy switch ends other sessions, so run it after tests that use seeded sessions.
 
+Run `pnpm test:e2e -g "stages Discord OAuth"` to check the write-only credential form, loading the staged pair in a second API process, automatic confirmation on fresh admin login and revocation of the original session. This runs last because it replaces the fixture credentials.
+
 ## Live Discord
 
 For changes to OAuth consent, guild admission, command registration, or command delivery, arrange a manual smoke test with a development Discord app, a dedicated test server, and test accounts. CI uses offline fixtures for these boundaries.

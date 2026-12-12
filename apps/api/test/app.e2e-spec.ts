@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { DiscordOAuthSettings } from '../src/auth/discord-oauth-settings.js';
 import { BotSettingsStore } from '../src/bot/bot-settings.store.js';
 
 describe('AppController (e2e)', () => {
@@ -12,8 +13,7 @@ describe('AppController (e2e)', () => {
     'BETTER_AUTH_URL',
     'ATTENDANCE_TOTP_SECRET',
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
+    'BOT_SETTINGS_ENCRYPTION_KEY',
     'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
@@ -30,14 +30,21 @@ describe('AppController (e2e)', () => {
       BETTER_AUTH_URL: 'http://localhost:3000',
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      DISCORD_CLIENT_ID: 'test-client-id',
-      DISCORD_CLIENT_SECRET: 'test-client-secret',
+      BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_TIME_ZONE: 'America/New_York',
     });
     const { AppModule } = await import('../src/app.module.js');
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue({
+        load: async () => ({
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          pendingVersion: null,
+        }),
+      })
       .overrideProvider(BotSettingsStore)
       .useValue({ load: async () => ({ enabled: false, tokenCiphertext: null }) })
       .overrideProvider(ConfigService)
@@ -48,8 +55,7 @@ describe('AppController (e2e)', () => {
           BETTER_AUTH_URL: 'http://localhost:3000',
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
           ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-          DISCORD_CLIENT_ID: 'test-client-id',
-          DISCORD_CLIENT_SECRET: 'test-client-secret',
+          BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
         }),
       )
       .compile();
