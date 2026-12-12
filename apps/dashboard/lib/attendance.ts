@@ -1,5 +1,5 @@
 import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
-import { apiFetch } from './api-server';
+import { apiFetch, apiReadJson } from './api-server';
 import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
 import type { Eligibility, RosterEligibility } from './eligibility';
 
@@ -66,8 +66,9 @@ async function readAttendance<T>(resource: string): Promise<T | null> {
   }
 }
 
-export function getAttendanceOverview() {
-  return readAttendance<AttendanceOverview>('overview');
+export async function getAttendanceOverview() {
+  const result = await apiReadJson<AttendanceOverview>('/api/attendance/overview');
+  return result.kind === 'success' ? result.data : null;
 }
 
 export function getMeetingHistory(page: number) {
