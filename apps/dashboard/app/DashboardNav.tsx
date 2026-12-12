@@ -43,6 +43,7 @@ type Permission = keyof SeasonAccess | 'canViewRoster';
 
 type NavLink = {
   href: string;
+  keywords?: string[];
   label: string;
   icon: typeof LayoutDashboard;
   permission?: Permission;
@@ -65,7 +66,7 @@ const sections: readonly NavSection[] = [
         label: 'Team activities',
         icon: CalendarDays,
         children: [
-          { href: '/events', label: 'Events', icon: CalendarDays },
+          { href: '/events', label: 'Calendar', keywords: ['events'], icon: CalendarDays },
           { href: '/outreach', label: 'Outreach', icon: HandHeart },
         ],
       },
@@ -322,11 +323,16 @@ function DashboardShell({
   );
   const currentPage =
     currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
+  const currentGroup = currentSection?.items.find(
+    (item) => 'children' in item && item.children.some(({ href }) => isCurrent(pathname, href)),
+  );
   const query = search.trim().toLowerCase();
   const results = query
     ? visibleSections
         .flatMap(({ items }) => linksIn(items))
-        .filter(({ label }) => label.toLowerCase().includes(query))
+        .filter(({ label, keywords = [] }) =>
+          [label, ...keywords].some((term) => term.toLowerCase().includes(query)),
+        )
     : [];
 
   function setGroupOpen(label: string, expanded: boolean) {
@@ -437,7 +443,7 @@ function DashboardShell({
             {currentPage && currentSection ? (
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
                 <span className="hidden text-muted-foreground sm:inline">
-                  {currentSection.label}
+                  {currentGroup?.label ?? currentSection.label}
                 </span>
                 <ChevronRight
                   aria-hidden="true"

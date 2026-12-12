@@ -16,15 +16,15 @@ const event = {
   registration_closes_at: future,
   outreach_capacity: 3,
 };
-const input = {
+const unassignedInput = {
   name: 'Robot demo',
   location: 'Library',
   startsAt: future.toISOString(),
   endsAt: '2026-11-02T14:00:00Z',
   registrationClosesAt: future.toISOString(),
-  supervisorUserId: 'mentor',
   capacity: 3,
 };
+const input = { ...unassignedInput, supervisorUserId: 'mentor' };
 
 function setup(...results: object[][]) {
   const rows = [...results];
@@ -96,6 +96,38 @@ describe('OutreachService', () => {
         supervisor_user_id: 'mentor',
       }),
     );
+  });
+
+  it('creates an unassigned opportunity when the supervisor is omitted', async () => {
+    const { service, tx } = setup([season], [staff]);
+    await expect(service.save('mentor', unassignedInput)).resolves.toEqual({ id: 4 });
+    expect(tx.values).toHaveBeenCalledWith(expect.objectContaining({ supervisor_user_id: null }));
+  });
+
+  it('assigns or clears an upcoming opportunity’s supervisor', async () => {
+    const unassigned = { ...event, supervisor_user_id: null };
+    const assigned = { ...event, supervisor_user_id: 'mentor' };
+    const assignment = setup([season], [staff], [staff], [unassigned], [{ count: 1 }]);
+    await expect(assignment.service.save('mentor', input, 4)).resolves.toEqual({ id: 4 });
+    expect(assignment.tx.set).toHaveBeenCalledWith(
+      expect.objectContaining({ supervisor_user_id: 'mentor' }),
+    );
+
+    const clearing = setup([season], [staff], [assigned], [{ count: 1 }]);
+    await expect(
+      clearing.service.save('mentor', { ...input, supervisorUserId: null }, 4),
+    ).resolves.toEqual({ id: 4 });
+    expect(clearing.tx.set).toHaveBeenCalledWith(
+      expect.objectContaining({ supervisor_user_id: null }),
+    );
+  });
+
+  it('rejects a supervisor who is not active staff', async () => {
+    const { service, tx } = setup([season], [staff], [student]);
+    await expect(service.save('mentor', { ...input, supervisorUserId: 'student' })).rejects.toThrow(
+      'Select an active mentor or Team Admin as supervisor',
+    );
+    expect(tx.insert).not.toHaveBeenCalled();
   });
 
   it('rejects ineligible managers and permits eligible capacity changes', async () => {

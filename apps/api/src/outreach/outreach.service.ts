@@ -26,7 +26,7 @@ const creditedHours = sql<number>`coalesce(round(extract(epoch from (${attendanc
 export type OpportunityInput = Omit<EventInput, 'eventType' | 'hourCategory' | 'seasonId'> & {
   capacity: number;
   registrationClosesAt: string;
-  supervisorUserId: string;
+  supervisorUserId?: string | null;
 };
 
 type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
@@ -160,8 +160,9 @@ export class OutreachService {
         throw new BadRequestException('Registration deadline must be on or before the start time');
       }
       if (
-        typeof input.supervisorUserId !== 'string' ||
-        !isStaff(await this.role(tx, input.supervisorUserId, season.id, now))
+        input.supervisorUserId != null &&
+        (typeof input.supervisorUserId !== 'string' ||
+          !isStaff(await this.role(tx, input.supervisorUserId, season.id, now)))
       ) {
         throw new BadRequestException('Select an active mentor or Team Admin as supervisor');
       }
@@ -181,6 +182,7 @@ export class OutreachService {
           .insert(events)
           .values({
             ...values,
+            supervisor_user_id: input.supervisorUserId ?? null,
             season_id: season.id,
             event_type: 'outreach',
             hour_category: 'outreach',
