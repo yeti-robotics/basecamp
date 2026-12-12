@@ -469,6 +469,8 @@ test('a Team Admin rotates the display password and locks an active attendance m
     await unlock.click();
     await expect(code).toBeVisible();
 
+    await display.reload();
+    await expect(code).toBeVisible();
     await savePassword('Change password', 'second-display-password');
     const check = display.waitForResponse('**/api/attendance-display/session');
     await display.clock.fastForward(30_000);

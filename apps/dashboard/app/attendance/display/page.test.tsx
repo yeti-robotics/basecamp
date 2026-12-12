@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import DisplayPage from './page';
+import { Display } from './Display';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
@@ -19,17 +19,14 @@ describe('facility display page', () => {
       json: async () => ({ secret: 'invalid!', expiresAt: Date.now() + 60_000 }),
     });
 
-    render(<DisplayPage />);
+    render(<Display authenticated={true} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Try reloading the page.');
   });
 
   it('does not blame the password for a server failure', async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, status: 401 })
-      .mockResolvedValueOnce({ ok: false, status: 503 });
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({ ok: false, status: 503 });
 
-    render(<DisplayPage />);
+    render(<Display authenticated={false} />);
     const input = await screen.findByLabelText('Display password');
     fireEvent.change(input, { target: { value: 'mentor-configured-password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock display' }));
@@ -41,7 +38,6 @@ describe('facility display page', () => {
     vi.spyOn(Date, 'now').mockReturnValue(270_000);
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, status: 401 })
       .mockResolvedValueOnce({ ok: true, status: 204 })
       .mockResolvedValueOnce({
         ok: true,
@@ -51,14 +47,14 @@ describe('facility display page', () => {
       .mockResolvedValueOnce({ ok: true, status: 204 });
     globalThis.fetch = fetchMock as typeof fetch;
 
-    render(<DisplayPage />);
+    render(<Display authenticated={false} />);
     const input = await screen.findByLabelText('Display password');
     fireEvent.change(input, { target: { value: 'mentor-configured-password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock display' }));
 
     expect(await screen.findByText('0489')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
+      1,
       '/api/attendance-display/login',
       expect.objectContaining({
         method: 'POST',
@@ -89,7 +85,7 @@ describe('facility display page', () => {
       .mockResolvedValueOnce({ status: 401 });
     globalThis.fetch = fetchMock;
 
-    render(<DisplayPage />);
+    render(<Display authenticated={true} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
     window.dispatchEvent(new Event('focus'));
     expect(await screen.findByLabelText('Display password')).toBeInTheDocument();
@@ -113,7 +109,7 @@ describe('facility display page', () => {
       .mockResolvedValueOnce({ ok: true, status: 204 });
     globalThis.fetch = fetchMock as typeof fetch;
 
-    render(<DisplayPage />);
+    render(<Display authenticated={true} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
 
