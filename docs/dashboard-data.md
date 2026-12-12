@@ -38,3 +38,9 @@ One Chromium run on the development server with a 1,200 ms fixture delay per row
 | Programs directory | Upcoming tab | — | 115 | 115 | 1,288 |
 
 Each delayed endpoint received one request. The baseline recorded two session reads per check-in page and two current-roster reads for the editor. Upcoming made zero Programs requests. The fixture logged one call each for session, seasons and own membership on each measured navigation. The test checks both the fallback and the earlier content against the API completion time. Route compilation and hydration vary, so use the ordering checks for regression detection. These measurements exclude production network and proxy behavior.
+
+### Mutation review
+
+For a form backed by server-rendered data, use `useServerMutation` with an explicit success handler. Refresh, navigate or apply the returned preview only after success. Throw on rejected writes so an error cannot reset the form. Pass an invalidation prefix when a write also changes viewer-scoped browser data. For Outreach, return affected event and record IDs from the write so its success handler can update the corresponding panels. For live queries, reconcile the resource in the mutation callbacks before polling resumes.
+
+Run `pnpm dlx react-doctor@0.9.23 --scope changed --base origin/main --yes --blocking warning` to check for new React Doctor findings against the PR base.

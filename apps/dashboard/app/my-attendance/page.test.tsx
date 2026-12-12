@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
 import MemberProgressPage from '../reports/member-progress/page';
 import MyAttendancePage from './page';
+import { RequestAbsence } from './RequestAbsence';
 
 const refresh = vi.fn();
 const fetchApi = vi.fn<typeof fetch>();
@@ -299,4 +300,27 @@ it('does not fetch pending requests when the report is unavailable', async () =>
   });
   expect(screen.getByText(/Attendance could not be loaded/)).toBeVisible();
   expect(fetchApi).toHaveBeenCalledOnce();
+});
+
+it('keeps the absence draft after a rejected write and resets it on successful retry', async () => {
+  fetchApi
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(Response.json({ id: 13 }, { status: 201 }));
+  renderDashboard(<RequestAbsence meetings={ownRequests.meetings} />);
+  const meeting = screen.getByLabelText('Meeting', { exact: true });
+  const reason = screen.getByLabelText('Reason');
+  const submit = screen.getByRole('button', { name: 'Send request' });
+  fireEvent.change(meeting, { target: { value: '17' } });
+  fireEvent.change(reason, { target: { value: 'Family event' } });
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the absence request.');
+  expect(reason).toHaveValue('Family event');
+  expect(meeting).toHaveValue('17');
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(await screen.findByText('Absence request sent.')).toBeVisible();
+  expect(reason).toHaveValue('');
+  expect(meeting).toHaveValue('');
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(fetchApi).toHaveBeenCalledTimes(2);
 });
