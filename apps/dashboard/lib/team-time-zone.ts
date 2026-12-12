@@ -8,11 +8,12 @@ export function dateFormatterByZone(
   options: Omit<Intl.DateTimeFormatOptions, 'timeZone'> = {},
 ) {
   const formatters = new Map<string, Intl.DateTimeFormat>();
-  return (timeZone: string) => {
-    const cached = formatters.get(timeZone);
-    if (cached) return cached;
-    const formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone });
-    formatters.set(timeZone, formatter);
+  return function formatterForZone(timeZone: string) {
+    let formatter = formatters.get(timeZone);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+      formatters.set(timeZone, formatter);
+    }
     return formatter;
   };
 }
