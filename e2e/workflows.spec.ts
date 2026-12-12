@@ -1505,19 +1505,58 @@ test('outreach mentorship protects the roster and respects a single-session swap
       return listing.opportunities.filter((event: { programId: number }) => event.programId === id);
     };
     const [first, middle, last] = await sessions();
-    await student.reload();
-    const dates = student.getByRole('article').filter({ hasText: program.name });
-    await showCommitments(student);
-    await expect(dates).toHaveCount(3);
-    await dates.first().getByRole('button', { name: 'View program' }).click();
-    await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+    const programCards = student.getByRole('article', { name: program.name, exact: true });
+    const openStudentSchedule = async () => {
+      await student.reload();
+      await showCommitments(student);
+      await expect(programCards).toHaveCount(3);
+      await programCards.first().getByRole('button', { name: 'View program' }).click();
+      await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+    };
+    await openStudentSchedule();
     const swapPanels = student.getByRole('region', { name: 'Swap requests' });
     await expect(swapPanels).toHaveCount(3);
-    const session = swapPanels.nth(1);
+    const swapPath = `/api/outreach/${middle.id}/swaps`;
+    const swapData = { incomingUserId: incoming.user.id };
+    const firstOffer = await student.request.post(swapPath, { data: swapData });
+    expect(firstOffer.ok(), await firstOffer.text()).toBe(true);
+    const { id: expiredId } = await firstOffer.json();
+    const acceptExpired = () => replacement.request.post(`${swapPath}/${expiredId}/accept`);
+
+    await page.getByRole('tab', { name: /Programs/ }).click();
+    await page.getByRole('button', { name: program.name, exact: true }).click();
+    await page.getByRole('button', { name: 'Edit program' }).click();
+    const allowSwaps = page.getByRole('checkbox', { name: 'Allow volunteer swaps' });
+    await expect(allowSwaps).toBeChecked();
+    await allowSwaps.uncheck();
+    await page.getByRole('button', { name: 'Save program' }).click();
+    await expect(page.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
+
+    await student.reload();
+    await showCommitments(student);
+    await expect(programCards.getByText('Swap expired')).toBeVisible();
+    await expect(programCards.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
+    await openStudentSchedule();
+    await expect(student.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
+    expect((await student.request.get(`/api/outreach/${first.id}/swap-candidates`)).status()).toBe(
+      409,
+    );
+    expect((await student.request.post(swapPath, { data: swapData })).status()).toBe(409);
+    expect((await acceptExpired()).status()).toBe(409);
+
+    await page.getByRole('button', { name: 'Edit program' }).click();
+    await expect(allowSwaps).not.toBeChecked();
+    await allowSwaps.check();
+    await page.getByRole('button', { name: 'Save program' }).click();
+    await expect(page.getByRole('button', { name: 'Edit program' })).toBeVisible();
+    expect((await acceptExpired()).status()).toBe(409);
+    await openStudentSchedule();
+    const session = swapPanels.filter({ hasText: 'Swap expired' });
     await session.getByRole('button', { name: 'Request swap' }).click();
     await session.getByLabel('Replacement').selectOption(incoming.user.id);
     await session.getByRole('button', { name: 'Send swap request' }).click();
-    await expect(session.getByText(/Waiting for .* to accept/)).toBeVisible();
+    await expect(swapPanels.getByText(/Waiting for .* to accept/)).toBeVisible();
     const end = await page.request.post(`${path}/roster/${(await member.json()).id}/end`);
     expect(end.ok(), await end.text()).toBe(true);
     const offers = await (await replacement.request.get('/api/outreach')).json();
@@ -1570,13 +1609,13 @@ test('outreach mentorship protects the roster and respects a single-session swap
     await student.reload();
     // Three open dates, two commitments and one full date now covered by someone else.
     await expect(student.getByRole('heading', { name: /Open opportunities/ })).toBeVisible();
-    await expect(dates).toHaveCount(3);
+    await expect(programCards).toHaveCount(3);
     const allEvents = student.getByRole('checkbox', { name: 'Show all upcoming events' });
     await allEvents.check();
-    await expect(dates).toHaveCount(6);
+    await expect(programCards).toHaveCount(6);
     await allEvents.uncheck();
-    await expect(dates).toHaveCount(3);
-    await dates.first().getByRole('button', { name: 'View program' }).click();
+    await expect(programCards).toHaveCount(3);
+    await programCards.first().getByRole('button', { name: 'View program' }).click();
     const choices = student.getByRole('main').getByRole('checkbox');
     await expect(choices).toHaveCount(3);
     await expect(student.getByRole('tab', { name: 'Roster' })).toHaveCount(0);
