@@ -192,13 +192,10 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     let token: string;
     try {
       token = this.cipher.decrypt(ciphertext);
-    } catch (error) {
+    } catch {
       this.startup = null;
       this.connection = 'failed';
-      this.message =
-        error instanceof Error && error.message.includes('BOT_SETTINGS_ENCRYPTION_KEY')
-          ? 'Configure BOT_SETTINGS_ENCRYPTION_KEY to use the Discord bot'
-          : 'The saved Discord bot token could not be decrypted';
+      this.message = 'The saved Discord bot token could not be decrypted';
       return;
     }
 

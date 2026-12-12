@@ -12,7 +12,7 @@ import { AttendanceSettingsService } from './attendance-settings.service.js';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 const password = 'mentor-configured-password';
-const sessionSecret = 'a-display-session-secret-longer-than-32-chars';
+const authSecret = 'a-display-session-secret-longer-than-32-chars';
 const sessionLifetimeMs = 43_200_000;
 
 function displayCookie(response: request.Response): string {
@@ -35,7 +35,7 @@ describe('attendance display HTTP API', () => {
       .useValue(
         new ConfigService({
           ATTENDANCE_TOTP_SECRET: seed,
-          ATTENDANCE_DISPLAY_SESSION_SECRET: sessionSecret,
+          BETTER_AUTH_SECRET: authSecret,
         }),
       )
       .overrideProvider(AttendanceSettingsService)

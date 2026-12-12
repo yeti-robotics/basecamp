@@ -5,6 +5,6 @@ import { SettingsCipher } from '../common/settings-cipher.js';
 @Injectable()
 export class BotTokenCipher extends SettingsCipher {
   constructor(config: ConfigService) {
-    super(config.get<string>('BOT_SETTINGS_ENCRYPTION_KEY'), 'bot');
+    super(config.get<string>('BASECAMP_ENCRYPTION_KEY'), 'bot');
   }
 }

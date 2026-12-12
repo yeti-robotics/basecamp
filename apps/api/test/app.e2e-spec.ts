@@ -12,8 +12,7 @@ describe('AppController (e2e)', () => {
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
     'ATTENDANCE_TOTP_SECRET',
-    'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'BOT_SETTINGS_ENCRYPTION_KEY',
+    'BASECAMP_ENCRYPTION_KEY',
     'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
@@ -29,8 +28,7 @@ describe('AppController (e2e)', () => {
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-      ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+      BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_TIME_ZONE: 'America/New_York',
     });
     const { AppModule } = await import('../src/app.module.js');
@@ -54,8 +52,7 @@ describe('AppController (e2e)', () => {
           BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
           BETTER_AUTH_URL: 'http://localhost:3000',
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-          BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+          BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
         }),
       )
       .compile();

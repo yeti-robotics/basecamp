@@ -45,7 +45,7 @@ export class DiscordOAuthSettings {
     config: ConfigService,
     private readonly access: AccessService,
   ) {
-    this.cipher = new SettingsCipher(config.get<string>('BOT_SETTINGS_ENCRYPTION_KEY'), 'oauth');
+    this.cipher = new SettingsCipher(config.get<string>('BASECAMP_ENCRYPTION_KEY'), 'oauth');
   }
 
   private decrypt(ciphertext: string): DiscordOAuthCredentials {
@@ -53,7 +53,7 @@ export class DiscordOAuthSettings {
       return credentials.parse(JSON.parse(this.cipher.decrypt(ciphertext)));
     } catch {
       throw new ServiceUnavailableException(
-        'Cannot decrypt Discord OAuth settings. Check BOT_SETTINGS_ENCRYPTION_KEY or recover the installation.',
+        'Cannot decrypt Discord OAuth settings. Check BASECAMP_ENCRYPTION_KEY or recover the installation.',
       );
     }
   }
@@ -104,7 +104,7 @@ export class DiscordOAuthSettings {
     } catch {
       // Drizzle errors may include bound parameters.
       throw new ServiceUnavailableException(
-        'Could not save Discord OAuth settings. Check BOT_SETTINGS_ENCRYPTION_KEY and database access.',
+        'Could not save Discord OAuth settings. Check BASECAMP_ENCRYPTION_KEY and database access.',
       );
     }
     await tx.insert(rosterAudit).values({
