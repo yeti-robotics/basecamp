@@ -538,6 +538,10 @@ test('a student completes onboarding and facility attendance on a phone', async 
   });
   try {
     await signIn(student, 'mobile-student', { landingPage: '/onboarding' });
+    const before = await student.request.get('/api/roster/me');
+    expect(before.ok()).toBe(true);
+    const assignment = await before.json();
+    expect(assignment).toMatchObject({ role: 'student', studentExperience: 'rookie' });
     await expect(student.getByRole('button', { name: 'Toggle navigation' })).toHaveCount(0);
     const first = student.getByLabel('First name');
     const last = student.getByLabel('Last name');
@@ -546,6 +550,13 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await expect(last).toBeFocused();
     await last.fill('Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(student).toHaveURL('/');
+    const savedProfile = await student.request.get('/api/roster/profile');
+    expect(savedProfile.ok()).toBe(true);
+    expect(await savedProfile.json()).toMatchObject({ preferredName: 'Mobile Rookie' });
+    const after = await student.request.get('/api/roster/me');
+    expect(after.ok()).toBe(true);
+    expect(await after.json()).toEqual(assignment);
     const navigation = await openMobileNavigation(student);
     await navigation.getByRole('link', { name: 'My attendance' }).click();
     await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
