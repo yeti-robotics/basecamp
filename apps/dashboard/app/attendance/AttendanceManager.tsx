@@ -36,6 +36,7 @@ import type {
   AttendanceStatus,
 } from '@/lib/attendance-records';
 import { downloadCsv } from '@/lib/csv';
+import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 
 export type AttendanceMember = { userId: string; name: string };
@@ -90,12 +91,6 @@ const historyDate = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York',
 });
 
-function localDateTime(value: string) {
-  const date = new Date(value);
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-}
-
 function emptyForm(): RecordForm {
   return {
     userId: '',
@@ -112,8 +107,8 @@ function formFor(record: AttendanceRecord): RecordForm {
   return {
     userId: record.userId ?? '',
     eventId: record.eventId === null ? '' : String(record.eventId),
-    checkedInAt: localDateTime(record.checkedInAt),
-    checkedOutAt: record.checkedOutAt ? localDateTime(record.checkedOutAt) : '',
+    checkedInAt: toLocalDateTimeInput(record.checkedInAt),
+    checkedOutAt: record.checkedOutAt ? toLocalDateTimeInput(record.checkedOutAt) : '',
     category: record.category,
     status: record.status === 'normal' ? '' : record.status,
     reason: '',
@@ -272,8 +267,8 @@ export function AttendanceManager({
       eventId,
       ...(event && !editing
         ? {
-            checkedInAt: localDateTime(event.startsAt),
-            checkedOutAt: localDateTime(event.endsAt),
+            checkedInAt: toLocalDateTimeInput(event.startsAt),
+            checkedOutAt: toLocalDateTimeInput(event.endsAt),
             category: event.hourCategory === 'outreach' ? 'outreach' : 'meeting',
           }
         : {}),

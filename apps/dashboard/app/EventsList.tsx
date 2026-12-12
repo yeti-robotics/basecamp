@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import type { Season } from '@/lib/seasons';
 
@@ -77,12 +78,6 @@ const eventTime = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
   timeZone: 'America/New_York',
 });
-
-function localDateTime(value: string) {
-  const date = new Date(value);
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-}
 
 function EventCard({
   event,
@@ -206,8 +201,8 @@ export function EventsList({
       name: event.name,
       description: event.description ?? '',
       location: event.location,
-      startsAt: localDateTime(event.startsAt),
-      endsAt: localDateTime(event.endsAt),
+      startsAt: toLocalDateTimeInput(event.startsAt),
+      endsAt: toLocalDateTimeInput(event.endsAt),
       eventType: event.eventType,
       hourCategory: event.hourCategory,
     });

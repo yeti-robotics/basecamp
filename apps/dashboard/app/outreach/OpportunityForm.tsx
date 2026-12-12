@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { toLocalDateTimeInput } from '@/lib/dates';
 import {
-  localDateTime,
   type OutreachOpportunity,
   type OutreachPerson,
   outreachBody,
@@ -104,7 +104,7 @@ export function OpportunityForm({
                 name={field}
                 id={`outreach-${field}`}
                 type="datetime-local"
-                defaultValue={opportunity ? localDateTime(opportunity[field]) : ''}
+                defaultValue={opportunity ? toLocalDateTimeInput(opportunity[field]) : ''}
                 required
               />
             </label>

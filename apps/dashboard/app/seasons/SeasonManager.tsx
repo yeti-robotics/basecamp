@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatDateOnly } from '@/lib/dates';
 import type { Season } from '@/lib/seasons';
 
 type SeasonManagerProps = {
@@ -17,11 +18,6 @@ type SeasonManagerProps = {
   suggestedDates: { startsOn: string; endsOn: string };
   refresh?: () => void;
 };
-
-const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-function formatDate(value: string) {
-  return dateLabel.format(new Date(`${value}T12:00:00.000Z`));
-}
 
 export function SeasonManager({
   seasons,
@@ -115,7 +111,7 @@ export function SeasonManager({
                     </span>
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {formatDate(season.startsOn)} – {formatDate(season.endsOn)}
+                    {formatDateOnly(season.startsOn)} – {formatDateOnly(season.endsOn)}
                   </p>
                 </div>
                 {canManage && (

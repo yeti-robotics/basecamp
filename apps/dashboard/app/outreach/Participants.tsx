@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AttendanceHistoryEntry } from '@/lib/attendance-records';
 import { downloadCsv, toCsv } from '@/lib/csv';
+import { toLocalDateTimeInput } from '@/lib/dates';
 import {
   formatOutreachDate,
-  localDateTime,
   type OutreachOpportunity,
   type OutreachParticipant,
   type OutreachPerson,
@@ -245,7 +245,7 @@ export function Participants({
                           id="credit-start"
                           type="datetime-local"
                           step={0.001}
-                          defaultValue={localDateTime(
+                          defaultValue={toLocalDateTimeInput(
                             person.checkedInAt ?? opportunity.startsAt,
                             23,
                           )}
@@ -259,7 +259,7 @@ export function Participants({
                           id="credit-end"
                           type="datetime-local"
                           step={0.001}
-                          defaultValue={localDateTime(
+                          defaultValue={toLocalDateTimeInput(
                             person.checkedOutAt ?? opportunity.endsAt,
                             23,
                           )}
