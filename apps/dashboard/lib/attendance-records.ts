@@ -1,36 +1,20 @@
+import type {
+  AttendanceRecordList,
+  AttendanceRecordFilter as AttendanceRecordSearch,
+  AttendanceRecordSnapshot,
+} from '@repo/contracts/attendance';
+
 import { apiFetch } from './api-server';
+
+export type {
+  AttendanceRecord,
+  AttendanceRecordFilter as AttendanceRecordSearch,
+  AttendanceRecordList,
+  AttendanceRecordSnapshot,
+  AttendanceStatus,
+} from '@repo/contracts/attendance';
+
 export const ATTENDANCE_TIME_ZONE = 'America/New_York';
-
-export type AttendanceStatus = 'normal' | 'manual' | 'excused';
-
-export interface AttendanceRecord {
-  id: number;
-  userId: string | null;
-  memberName: string | null;
-  memberImage: string | null;
-  eventId: number | null;
-  eventName: string | null;
-  category: 'meeting' | 'outreach';
-  status: AttendanceStatus;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  hours: number;
-  edited: boolean;
-}
-
-export interface AttendanceRecordList {
-  records: AttendanceRecord[];
-  truncated: boolean;
-}
-
-export interface AttendanceRecordSnapshot {
-  userId: string | null;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  category: AttendanceRecord['category'];
-  eventId: number | null;
-  status: AttendanceStatus;
-}
 
 export interface AttendanceHistoryEntry {
   id: number;
@@ -45,14 +29,6 @@ export interface AttendanceHistoryEntry {
   after: AttendanceRecordSnapshot | null;
   reason: string;
   createdAt: string;
-}
-
-/** Search params the attendance page accepts; dates are YYYY-MM-DD in the team's time zone. */
-export interface AttendanceRecordSearch {
-  q?: string;
-  from?: string;
-  to?: string;
-  status?: string;
 }
 
 export type AttendanceRecordsResult = AttendanceRecordList | 'forbidden' | null;

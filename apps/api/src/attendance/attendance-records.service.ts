@@ -4,6 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type {
+  AttendanceRecord,
+  AttendanceRecordFilter,
+  AttendanceRecordList,
+  AttendanceRecordSnapshot,
+  MeetingHistory,
+} from '@repo/contracts/attendance';
 import { and, asc, desc, eq, gte, ilike, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -26,12 +33,7 @@ export const RECORD_EXPORT_LIMIT = 10_000;
 const REASON_MAX_LENGTH = 500;
 const SEARCH_MAX_LENGTH = 100;
 
-export interface AttendanceRecordFilter {
-  q?: string;
-  from?: string;
-  to?: string;
-  status?: string;
-}
+export type { AttendanceRecordFilter } from '@repo/contracts/attendance';
 
 export interface AttendanceRecordInput {
   userId: string;
@@ -48,15 +50,6 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 };
 
 type AttendanceRow = typeof attendance.$inferSelect;
-
-type Snapshot = {
-  userId: string | null;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  category: AttendanceCategory;
-  eventId: number | null;
-  status: AttendanceStatus;
-};
 
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
 export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
@@ -75,19 +68,7 @@ const recordColumns = {
   edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
 };
 
-type RecordRow = {
-  id: number;
-  userId: string | null;
-  memberName: string | null;
-  memberImage: string | null;
-  eventId: number | null;
-  eventName: string | null;
-  category: AttendanceCategory;
-  status: AttendanceStatus;
-  checkedInAt: Date;
-  checkedOutAt: Date | null;
-  edited: boolean;
-};
+type RecordRow = Omit<AttendanceRecord<Date>, 'hours'>;
 
 function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
   if (!checkedOutAt) return 0;
@@ -95,7 +76,7 @@ function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
   return Math.max(0, Math.round(hours * 100) / 100);
 }
 
-function toRecord(row: RecordRow) {
+function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
@@ -103,7 +84,7 @@ function toRecord(row: RecordRow) {
   };
 }
 
-export function snapshot(row: AttendanceRow): Snapshot {
+export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
   return {
     userId: row.user_id,
     checkedInAt: row.checked_in_at.toISOString(),
@@ -121,7 +102,7 @@ export class AttendanceRecordsService {
     private readonly authorization: SeasonAuthorizationService,
   ) {}
 
-  async own(userId: string, page: number, category?: string) {
+  async own(userId: string, page: number, category?: string): Promise<MeetingHistory<Date>> {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
       throw new BadRequestException('Choose a valid history page');
     }
@@ -181,7 +162,11 @@ export class AttendanceRecordsService {
   }
 
   // Both paths share the same authorization, validation, filtering, and ordering.
-  private async queryRecords(actorId: string, filter: AttendanceRecordFilter, limit: number) {
+  private async queryRecords(
+    actorId: string,
+    filter: AttendanceRecordFilter,
+    limit: number,
+  ): Promise<AttendanceRecordList<Date>> {
     await this.requireAttendanceManager(actorId);
     const search = this.optionalSearch(filter.q);
     const from = filter.from ? this.timestamp(filter.from, 'From') : undefined;

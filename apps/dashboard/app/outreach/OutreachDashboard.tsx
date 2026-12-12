@@ -8,12 +8,16 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useHydrated } from '@/hooks/use-hydrated';
 import {
+  chronologicalEvents,
   formatOutreachDate,
+  groupOpportunities,
+  hasOpening,
+  isRegistered,
   type OutreachOpportunity,
   type OutreachView,
-  outreachBody,
-  outreachRequest,
+  writeOutreach,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
 import { OpportunityForm } from './OpportunityForm';
@@ -26,14 +30,6 @@ const eventDay = new Intl.DateTimeFormat('en-US', { ...easternTime, day: 'numeri
 const eventMonth = new Intl.DateTimeFormat('en-US', { ...easternTime, month: 'short' });
 const eventDate = new Intl.DateTimeFormat('en-US', { ...easternTime, dateStyle: 'full' });
 const eventTime = new Intl.DateTimeFormat('en-US', { ...easternTime, timeStyle: 'short' });
-
-function isRegistered(event: OutreachOpportunity) {
-  return event.registeredAt !== null && event.withdrawnAt === null;
-}
-
-function hasOpening(event: OutreachOpportunity, now: number) {
-  return event.registeredCount < event.capacity && Date.parse(event.registrationClosesAt) > now;
-}
 
 export function OutreachDashboard({
   view,
@@ -52,8 +48,7 @@ export function OutreachDashboard({
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
   const { pending, run, error } = useOutreachAction();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useHydrated();
   useEffect(() => {
     if (!form) return;
     if (window.matchMedia?.('(pointer: coarse)').matches) {
@@ -63,14 +58,12 @@ export function OutreachDashboard({
     }
   }, [form]);
   const currentTime = Date.parse(now);
-  const chronological = [...view.opportunities].sort(
-    (first, second) => Date.parse(first.startsAt) - Date.parse(second.startsAt),
-  );
-  const upcoming = chronological.filter(
-    (event) => event.status === 'scheduled' && Date.parse(event.startsAt) > currentTime,
-  );
-  const upcomingIds = new Set(upcoming.map(({ id }) => id));
-  const history = chronological.filter((event) => !upcomingIds.has(event.id)).reverse();
+  const {
+    upcoming,
+    past: history,
+    upcomingIds,
+    swapsByEvent,
+  } = groupOpportunities(chronologicalEvents(view.opportunities), view.swaps, currentTime);
   const student = view.canRegister && !view.canManage;
   const incomingIds = new Set(
     view.swaps
@@ -95,7 +88,7 @@ export function OutreachDashboard({
 
   function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
     run(async () => {
-      await outreachRequest(`/${event.id}/${action}`, outreachBody('POST'));
+      await writeOutreach(`/${event.id}/${action}`);
       router.refresh();
       return { events: [event.id] };
     });
@@ -204,7 +197,7 @@ export function OutreachDashboard({
             canRequest={canSwap && registered}
             canRespond={canSwap}
             ready={ready}
-            swaps={view.swaps.filter((swap) => swap.eventId === event.id)}
+            swaps={swapsByEvent.get(event.id) ?? []}
             onChanged={() => router.refresh()}
           />
           {view.canManage && panel === event.id && (

@@ -3,9 +3,9 @@ import type { TeamEvent } from '@/lib/events';
 import {
   generateCalendarDays,
   getDaysInMonth,
-  getEventsForDay,
   getFirstDayOfMonth,
   getTeamDateKey,
+  groupEventsByDay,
 } from './calendar-utils';
 
 // A sample event that replaces real database data during testing.
@@ -63,11 +63,11 @@ describe('Calendar utilities', () => {
   });
 
   it('returns events for the selected date', () => {
-    expect(getEventsForDay([mockEvent], 2026, 11, 5)).toEqual([mockEvent]);
+    expect(groupEventsByDay([mockEvent], 2026, 11)[5]).toEqual([mockEvent]);
   });
 
   it('does not place events on the wrong date', () => {
-    expect(getEventsForDay([mockEvent], 2026, 11, 6)).toEqual([]);
+    expect(groupEventsByDay([mockEvent], 2026, 11)[6]).toEqual([]);
   });
 
   it('keeps cancelled events visible', () => {
@@ -76,7 +76,7 @@ describe('Calendar utilities', () => {
       status: 'cancelled',
     };
 
-    expect(getEventsForDay([cancelledEvent], 2026, 11, 5)).toEqual([cancelledEvent]);
+    expect(groupEventsByDay([cancelledEvent], 2026, 11)[5]).toEqual([cancelledEvent]);
   });
 
   it('includes events that span multiple days', () => {
@@ -85,7 +85,7 @@ describe('Calendar utilities', () => {
       endsAt: '2026-12-06T07:00:00.000Z',
     };
 
-    expect(getEventsForDay([overnightEvent], 2026, 11, 6)).toEqual([overnightEvent]);
+    expect(groupEventsByDay([overnightEvent], 2026, 11)[6]).toEqual([overnightEvent]);
   });
 
   it('excludes the next day when an event ends at midnight', () => {
@@ -94,10 +94,24 @@ describe('Calendar utilities', () => {
       endsAt: '2026-12-06T05:00:00.000Z',
     };
 
-    expect(getEventsForDay([midnightEvent], 2026, 11, 6)).toEqual([]);
+    expect(groupEventsByDay([midnightEvent], 2026, 11)[6]).toEqual([]);
+  });
+
+  it('clips cross-month events and preserves the order of overlapping events', () => {
+    const spanning = {
+      ...mockEvent,
+      id: 2,
+      startsAt: '2026-11-30T22:00:00Z',
+      endsAt: '2027-01-01T07:00:00Z',
+    };
+    const days = groupEventsByDay([spanning, mockEvent], 2026, 11);
+    expect(days[1]).toEqual([spanning]);
+    expect(days[5]).toEqual([spanning, mockEvent]);
+    expect(days[31]).toEqual([spanning]);
+    expect(groupEventsByDay([spanning], 2027, 1).flat()).toEqual([]);
   });
 
   it('handles an empty event list', () => {
-    expect(getEventsForDay([], 2026, 11, 5)).toEqual([]);
+    expect(groupEventsByDay([], 2026, 11)[5]).toEqual([]);
   });
 });

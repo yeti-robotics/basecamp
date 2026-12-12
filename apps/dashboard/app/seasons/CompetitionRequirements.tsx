@@ -1,14 +1,14 @@
 'use client';
 
 import { useForm } from '@tanstack/react-form';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Rule } from '@/lib/eligibility';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { useServerMutation } from '@/lib/use-server-mutation';
+import { useActionMutation } from '@/lib/use-server-mutation';
+import { saveRequirements } from './actions';
 
 const labels = {
   rookie: 'Rookie outreach',
@@ -24,21 +24,18 @@ export function CompetitionRequirements({
   seasonId: number;
   rules: Rule[] | null;
 }) {
-  const router = useRouter();
   // A router refresh must not attach a newer snapshot to edits in the open form.
   const [originalRules, setOriginalRules] = useState<Rule[] | null>(null);
   const rules = originalRules ?? latestRules;
-  const { mutate, isPending: pending } = useServerMutation({
-    mutationFn: persist,
-    onSuccess: (_, updated) => {
-      setOriginalRules(updated);
-      setSaved(true);
-      router.refresh();
-    },
-    onError: (error) => setError(error.message),
-  });
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
+  const {
+    mutate,
+    isPending: pending,
+    error,
+  } = useActionMutation(saveRequirements, (updated) => {
+    setOriginalRules(updated.rules);
+    setSaved(true);
+  });
 
   const form = useForm({
     defaultValues: {
@@ -52,27 +49,14 @@ export function CompetitionRequirements({
     },
     onSubmit: ({ value }) => {
       if (pending || !rules) return;
-      setError('');
       setSaved(false);
-      mutate(value.rules.map((rule) => ({ ...rule, threshold: Number(rule.threshold) })));
+      mutate({
+        seasonId,
+        originalRules: rules,
+        rules: value.rules.map((rule) => ({ ...rule, threshold: Number(rule.threshold) })),
+      });
     },
   });
-
-  async function persist(updated: Rule[]) {
-    const response = await fetch('/api/eligibility/rules', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ seasonId, originalRules: rules, rules: updated }),
-    }).catch(() => {
-      throw new Error('Requirements could not be saved. Check your connection and try again.');
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(
-        typeof result?.message === 'string' ? result.message : 'Requirements could not be saved.',
-      );
-    }
-  }
 
   return (
     <section id="requirements" className="mt-5 scroll-mt-24 border-t pt-5">
@@ -138,7 +122,7 @@ export function CompetitionRequirements({
               )}
               {error && (
                 <p role="alert" className="text-sm text-destructive">
-                  {error}
+                  {error.message}
                 </p>
               )}
             </div>

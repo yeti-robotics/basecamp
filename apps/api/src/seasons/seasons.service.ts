@@ -6,8 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { type SeasonInput, seasonDates } from '@repo/contracts/forms';
+import type { Season, SeasonView } from '@repo/contracts/seasons';
 import { and, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
+import { authorizationLock } from '../access/authorization-lock.js';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { rosterAudit, seasons } from '../database/schema/index.js';
@@ -16,27 +19,14 @@ import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { defaultSeasonDates, isCurrentSeason } from './season-dates.js';
 import { localDateInTimeZone, localMidnightInTimeZone } from './season-timezone.js';
 
-export interface SeasonInput {
-  startsOn: string;
-  endsOn: string;
-}
-
-export interface Season {
-  id: number;
-  name: string;
-  startsOn: string;
-  endsOn: string;
-}
-
-export type SeasonPeriod = 'past' | 'current' | 'upcoming';
+const seasonColumns = {
+  id: seasons.id,
+  name: seasons.name,
+  startsOn: seasons.starts_on,
+  endsOn: seasons.ends_on,
+};
 
 type SeasonTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
-
-function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
 
 function addDays(date: string, days: number): string {
   const value = new Date(`${date}T00:00:00.000Z`);
@@ -56,26 +46,13 @@ export class SeasonsService {
 
   async list(): Promise<Season[]> {
     const rows = await this.database.db
-      .select({
-        id: seasons.id,
-        name: seasons.name,
-        startsOn: seasons.starts_on,
-        endsOn: seasons.ends_on,
-      })
+      .select(seasonColumns)
       .from(seasons)
       .orderBy(seasons.starts_on);
     return rows;
   }
 
-  async current(now: Date): Promise<Season | null> {
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    const seasons = await this.list();
-    return seasons.find((season) => isCurrentSeason(season, localToday)) ?? null;
-  }
-
-  async suggestedDates(): Promise<{ startsOn: string; endsOn: string }> {
-    const rows = await this.list();
-    const localToday = localDateInTimeZone(new Date(), this.timeZone());
+  private suggestedDates(rows: Season[], localToday: string): SeasonInput {
     let year = Number(localToday.slice(0, 4));
     if (localToday < `${year}-05-15`) year -= 1;
     let proposal = defaultSeasonDates(year + 1);
@@ -92,16 +69,13 @@ export class SeasonsService {
     return proposal;
   }
 
-  async viewFor(userId: string) {
+  async viewFor(userId: string): Promise<SeasonView> {
     const access = await this.authorization.accessFor(userId);
     if (!access.has('season.view'))
       throw new ForbiddenException('Season access is limited to Team Admins and Mentors');
-    const [seasonList, currentSeason, suggestedDates] = await Promise.all([
-      this.list(),
-      this.current(new Date()),
-      this.suggestedDates(),
-    ]);
+    const seasonList = await this.list();
     const localToday = localDateInTimeZone(new Date(), this.timeZone());
+    const currentSeason = seasonList.find((season) => isCurrentSeason(season, localToday));
     return {
       seasons: seasonList.map((season) => ({
         ...season,
@@ -117,7 +91,7 @@ export class SeasonsService {
       canManage: access.has('team.manage'),
       canManageAttendance: access.has('attendance.manage'),
       canBootstrap: access.has('season.bootstrap'),
-      suggestedDates,
+      suggestedDates: this.suggestedDates(seasonList, localToday),
     };
   }
 
@@ -136,24 +110,14 @@ export class SeasonsService {
 
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       const now = new Date();
       if (!bootstrapDiscordId) await this.access.assertTeamAdmin(tx, actorId, now);
       await this.assertNoOverlap(tx, normalized);
       const [created] = await tx
         .insert(seasons)
-        .values({
-          starts_on: normalized.startsOn,
-          ends_on: normalized.endsOn,
-          started_at: localMidnightInTimeZone(normalized.startsOn, this.timeZone()),
-          ended_at: localMidnightInTimeZone(addDays(normalized.endsOn, 1), this.timeZone()),
-        })
-        .returning({
-          id: seasons.id,
-          name: seasons.name,
-          startsOn: seasons.starts_on,
-          endsOn: seasons.ends_on,
-        });
+        .values(this.dateColumns(normalized))
+        .returning(seasonColumns);
       if (!created) throw new Error('Season insert did not return a row');
       if (bootstrapDiscordId) {
         await this.bootstrap.completeFirstSeasonInTransaction(
@@ -184,16 +148,11 @@ export class SeasonsService {
 
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       const now = new Date();
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [before] = await tx
-        .select({
-          id: seasons.id,
-          name: seasons.name,
-          startsOn: seasons.starts_on,
-          endsOn: seasons.ends_on,
-        })
+        .select(seasonColumns)
         .from(seasons)
         .where(eq(seasons.id, id))
         .limit(1);
@@ -201,19 +160,9 @@ export class SeasonsService {
       await this.assertNoOverlap(tx, normalized, id);
       const [updated] = await tx
         .update(seasons)
-        .set({
-          starts_on: normalized.startsOn,
-          ends_on: normalized.endsOn,
-          started_at: localMidnightInTimeZone(normalized.startsOn, this.timeZone()),
-          ended_at: localMidnightInTimeZone(addDays(normalized.endsOn, 1), this.timeZone()),
-        })
+        .set(this.dateColumns(normalized))
         .where(eq(seasons.id, id))
-        .returning({
-          id: seasons.id,
-          name: seasons.name,
-          startsOn: seasons.starts_on,
-          endsOn: seasons.ends_on,
-        });
+        .returning(seasonColumns);
       if (!updated) throw new NotFoundException('Season not found');
       await this.access.assertEffectiveAdminRemains(tx, now);
       await tx.insert(rosterAudit).values({
@@ -228,19 +177,20 @@ export class SeasonsService {
     });
   }
 
+  private dateColumns({ startsOn, endsOn }: SeasonInput) {
+    const zone = this.timeZone();
+    return {
+      starts_on: startsOn,
+      ends_on: endsOn,
+      started_at: localMidnightInTimeZone(startsOn, zone),
+      ended_at: localMidnightInTimeZone(addDays(endsOn, 1), zone),
+    };
+  }
+
   private validate(input: SeasonInput): SeasonInput {
-    if (!input || typeof input !== 'object')
-      throw new BadRequestException('Season details are required');
-    if (typeof input.startsOn !== 'string' || typeof input.endsOn !== 'string') {
-      throw new BadRequestException('Start and end dates are required');
-    }
-    if (!validDate(input.startsOn) || !validDate(input.endsOn)) {
-      throw new BadRequestException('Start and end dates must be valid YYYY-MM-DD dates');
-    }
-    if (input.endsOn < input.startsOn) {
-      throw new BadRequestException('End date must be on or after start date');
-    }
-    return { startsOn: input.startsOn, endsOn: input.endsOn };
+    const result = seasonDates.safeParse(input);
+    if (!result.success) throw new BadRequestException(result.error.issues[0].message);
+    return result.data;
   }
 
   private async assertNoOverlap(

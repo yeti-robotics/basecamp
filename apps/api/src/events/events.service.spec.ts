@@ -214,6 +214,7 @@ describe('EventsService', () => {
     it.each([
       ['missing details', null, 'Event details are required'],
       ['an invalid season', { ...input, seasonId: 0 }, 'Choose a valid season'],
+      ['an out-of-range season', { ...input, seasonId: 2_147_483_648 }, 'Choose a valid season'],
       ['a blank name', { ...input, name: '   ' }, 'Name is required'],
       ['a blank location', { ...input, location: '' }, 'Location is required'],
       ['a non-text description', { ...input, description: 5 }, 'Description must be text'],
@@ -334,6 +335,7 @@ describe('EventsService', () => {
 
     it.each([
       ['event type', { eventType: 'party' }, 'Choose a valid event type'],
+      ['null event type', { eventType: null }, 'Choose a valid event type'],
       ['hour category', { hourCategory: 'bonus' }, 'Choose a valid hour contribution'],
     ])('rejects an unknown %s', async (_field, body, message) => {
       database.select.mockReturnValueOnce(selectQuery([storedEvent]));

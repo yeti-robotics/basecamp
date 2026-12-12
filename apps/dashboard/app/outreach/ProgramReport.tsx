@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
-import type { Mark } from '@/lib/programs';
+import { activeVolunteers, approvedHours, type Mark } from '@/lib/programs';
 
 type Session = Pick<
   OutreachOpportunity,
@@ -38,14 +38,6 @@ const month = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   timeZone: 'America/New_York',
 });
-
-function approvedHours(marks: Mark[]) {
-  return Number(marks.reduce((sum, m) => sum + m.creditedHours, 0).toFixed(2));
-}
-
-function activeVolunteers(marks: Mark[]) {
-  return new Set(marks.filter((m) => m.outcome === 'present').map((m) => m.userId)).size;
-}
 
 const tone = {
   present: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-200',

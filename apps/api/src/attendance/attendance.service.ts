@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
-import { err, errAsync, fromThrowable, ok, okAsync, type Result, ResultAsync } from 'neverthrow';
+import { and, desc, eq, gt, gte, lte } from 'drizzle-orm';
+import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 
 import { AccessService } from '../access/access.service.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -12,23 +12,27 @@ import { season_memberships, seasons } from '../database/schema/seasons.js';
 import { RosterService } from '../roster/roster.service.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
-import { FORGOT_SIGNOUT_CREDIT_MS, STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
+import {
+  DEFAULT_LEADERBOARD_LIMIT,
+  FORGOT_SIGNOUT_CREDIT_MS,
+  STALE_SIGNIN_MIN_HOURS_MS,
+} from './attendance.constants.js';
 import {
   AttendanceRepository,
   type AttendanceTransaction,
   type AttendanceUpdate,
+  asError,
 } from './attendance.repository.js';
 import type { Attendance } from './attendance.schema.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
 import { calculateRecordedHours } from './attendance-progress.js';
-import { studentProgress } from './eligibility.js';
+import { attendanceSeason, groupByUser } from './attendance-queries.js';
+import { activeStudent, studentProgress } from './eligibility.js';
 
 export type AttendanceLeaderboard = {
   season: { id: number; name: string } | null;
   entries: { rank: number; name: string; hours: number }[];
 };
-
-const ATTENDANCE_LEADERBOARD_LIMIT = 5;
 
 function missedCheckoutTime(checkedInAt: string): Date {
   return new Date(new Date(checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS);
@@ -136,7 +140,7 @@ export class AttendanceService {
           }
           return actorUserId;
         }),
-        (error) => (error instanceof Error ? error : new Error(String(error))),
+        asError,
       ),
     );
   }
@@ -162,11 +166,10 @@ export class AttendanceService {
   ): ResultAsync<void, Error> {
     return this.attendanceRepository.withUserTransition(userId, async (tx) => {
       await this.assertEligibleUserId(tx, userId, checkedInAt);
-      const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
+      const last = await this.attendanceRepository.readLast(tx, userId);
       if (last?.checkedOutAt === null) {
         const stale = this.isStaleSession(new Date(last.checkedInAt), checkedInAt);
-        if (stale.isErr()) throw stale.error;
-        if (!stale.value) throw new Error('User is already signed in');
+        if (!stale) throw new Error('User is already signed in');
         const credited = await this.attendanceRepository.updateRecordInTransaction(
           tx,
           last.id,
@@ -211,7 +214,7 @@ export class AttendanceService {
     return this.attendanceRepository
       .withUserTransition(userId, async (tx) => {
         await this.assertEligibleUserId(tx, userId, now);
-        const last = await this.attendanceRepository.getLastInTransaction(tx, userId);
+        const last = await this.attendanceRepository.readLast(tx, userId);
         if (!last) throw new Error('User was not signed out because they have not signed in yet');
         if (updates.checkedOutAt != null && last.checkedOutAt !== null) {
           throw new Error('User is already signed out');
@@ -220,8 +223,7 @@ export class AttendanceService {
         let appliedUpdates = updates;
         if (closing && applyMissedCheckoutCredit) {
           const stale = this.isStaleSession(new Date(last.checkedInAt), now);
-          if (stale.isErr()) throw stale.error;
-          if (stale.value) {
+          if (stale) {
             appliedUpdates = { ...updates, checkedOutAt: missedCheckoutTime(last.checkedInAt) };
           }
         }
@@ -281,7 +283,7 @@ export class AttendanceService {
         this.assertMembershipEligible(membership, now);
         return userId;
       })(),
-      (error) => (error instanceof Error ? error : new Error(String(error))),
+      asError,
     );
   }
 
@@ -341,54 +343,13 @@ export class AttendanceService {
     }
   }
 
-  private isStaleSession(signInTime: Date, now: Date): Result<boolean, Error> {
-    const toEasternYMD = fromThrowable(
-      (date: Date) => {
-        const parts = new Intl.DateTimeFormat('en-US', {
-          timeZone: 'America/New_York',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).formatToParts(date);
-
-        const getPart = (type: 'year' | 'month' | 'day') => {
-          const part = parts.find((p) => p.type === type);
-          if (part == null) {
-            throw new Error(`Missing ${type} in date parts`);
-          }
-          return Number(part.value);
-        };
-
-        return {
-          year: getPart('year'),
-          month: getPart('month'),
-          day: getPart('day'),
-        };
-      },
-      (error) => (error instanceof Error ? error : new Error(String(error))),
+  private isStaleSession(signInTime: Date, now: Date): boolean {
+    // Forgotten sign-outs use the facility day, independent of season configuration.
+    const zone = 'America/New_York';
+    return (
+      now.getTime() - signInTime.getTime() > STALE_SIGNIN_MIN_HOURS_MS &&
+      localDateInTimeZone(signInTime, zone) !== localDateInTimeZone(now, zone)
     );
-
-    const signInResult = toEasternYMD(signInTime);
-
-    if (signInResult.isErr()) {
-      return err(signInResult.error);
-    }
-
-    const nowResult = toEasternYMD(now);
-
-    if (nowResult.isErr()) {
-      return err(nowResult.error);
-    }
-
-    const signInEastern = signInResult.value;
-    const nowEastern = nowResult.value;
-    const differentDay =
-      nowEastern.year !== signInEastern.year ||
-      nowEastern.month !== signInEastern.month ||
-      nowEastern.day !== signInEastern.day;
-    const enoughTimeElapsed = now.getTime() - signInTime.getTime() > STALE_SIGNIN_MIN_HOURS_MS;
-
-    return ok(differentDay && enoughTimeElapsed);
   }
 
   public resolveActiveDiscordUserId(discordId: string): ResultAsync<string, Error> {
@@ -398,7 +359,7 @@ export class AttendanceService {
           if (suspended) throw new Error('Account is suspended');
           return userId;
         }),
-        (error) => (error instanceof Error ? error : new Error(String(error))),
+        asError,
       ),
     );
   }
@@ -409,20 +370,13 @@ export class AttendanceService {
     now: Date = new Date(),
   ): ResultAsync<AttendanceLeaderboard, Error> {
     return this.authorizeAttendanceManager(discordId).andThen(() =>
-      ResultAsync.fromPromise(this.meetingLeaderboard(now), (error) =>
-        error instanceof Error ? error : new Error(String(error)),
-      ),
+      ResultAsync.fromPromise(this.meetingLeaderboard(now), asError),
     );
   }
 
   private async meetingLeaderboard(now: Date): Promise<AttendanceLeaderboard> {
     const db = this.database.db;
-    const [season] = await db
-      .select()
-      .from(seasons)
-      .where(and(lte(seasons.started_at, now), gte(seasons.ended_at, now)))
-      .orderBy(desc(seasons.started_at))
-      .limit(1);
+    const season = await attendanceSeason(db, now);
 
     if (!season) return { season: null, entries: [] };
 
@@ -446,14 +400,7 @@ export class AttendanceService {
       .leftJoin(events, eq(attendance.event_id, events.id))
       .where(
         and(
-          eq(season_memberships.season_id, season.id),
-          eq(season_memberships.state, 'active'),
-          inArray(season_memberships.role, ['student', 'student_leader']),
-          lte(season_memberships.started_at, now),
-          lte(season_memberships.joined_at, now),
-          or(isNull(season_memberships.ended_at), gt(season_memberships.ended_at, now)),
-          or(isNull(season_memberships.removed_at), gt(season_memberships.removed_at, now)),
-          or(isNull(user.banned), eq(user.banned, false)),
+          activeStudent(season.id, now),
           eq(attendance.category, 'meeting'),
           lte(attendance.checked_in_at, now),
           gt(attendance.checked_out_at, season.started_at),
@@ -461,33 +408,20 @@ export class AttendanceService {
       );
 
     // Keep rankings consistent with member progress: no excused, cancelled or double-counted hours.
-    const totals = new Map<string, { name: string; hours: number }>();
-    const recordsByUser = new Map<string, typeof records>();
-    for (const record of records) {
-      const previous = recordsByUser.get(record.userId) ?? [];
-      previous.push(record);
-      recordsByUser.set(record.userId, previous);
-    }
-    for (const [userId, memberRecords] of recordsByUser) {
-      const hours = calculateRecordedHours(memberRecords, season.started_at, now).meeting;
-      if (hours <= 0) continue;
-
-      const previous = totals.get(userId);
-      totals.set(userId, {
-        name: memberRecords[0].preferredName?.trim() || memberRecords[0].name,
-        hours: (previous?.hours ?? 0) + hours,
-      });
-    }
-
-    const ranked = [...totals.entries()]
-      .map(([userId, entry]) => ({ userId, ...entry, hours: Math.round(entry.hours * 100) / 100 }))
+    const ranked = [...groupByUser(records)]
+      .map(([userId, rows]) => ({
+        userId,
+        name: rows[0].preferredName?.trim() || rows[0].name,
+        hours: calculateRecordedHours(rows, season.started_at, now).meeting,
+      }))
+      .filter(({ hours }) => hours > 0)
       .sort(
         (a, b) =>
           b.hours - a.hours || a.name.localeCompare(b.name) || a.userId.localeCompare(b.userId),
       );
 
     let rank = 0;
-    const entries = ranked.slice(0, ATTENDANCE_LEADERBOARD_LIMIT).map((entry, index) => {
+    const entries = ranked.slice(0, DEFAULT_LEADERBOARD_LIMIT).map((entry, index) => {
       if (index === 0 || entry.hours !== ranked[index - 1]?.hours) rank = index + 1;
       return { rank, name: entry.name, hours: entry.hours };
     });
@@ -502,12 +436,7 @@ export class AttendanceService {
     }
 
     const db = this.database.db;
-    const [season] = await db
-      .select()
-      .from(seasons)
-      .where(and(lte(seasons.started_at, now), gte(seasons.ended_at, now)))
-      .orderBy(desc(seasons.started_at))
-      .limit(1);
+    const season = await attendanceSeason(db, now);
     if (!season) return [];
 
     const students = await studentProgress(db, season, now);

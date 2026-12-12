@@ -9,6 +9,8 @@ export const roleLabels: Record<RosterMember['role'], string> = {
   student: 'Student',
 };
 
+export const experienceLabels = { rookie: 'Rookie', veteran: 'Veteran' };
+
 export function memberDescription(member: RosterMember) {
   return secondaryName(member)
     ? `identity-${member.id} account-${member.id}`
@@ -36,25 +38,20 @@ export function filterRosterMembers(
   members: RosterMember[],
   filters: RosterFilters,
 ): RosterMember[] {
-  // Normalize search input to ignore capitalization and extra spaces.
-  const searchWords = filters.search.trim().toLowerCase().split(/\s+/);
-
+  const searchWords = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return members.filter((member) => {
-    const memberName = `${member.name} ${member.preferredName ?? ''}`.toLowerCase();
-
-    const matchesSearch = searchWords.every((word) => memberName.includes(word));
-
-    const matchesRole = filters.role === 'all' || member.role === filters.role;
-
-    const matchesExperience =
-      filters.experience === 'all' || member.studentExperience === filters.experience;
-
-    // Account suspension is separate from season membership status.
-    const matchesStatus = filters.status === 'all' || member.state === filters.status;
-    const matchesAccount =
-      filters.account === 'all' || Boolean(member.suspended) === (filters.account === 'suspended');
-
-    return matchesSearch && matchesRole && matchesExperience && matchesStatus && matchesAccount;
+    if (filters.role !== 'all' && member.role !== filters.role) return false;
+    if (filters.experience !== 'all' && member.studentExperience !== filters.experience)
+      return false;
+    if (filters.status !== 'all' && member.state !== filters.status) return false;
+    if (
+      filters.account !== 'all' &&
+      Boolean(member.suspended) !== (filters.account === 'suspended')
+    )
+      return false;
+    if (!searchWords.length) return true;
+    const name = `${member.name} ${member.preferredName ?? ''}`.toLowerCase();
+    return searchWords.every((word) => name.includes(word));
   });
 }
 

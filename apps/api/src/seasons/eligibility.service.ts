@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { SettingsChange } from '@repo/contracts/forms';
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
@@ -13,14 +14,8 @@ import {
   seasons,
   user,
 } from '../database/schema/index.js';
-import { ensureDefaultSet, loadRules, type Rule } from './requirements.js';
+import { ensureDefaultSet, loadRules } from './requirements.js';
 import { localDateInTimeZone } from './season-timezone.js';
-
-interface SettingsChange {
-  seasonId: number;
-  originalRules: Rule[];
-  rules: Rule[];
-}
 
 interface OverrideDecision {
   seasonId: number;

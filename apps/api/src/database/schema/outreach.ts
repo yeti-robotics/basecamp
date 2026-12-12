@@ -1,3 +1,4 @@
+import type { AttendanceSnapshot, Mark } from '@repo/contracts/outreach';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -30,7 +31,7 @@ export const outreachRegistrations = pgTable(
     withdrawn_at: timestamp('withdrawn_at'),
     membership_id: integer('membership_id'),
     registration_source: text('registration_source').default('individual').notNull(),
-    attendance_outcome: text('attendance_outcome'),
+    attendance_outcome: text('attendance_outcome').$type<NonNullable<Mark['outcome']>>(),
     marked_by: text('marked_by').references(() => user.id),
     marked_at: timestamp('marked_at'),
     attendance_note: text('attendance_note'),
@@ -64,8 +65,8 @@ export const outreachAttendanceAudit = pgTable('outreach_attendance_audit', {
   actor_user_id: text('actor_user_id')
     .notNull()
     .references(() => user.id),
-  before: jsonb('before'),
-  after: jsonb('after'),
+  before: jsonb('before').$type<AttendanceSnapshot>(),
+  after: jsonb('after').$type<AttendanceSnapshot>(),
   reason: text('reason').notNull(),
   created_at: timestamp('created_at').notNull().defaultNow(),
 });

@@ -1,19 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import type { DateRange, Meeting, MeetingSchedule } from '@repo/contracts/events';
 import { localMidnightInTimeZone } from '../seasons/season-timezone.js';
-
-type DateRange = { startsOn: string; endsOn: string };
-type WeeklyTime = { days: number[]; startsAt: string; endsAt: string };
-type Period = DateRange & { times: WeeklyTime[] };
-type Break = DateRange & { name: string };
-type Meeting = { date: string; startsAt: Date; endsAt: Date; period: number };
-
-export type MeetingSchedule = {
-  seasonId: number;
-  name: string;
-  location: string;
-  periods: Period[];
-  breaks: Break[];
-};
 
 const teamTimeZone = 'America/New_York';
 const dayMs = 86_400_000;
@@ -80,7 +67,7 @@ export function expandMeetingSchedule(
     new Map(namedBreaks.map((item) => [JSON.stringify(item), item])).values(),
   );
 
-  const meetings: Meeting[] = [];
+  const meetings: Meeting<Date>[] = [];
   const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   for (const [index, period] of input.periods.entries()) {
     const label = `schedule period ${index + 1}`;

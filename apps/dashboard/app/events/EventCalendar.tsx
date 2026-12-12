@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,9 +12,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
-import { generateCalendarDays, getEventsForDay, getTeamDateKey } from './calendar-utils';
+import {
+  eventLabels,
+  generateCalendarDays,
+  getTeamDateKey,
+  groupEventsByDay,
+  hourLabels,
+} from './calendar-utils';
 
-// Data received from the parent component.
 interface EventCalendarProps {
   events: TeamEvent[];
   now: string;
@@ -23,25 +28,10 @@ interface EventCalendarProps {
   viewSwitch?: ReactNode;
 }
 
-// Allow filtering by a specific event type or all events.
 type EventFilter = TeamEvent['eventType'] | 'all';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const eventLabels: Record<TeamEvent['eventType'], string> = {
-  meeting: 'Meeting',
-  extra_meeting: 'Extra meeting',
-  outreach: 'Outreach',
-  other: 'Other',
-};
-
-const hourLabels: Record<TeamEvent['hourCategory'], string> = {
-  meeting: 'Meeting hours',
-  outreach: 'Outreach hours',
-  none: 'No hours',
-};
-
-// Each event type receives a different visual style.
 const eventColors: Record<TeamEvent['eventType'], string> = {
   meeting: 'bg-yeti-blue/15 text-yeti-blue',
   extra_meeting: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
@@ -87,7 +77,6 @@ export function EventCalendar({
   monthHidden = false,
   viewSwitch,
 }: EventCalendarProps) {
-  // Determine today's date using the team's timezone.
   const today = getTeamDateKey(now);
   const todayYear = Number(today.slice(0, 4));
   const todayMonth = Number(today.slice(5, 7)) - 1;
@@ -99,37 +88,29 @@ export function EventCalendar({
     month: Number(startingDate.slice(5, 7)) - 1,
   });
 
-  // Store the selected date and active filters.
   const [selectedDay, setSelectedDay] = useState(Number(startingDate.slice(8, 10)));
   const [eventFilter, setEventFilter] = useState<EventFilter>('all');
   const [seasonFilter, setSeasonFilter] = useState('all');
 
   const { year, month } = currentMonth;
 
-  // Generate calendar cells for the current month.
   const calendarDays = generateCalendarDays(year, month);
-
-  // Map each unique season ID to its display name.
-  // Using a Map prevents duplicate seasons in the dropdown.
-  const seasonOptions = Array.from(
-    new Map(events.map((event) => [event.seasonId, event.seasonName])),
+  const seasonOptions = useMemo(
+    () => Array.from(new Map(events.map((event) => [event.seasonId, event.seasonName]))),
+    [events],
   );
-
-  // An event must match both the type and season filters.
-  const filteredEvents = events.filter((event) => {
-    const matchesType = eventFilter === 'all' || event.eventType === eventFilter;
-
-    const matchesSeason = seasonFilter === 'all' || String(event.seasonId) === seasonFilter;
-
-    return matchesType && matchesSeason;
-  });
-
-  // Retrieve matching events for the selected calendar date.
-  const selectedEvents = getEventsForDay(filteredEvents, year, month, selectedDay);
+  const eventsByDay = useMemo(() => {
+    const filtered = events.filter(
+      (event) =>
+        (eventFilter === 'all' || event.eventType === eventFilter) &&
+        (seasonFilter === 'all' || String(event.seasonId) === seasonFilter),
+    );
+    return groupEventsByDay(filtered, year, month);
+  }, [events, eventFilter, seasonFilter, year, month]);
+  const selectedEvents = eventsByDay[selectedDay] ?? [];
 
   const monthLabel = monthFormatter.format(new Date(Date.UTC(year, month, 1)));
 
-  // Navigate between months, including transitions between years.
   function changeMonth(direction: number) {
     setCurrentMonth((previous) => {
       const nextDate = new Date(Date.UTC(previous.year, previous.month + direction, 1));
@@ -144,7 +125,6 @@ export function EventCalendar({
     setSelectedDay(1);
   }
 
-  // Return to today's month and select today's date.
   function goToToday() {
     setCurrentMonth({
       year: todayYear,
@@ -235,7 +215,6 @@ export function EventCalendar({
         {/* All seven days fit on phones; cells show compact markers until there is room for names. */}
         <div className="@container overflow-hidden rounded-lg border bg-card">
           <div>
-            {/* Seven columns, one for each weekday. */}
             <div className="grid grid-cols-7 border-b bg-muted/40">
               {weekdays.map((weekday) => (
                 <div
@@ -247,10 +226,8 @@ export function EventCalendar({
               ))}
             </div>
 
-            {/* Render every generated calendar cell. */}
             <div className="grid grid-cols-7">
               {calendarDays.map((day, index) => {
-                // Empty cells fill space outside the current month.
                 if (day === null) {
                   return (
                     <div
@@ -261,8 +238,7 @@ export function EventCalendar({
                   );
                 }
 
-                // Find events matching this date and the active filters.
-                const dayEvents = getEventsForDay(filteredEvents, year, month, day);
+                const dayEvents = eventsByDay[day]!;
 
                 const isSelected = selectedDay === day;
 
@@ -335,7 +311,6 @@ export function EventCalendar({
                         </span>
                       ))}
 
-                      {/* Indicate when additional events are available. */}
                       {dayEvents.length > 2 && (
                         <span className="block text-xs text-muted-foreground">
                           +{dayEvents.length - 2} more
@@ -349,7 +324,6 @@ export function EventCalendar({
           </div>
         </div>
 
-        {/* Legend explaining the calendar event colors. */}
         <div className="flex flex-wrap items-center gap-2">
           {Object.entries(eventLabels).map(([value, label]) => (
             <span
@@ -365,7 +339,6 @@ export function EventCalendar({
           </span>
         </div>
 
-        {/* Detailed events for the currently selected date. */}
         <div className="space-y-3 rounded-lg border bg-card p-4">
           <h3 className="font-semibold">
             {dayFormatter.format(new Date(Date.UTC(year, month, selectedDay)))}

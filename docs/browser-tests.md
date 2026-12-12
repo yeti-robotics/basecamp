@@ -35,6 +35,8 @@ pnpm --filter web exec playwright install chromium
 pnpm --filter web test:browser
 ```
 
+Both suites accept `BROWSER_EXECUTABLE` to use an installed Chromium binary. Leave it unset to use the Playwright browser.
+
 ## Live Discord
 
 For changes to OAuth consent, guild admission, command registration, or command delivery, arrange a manual smoke test with a development Discord app, a dedicated test server, and test accounts. CI uses offline fixtures for these boundaries.

@@ -1,3 +1,4 @@
+import type { AttendanceRecordSnapshot, MeetingStats } from '@repo/contracts/attendance';
 import type { Rule } from '../seasons/requirements.js';
 import { EXPIRED_SESSION_THRESHOLD_MS, MS_PER_HOUR } from './attendance.constants.js';
 
@@ -10,25 +11,13 @@ export interface ProgressMeeting {
   required: boolean;
 }
 
-export interface ProgressRecord {
-  eventId: number | null;
-  category: 'meeting' | 'outreach';
-  status: 'normal' | 'manual' | 'excused';
-  checkedInAt: Date;
-  checkedOutAt: Date | null;
+export interface ProgressRecord extends Omit<AttendanceRecordSnapshot<Date>, 'userId'> {
   /** A record attached to a cancelled event is not attendance credit. */
   eventStatus?: 'scheduled' | 'cancelled' | null;
 }
 
-export interface MeetingProgress {
-  completedMeetings: number;
-  attendedMeetings: number;
-  excusedMeetings: number;
-  missedMeetings: number;
-  completedMeetingHours: number;
-  scheduledMeetingHours: number;
+export interface MeetingProgress extends MeetingStats {
   eligibleMilliseconds: number;
-  expectedHours: { member: number | null; leadership: number | null };
 }
 
 function round2(value: number): number {
@@ -59,24 +48,13 @@ export function meetingOutcome(
   meeting: ProgressMeeting,
   records: ProgressRecord[],
 ): MeetingOutcome {
-  const covering = records.filter(
-    (record) =>
-      record.category === 'meeting' &&
-      record.status !== 'excused' &&
-      recordCoversMeeting(record, meeting),
-  );
-  if (covering.length > 0) return 'attended';
-  if (
-    records.some(
-      (record) =>
-        record.category === 'meeting' &&
-        record.status === 'excused' &&
-        recordCoversMeeting(record, meeting),
-    )
-  ) {
-    return 'excused';
+  let excused = false;
+  for (const record of records) {
+    if (record.category !== 'meeting' || !recordCoversMeeting(record, meeting)) continue;
+    if (record.status !== 'excused') return 'attended';
+    excused = true;
   }
-  return 'missed';
+  return excused ? 'excused' : 'missed';
 }
 
 /**
@@ -102,16 +80,11 @@ export function calculateRecordedTime(records: ProgressRecord[], start: Date, en
       .sort((a, b) => a.start - b.start || a.end - b.end);
 
     let milliseconds = 0;
-    let current: { start: number; end: number } | undefined;
+    let creditedThrough = start.getTime();
     for (const interval of intervals) {
-      if (!current || interval.start > current.end) {
-        if (current) milliseconds += current.end - current.start;
-        current = interval;
-      } else {
-        current.end = Math.max(current.end, interval.end);
-      }
+      milliseconds += Math.max(0, interval.end - Math.max(creditedThrough, interval.start));
+      creditedThrough = Math.max(creditedThrough, interval.end);
     }
-    if (current) milliseconds += current.end - current.start;
     return milliseconds;
   };
 
@@ -141,21 +114,20 @@ export function calculateMeetingProgress(
   now: Date,
   rules: readonly Rule[],
 ): MeetingProgress {
-  const requiredMeetings = meetings.filter((meeting) => meeting.required);
-  const completed = requiredMeetings.filter((meeting) => meeting.endsAt <= now);
-  const scheduledTime = requiredMeetings.reduce(
-    (total, meeting) => total + meetingDuration(meeting),
-    0,
-  );
-  const completedTime = completed.reduce((total, meeting) => total + meetingDuration(meeting), 0);
-  const outcomes = completed.map((meeting) => ({
-    status: meetingOutcome(meeting, records),
-    duration: meetingDuration(meeting),
-  }));
-  const eligibleMilliseconds = outcomes.reduce(
-    (total, outcome) => total + (outcome.status === 'excused' ? 0 : outcome.duration),
-    0,
-  );
+  const counts = { attended: 0, excused: 0, missed: 0 };
+  let scheduledTime = 0;
+  let completedTime = 0;
+  let eligibleMilliseconds = 0;
+  for (const meeting of meetings) {
+    if (!meeting.required) continue;
+    const duration = meetingDuration(meeting);
+    scheduledTime += duration;
+    if (meeting.endsAt > now) continue;
+    const status = meetingOutcome(meeting, records);
+    counts[status]++;
+    completedTime += duration;
+    if (status !== 'excused') eligibleMilliseconds += duration;
+  }
 
   function expectedHours(audience: 'member' | 'leadership') {
     const rule = rules.find(
@@ -165,10 +137,10 @@ export function calculateMeetingProgress(
   }
 
   return {
-    completedMeetings: completed.length,
-    attendedMeetings: outcomes.filter((outcome) => outcome.status === 'attended').length,
-    excusedMeetings: outcomes.filter((outcome) => outcome.status === 'excused').length,
-    missedMeetings: outcomes.filter((outcome) => outcome.status === 'missed').length,
+    completedMeetings: counts.attended + counts.excused + counts.missed,
+    attendedMeetings: counts.attended,
+    excusedMeetings: counts.excused,
+    missedMeetings: counts.missed,
     completedMeetingHours: round2(completedTime / MS_PER_HOUR),
     scheduledMeetingHours: round2(scheduledTime / MS_PER_HOUR),
     eligibleMilliseconds,

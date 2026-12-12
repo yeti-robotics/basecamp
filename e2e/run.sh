@@ -31,7 +31,7 @@ export BASECAMP_LOCAL_IMPERSONATION=true NEXT_TELEMETRY_DISABLED=1
 
 pnpm --filter api db:migrate
 docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U e2e -d "$database" < e2e/fixtures.sql
-pnpm --filter @repo/attendance-code build
+pnpm --filter @repo/attendance-code --filter @repo/contracts build
 pnpm --filter api build
 pnpm --dir e2e exec tsc
 pnpm --dir e2e exec playwright test "$@"

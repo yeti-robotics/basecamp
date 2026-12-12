@@ -71,6 +71,16 @@ describe('SeasonsService', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('derives the period, selection and suggested dates from the authorized season list', async () => {
+    database.select.mockReturnValue(query([season]));
+    expect(await makeService().viewFor('admin')).toMatchObject({
+      seasons: [{ ...season, period: 'current' }],
+      currentSeasonId: season.id,
+      suggestedDates: { startsOn: '2028-05-15', endsOn: '2029-05-14' },
+    });
+    expect(database.select).toHaveBeenCalledOnce();
+  });
+
   it('rejects invalid date ranges before opening a transaction', async () => {
     const service = makeService();
     await expect(

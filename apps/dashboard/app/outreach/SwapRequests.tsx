@@ -4,12 +4,7 @@ import { useForm } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  type OutreachPerson,
-  type OutreachSwap,
-  outreachBody,
-  outreachRequest,
-} from '@/lib/outreach';
+import { type OutreachSwap, writeOutreach } from '@/lib/outreach';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
@@ -49,7 +44,7 @@ export function SwapRequests({
 
   function resolve(swap: OutreachSwap, action: 'accept' | 'decline' | 'cancel') {
     void run(async () => {
-      await outreachRequest(`${path}/swaps/${swap.id}/${action}`, outreachBody('POST'));
+      await writeOutreach(`${path}/swaps/${swap.id}/${action}`);
       changed();
       return { events: [eventId] };
     });
@@ -119,7 +114,7 @@ export function SwapRequests({
           close={() => setOpen(false)}
           send={(incomingUserId) => {
             run(async () => {
-              await outreachRequest(`${path}/swaps`, outreachBody('POST', { incomingUserId }));
+              await writeOutreach(`${path}/swaps`, 'POST', { incomingUserId });
               changed();
               return { events: [eventId] };
             });
@@ -141,7 +136,7 @@ function ReplacementPicker({
   close: () => void;
   send: (incomingUserId: string) => void;
 }) {
-  const picker = useOpportunityPanel<OutreachPerson[]>(eventId, 'swap-candidates');
+  const picker = useOpportunityPanel(eventId, 'swap-candidates');
   const form = useForm({
     defaultValues: { replacement: '' },
     onSubmit: ({ value }) => send(value.replacement),

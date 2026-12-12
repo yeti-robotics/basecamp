@@ -21,6 +21,12 @@ function query(rows: unknown[]) {
   return result;
 }
 
+function mockTransaction<T>(tx: T) {
+  database.db.transaction.mockImplementationOnce(async (callback: (transaction: T) => unknown) =>
+    callback(tx),
+  );
+}
+
 function makeService() {
   return new AccessService(
     database as never,
@@ -102,9 +108,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: revokeSessions })),
       insert: vi.fn(() => ({ values: insertedAudit.mockImplementation(values) })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
 
     await expect(
       makeAuthorizedService().suspend('admin-1', 'member-2', 'No longer on the team'),
@@ -143,9 +147,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       insert: vi.fn(),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'admin-1')).rejects.toBeInstanceOf(
       ConflictException,
     );
@@ -173,9 +175,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       insert: vi.fn(() => ({ values })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'member-2')).resolves.toBeUndefined();
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ action: 'account_suspended' }));
   });
@@ -188,9 +188,7 @@ describe('AccessService', () => {
       delete: vi.fn(),
       insert: vi.fn(),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
@@ -206,9 +204,7 @@ describe('AccessService', () => {
       })),
       insert: vi.fn(() => ({ values })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().restore('admin-1', 'member-2')).resolves.toBeUndefined();
     expect(tx.update).toHaveBeenCalledOnce();
     expect(values).toHaveBeenCalledWith(
