@@ -3,10 +3,17 @@ import { Test } from '@nestjs/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  confirmLogin: vi.fn().mockResolvedValue(true),
   admin: vi.fn(),
   betterAuth: vi.fn(),
   customSession: vi.fn(),
   drizzleAdapter: vi.fn(),
+}));
+
+vi.mock('./team-admission.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./team-admission.js')>()),
+  readPolicy: vi.fn().mockResolvedValue('guild'),
+  confirmLogin: mocks.confirmLogin,
 }));
 
 vi.mock('better-auth', () => ({ betterAuth: mocks.betterAuth }));
@@ -36,7 +43,8 @@ const admission = { verify: vi.fn() };
 const access = { isDiscordIdentitySuspended: vi.fn() };
 
 describe('AuthModule', () => {
-  const database = { db: { testDatabase: true } };
+  const deleted = vi.fn();
+  const database = { db: { delete: vi.fn(() => ({ where: deleted })) } };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -67,10 +75,43 @@ describe('AuthModule', () => {
       .compile();
   }
 
-  it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
+  async function validatedCallback() {
     await makeModule({ ...validSettings, BASECAMP_TIME_ZONE: 'America/New_York' });
     const options = mocks.betterAuth.mock.calls[0][0];
-    await options.databaseHooks.session.create.after({ userId: 'returning-mentor' });
+    const ctx = { request: new Request('https://example.org/api/auth/callback/discord') };
+    await options.user.validateUserInfo(
+      {
+        source: {
+          method: 'oauth',
+          action: 'sign-in',
+          oauth: {
+            providerId: 'discord',
+            profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+          },
+        },
+      },
+      ctx,
+    );
+    return { options, ctx };
+  }
+
+  it('removes the unissued session when permission changes during OAuth', async () => {
+    const { options, ctx } = await validatedCallback();
+    mocks.confirmLogin.mockResolvedValueOnce(false);
+    await expect(
+      options.databaseHooks.session.create.after(
+        { id: 'unissued', userId: 'returning-mentor' },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' });
+    expect(database.db.delete).toHaveBeenCalledWith(authSchema.session);
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
+    const { options, ctx } = await validatedCallback();
+    await options.databaseHooks.session.create.after({ userId: 'returning-mentor' }, ctx);
 
     expect(ensureSeasonMembership).toHaveBeenCalledWith(
       database.db,

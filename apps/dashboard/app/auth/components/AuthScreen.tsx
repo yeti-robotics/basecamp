@@ -9,6 +9,11 @@ type AuthScreenProps = {
 };
 
 export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
+  const description =
+    authError === 'basecamp_invitation_required'
+      ? 'Ask a Team Admin to invite your Discord user ID. Then sign in with that account.'
+      : 'Please try again.';
+
   return (
     <main className="relative grid min-h-svh place-items-center overflow-hidden bg-background px-4 py-10">
       <div className="pointer-events-none absolute -right-44 -top-64 size-[540px] rounded-full bg-primary/[0.035] blur-[110px]" />
@@ -29,13 +34,11 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
 
           {authError && (
             <Alert>
-              <AlertDescription>
-                Discord sign-in was not completed. Please try again.
-              </AlertDescription>
+              <AlertDescription>Discord sign-in was not completed. {description}</AlertDescription>
               <ErrorToast
                 id="oauth-error"
                 message="Discord sign-in was not completed"
-                description="Please try again."
+                description={description}
               />
             </Alert>
           )}

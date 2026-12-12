@@ -7,11 +7,16 @@ async function signIn(
   identity:
     | 'mentor'
     | 'new-student'
+    | 'outsider'
+    | 'uninvited'
     | 'mobile-student'
     | 'admin'
     | 'credit-student'
     | 'progress-leader',
-  { returnTo = '/', landingPage = returnTo }: { returnTo?: string; landingPage?: string } = {},
+  {
+    returnTo = '/',
+    landingPage = returnTo,
+  }: { returnTo?: string; landingPage?: string | RegExp } = {},
 ) {
   // Only the external consent screen is simulated. Better Auth supplies the state
   // and redirect URI and handles the real callback through the dashboard proxy.
@@ -1973,5 +1978,107 @@ test('outreach mentorship protects the roster and respects a single-session swap
     expect((await publish()).status()).toBe(409);
   } finally {
     await Promise.all([student.close(), replacement.close()]);
+  }
+});
+
+test('a mentor cannot manage admission or invite another Discord user', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Admission settings' })).toHaveCount(0);
+  const settings = '/api/access/admission';
+  const invitations = `${settings}/invitations`;
+  const discordId = '100000000000000018';
+  expect((await page.request.get(settings)).status()).toBe(403);
+  expect((await page.request.put(settings, { data: { policy: 'invite' } })).status()).toBe(403);
+  expect((await page.request.post(invitations, { data: { discordId } })).status()).toBe(403);
+  expect((await page.request.delete(`${invitations}/${discordId}`)).status()).toBe(403);
+});
+
+// Switching policy revokes other sessions, including the rollover fixtures. Run this last.
+test('a Team Admin switches admission from Discord server membership to invitations and back', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const outsider = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const uninvited = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const denied = /\/auth\?error=/;
+  const membershipPath = '/api/roster/me';
+  const outsiderId = '100000000000000018';
+  const guildMemberId = '100000000000000019';
+
+  async function outsiderGuildChecks(): Promise<number> {
+    const response = await page.request.get('http://127.0.0.1:43171/e2e/outsider-guild-checks');
+    return response.json();
+  }
+
+  async function issueInvitation(discordId: string) {
+    await page.getByLabel('Discord user ID').fill(discordId);
+    await page.getByRole('button', { name: 'Invite', exact: true }).click();
+    await expect(page.getByText(discordId, { exact: true })).toBeVisible();
+  }
+
+  try {
+    await signIn(outsider, 'outsider', { landingPage: denied });
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+
+    const checksBeforeInvitations = await outsiderGuildChecks();
+    expect(checksBeforeInvitations).toBeGreaterThan(0);
+    await signIn(page, 'admin');
+    await openDashboardPage(page, 'Admission settings');
+    await expect(page).toHaveURL('/settings/admission');
+    const guild = page.getByRole('radio', { name: 'Discord server membership' });
+    const invite = page.getByRole('radio', { name: 'Invitation only' });
+    const save = page.getByRole('button', { name: 'Save policy' });
+    await expect(guild).toBeChecked();
+    await invite.click();
+    await save.click();
+
+    // A guild member without a valid invitation cannot use the old admission rule.
+    await issueInvitation(guildMemberId);
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await expect(page.getByText(guildMemberId, { exact: true })).toHaveCount(0);
+    await signIn(uninvited, 'uninvited', { landingPage: denied });
+    await expect(
+      uninvited.getByRole('main').getByText('Ask a Team Admin to invite your Discord user ID.'),
+    ).toBeVisible();
+    expect((await uninvited.request.get(membershipPath)).status()).toBe(401);
+
+    await issueInvitation(outsiderId);
+    await page.reload();
+    await expect(invite).toBeChecked();
+    await expect(page.getByText(outsiderId, { exact: true })).toBeVisible();
+    await signIn(outsider, 'outsider', { returnTo: membershipPath });
+    const membership = await (await outsider.request.get(membershipPath)).json();
+    expect(membership).toMatchObject({
+      role: 'student',
+      state: 'active',
+      studentExperience: 'rookie',
+    });
+    await page.reload();
+    await expect(invite).toBeChecked();
+    await expect(page.getByText(outsiderId, { exact: true })).toHaveCount(0);
+
+    // A consumed invitation leaves the same local user approved for future sign-ins.
+    const logout = await outsider.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    await signIn(outsider, 'outsider', { returnTo: membershipPath });
+    expect(await (await outsider.request.get(membershipPath)).json()).toEqual(membership);
+
+    expect(await outsiderGuildChecks()).toBe(checksBeforeInvitations);
+    await guild.click();
+    await save.click();
+    await expect(page.getByLabel('Discord user ID')).toBeHidden();
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    await page.reload();
+    await expect(guild).toBeChecked();
+    await signIn(outsider, 'outsider', { landingPage: denied });
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    expect(await outsiderGuildChecks()).toBeGreaterThan(checksBeforeInvitations);
+  } finally {
+    await Promise.all([outsider.close(), uninvited.close()]);
   }
 });

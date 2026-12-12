@@ -11,6 +11,10 @@ import type { AppDatabase } from '../database/database.service.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { RosterService } from './roster.service.js';
 
+vi.mock('../auth/team-admission.js', () => ({
+  teamSeasonAdmission: (_db: unknown, guild: unknown) => guild,
+}));
+
 const currentSeason = { id: 4, name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' };
 const userId = 'member-1';
 const discordId = '123456789012345678';

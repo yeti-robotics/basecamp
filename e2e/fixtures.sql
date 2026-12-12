@@ -12,6 +12,8 @@ UPDATE "user" SET role = 'local_maintainer' WHERE id = 'mentor';
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('admin-discord', '100000000000000005', 'discord', 'admin', now()),
        ('mentor-discord', '100000000000000002', 'discord', 'mentor', now());
+-- Better Auth refreshes tokens on sign-in but keeps the original account scopes.
+UPDATE account SET scope = 'identify,email,guilds.members.read' WHERE id = 'admin-discord';
 -- Multiple linked accounts must not duplicate season memberships or expose credentials.
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at) VALUES
   ('export-google-1', 'example-google-1', 'google', 'export', now()),

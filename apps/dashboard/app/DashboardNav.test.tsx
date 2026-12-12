@@ -7,7 +7,12 @@ vi.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
 vi.mock('./SignOutButton', () => ({ SignOutButton: () => null }));
 
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
-const access = { canView: true, canManage: true, canManageAttendance: true };
+const access = {
+  canView: true,
+  canManage: true,
+  canManageAttendance: true,
+  canManageAdmission: true,
+};
 
 function renderRoute(pathname: string, signedIn = true) {
   mockPathname = pathname;

@@ -11,6 +11,7 @@ import {
   MonitorCog,
   Search,
   Settings,
+  ShieldCheck,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -39,7 +40,9 @@ import type { SessionUser } from '@/lib/auth';
 import type { SeasonView } from '@/lib/seasons';
 import { SignOutButton } from './SignOutButton';
 
-type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'>;
+type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
+  canManageAdmission: boolean;
+};
 type Permission = keyof SeasonAccess | 'canViewRoster';
 
 type NavLink = {
@@ -102,6 +105,13 @@ const sections: readonly NavSection[] = [
     label: 'Administration',
     permission: 'canManage',
     items: [
+      {
+        href: '/settings/admission',
+        label: 'Admission settings',
+        keywords: ['invitations', 'sign-in', 'Discord'],
+        icon: ShieldCheck,
+        permission: 'canManageAdmission',
+      },
       {
         href: '/settings/attendance',
         label: 'Attendance settings',

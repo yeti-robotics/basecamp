@@ -24,7 +24,16 @@ Run the API tests with `pnpm --filter api test` or `pnpm --filter api test:e2e`.
 
 The API owns the PostgreSQL connection pool, Better Auth, and database migrations. The API process creates one pool with a maximum of 10 connections, a 5-second connection timeout, and a 30-second idle timeout. The pool closes during Nest application shutdown, so the deployment's total possible connections are the per-process limit multiplied by the number of API instances.
 
-Create `.env.local` from the [API environment example](.env.example). The API also reads `.env` as a fallback. The API validates its environment at startup. Set `DATABASE_URL` to a PostgreSQL URL, `BETTER_AUTH_SECRET` to a random value of at least 32 characters (for example, `openssl rand -base64 32`), `BETTER_AUTH_URL` to the public dashboard URL, and provide the Discord client ID and secret. `DISCORD_GUILD_ID` identifies the server used for OAuth admission. Discord membership is checked with the linked user's OAuth token; existing linked accounts may need to reconnect Discord and grant membership access (`guilds.members.read`). Discord OAuth sign-in and account linking are rejected when membership is absent or Discord cannot be reached. Members without a Discord email can still sign in; Basecamp stores a non-deliverable placeholder email derived from their stable Discord ID, and never uses email for admission.
+Create `.env.local` from the [API environment example](.env.example). The API also reads `.env` as a fallback. The API validates its environment at startup. Set `DATABASE_URL` to a PostgreSQL URL, `BETTER_AUTH_SECRET` to a random value of at least 32 characters (for example, `openssl rand -base64 32`), `BETTER_AUTH_URL` to the public dashboard URL, and provide the Discord client ID and secret. `DISCORD_GUILD_ID` identifies the server used for default admission and first-admin setup. The API still requires this setting at startup. Discord is the only sign-in provider. Basecamp identifies people by their linked Discord ID and never uses email to grant access or automatically link accounts.
+
+### Admission settings
+
+After first-season setup, open **Administration → Admission settings** as a Team Admin.
+
+- **Discord server membership** checks the linked user's Discord membership during sign-in, account linking and new season enrollment. Verification requires the `guilds.members.read` scope and fails closed if Discord is unavailable. Existing linked accounts may need to reconnect Discord.
+- **Invitation only** lets people outside the server join. Enter the person's Discord user ID and tell them to sign in within seven days. Basecamp sends no message. Revoke a pending invitation from the same page. Once accepted, approval belongs to the local user across seasons and policy changes. Use suspension to block an approved person across the installation.
+
+Changing the rule immediately cancels pending invitations and ends every session except the one making the change. Switching to invitations approves the acting admin. Invite other users, including other admins, unless already approved. Switching back requires the acting admin to pass the server check. Other admins must sign in again before Basecamp counts them toward the last-admin safeguard. Discord membership can change after sign-in, so keep a second active Team Admin.
 
 The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` to reach NestJS.
 
@@ -36,7 +45,7 @@ See [domain context](../../CONTEXT.md) for enrollment, role, and access rules.
 
 ### Recover Team Admin access
 
-If all Team Admin access is lost, an operator with database access can restore a known local account with the one-off recovery command below. It requires an explicit account ID and season ID, clears any account suspension, grants Team Admin for the selected season, and records an operator recovery audit entry. It reads `apps/api/.env` or an exported `DATABASE_URL`. If you keep local settings in `.env.local`, explicitly provide the intended `DATABASE_URL` before running it.
+Choose a user who can sign in under the current admission rule. Recovery does not issue an invitation or bypass Discord verification. If all Team Admin access is lost, an operator with database access can restore a known local account with the one-off recovery command below. It requires an explicit account ID and season ID, clears any account suspension, grants Team Admin for the selected season, and records an operator recovery audit entry. It reads `apps/api/.env` or an exported `DATABASE_URL`. If you keep local settings in `.env.local`, explicitly provide the intended `DATABASE_URL` before running it.
 
 ```bash
 cd apps/api

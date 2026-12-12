@@ -10,6 +10,10 @@ import type { Auth } from '../src/auth.js';
 import { createAuth } from '../src/auth.js';
 import { type AppDatabase, DatabaseService } from '../src/database/database.service.js';
 
+vi.mock('../src/auth/team-admission.js', () => ({
+  readPolicy: async () => 'guild',
+}));
+
 vi.mock('@better-auth/drizzle-adapter', () => ({
   drizzleAdapter: () => undefined,
 }));
