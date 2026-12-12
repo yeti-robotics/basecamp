@@ -18,6 +18,7 @@ import { generateCalendarDays, getEventsForDay, getTeamDateKey } from './calenda
 interface EventCalendarProps {
   events: TeamEvent[];
   now: string;
+  initialDate?: string;
 }
 
 // Allow filtering by a specific event type or all events.
@@ -77,21 +78,21 @@ const dayFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 
-export function EventCalendar({ events, now }: EventCalendarProps) {
+export function EventCalendar({ events, now, initialDate }: EventCalendarProps) {
   // Determine today's date using the team's timezone.
   const today = getTeamDateKey(now);
   const todayYear = Number(today.slice(0, 4));
   const todayMonth = Number(today.slice(5, 7)) - 1;
   const todayDay = Number(today.slice(8, 10));
 
-  // Store the currently displayed month and year.
+  const startingDate = initialDate ?? today;
   const [currentMonth, setCurrentMonth] = useState({
-    year: todayYear,
-    month: todayMonth,
+    year: Number(startingDate.slice(0, 4)),
+    month: Number(startingDate.slice(5, 7)) - 1,
   });
 
   // Store the selected date and active filters.
-  const [selectedDay, setSelectedDay] = useState(todayDay);
+  const [selectedDay, setSelectedDay] = useState(Number(startingDate.slice(8, 10)));
   const [eventFilter, setEventFilter] = useState<EventFilter>('all');
   const [seasonFilter, setSeasonFilter] = useState('all');
 

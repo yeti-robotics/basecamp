@@ -266,10 +266,13 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
     .toISOString()
     .slice(0, 10);
   for (const field of ['Start', 'End']) {
-    await page.getByRole('button', { name: `${field} date`, exact: true }).click();
+    const trigger = page.getByRole('button', { name: `${field} date`, exact: true });
+    await trigger.click();
     const dialog = page.getByRole('dialog', { name: `${field} date calendar` });
     await dialog.getByRole('button', { name: 'Go to the Next Month' }).click();
     await dialog.locator(`[data-day="${date}"]:not([data-outside]) button`).click();
+    // Finish the closing animation and focus restoration before opening the next picker.
+    await expect(trigger).toBeFocused();
   }
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
@@ -287,6 +290,131 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   const pastEvents = page.getByRole('region', { name: 'Past and cancelled events' });
   await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('a Team Admin previews and publishes a season meeting schedule', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/events' });
+  const first = new Date();
+  // Start on a Tuesday near the end of next month, so the calendar has to navigate.
+  first.setUTCMonth(first.getUTCMonth() + 2, 0);
+  first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 5) % 7) - 7);
+  const day = (offset: number) => {
+    const date = new Date(first);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  };
+  await page.getByRole('link', { name: 'Schedule recurring meetings' }).click();
+  await page.getByLabel('Meeting name').fill('Team practice');
+  await page.getByLabel('Location').fill('Workshop');
+  const fall = page.getByRole('group', { name: 'Schedule period 1', exact: true });
+  await fall.getByLabel('First date').fill(day(0));
+  await fall.getByLabel('Last date').fill(day(8));
+  const tuesday = fall.getByRole('checkbox', { name: 'Tuesday' });
+  await tuesday.press('Space');
+  await expect(tuesday).toBeChecked();
+  await fall.getByLabel('Start time (ET)').fill('18:00');
+  await fall.getByLabel('End time (ET)').fill('21:00');
+  await fall.getByRole('button', { name: 'Add weekly time' }).click();
+  const saturday = fall.getByRole('group', { name: 'Weekly time 2' });
+  await saturday.getByRole('checkbox', { name: 'Saturday' }).check();
+  await saturday.getByLabel('Start time (ET)').fill('10:00');
+  await saturday.getByLabel('End time (ET)').fill('14:00');
+
+  await page.getByRole('button', { name: 'Add schedule period' }).click();
+  const build = page.getByRole('group', { name: 'Schedule period 2', exact: true });
+  await build.getByLabel('First date').fill(day(9));
+  await build.getByLabel('Last date').fill(day(15));
+  await build.getByRole('checkbox', { name: 'Thursday' }).check();
+  await build.getByLabel('Start time (ET)').fill('17:00');
+  await build.getByLabel('End time (ET)').fill('20:00');
+
+  await page.getByRole('button', { name: 'Add break' }).click();
+  const skip = page.getByRole('group', { name: 'Break 1', exact: true });
+  await skip.getByLabel('Break name').fill('Winter break');
+  await skip.getByLabel('First date').fill(day(6));
+  await skip.getByLabel('Last date').fill(day(9));
+  await page.setViewportSize(devices['iPhone 13'].viewport);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await page.getByRole('button', { name: 'Preview schedule' }).click();
+  // The only Thursday in the second period falls inside the break.
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(/period 2.*break/i);
+  await build.getByLabel('Last date').fill(day(16));
+  await page.getByRole('button', { name: 'Preview schedule' }).click();
+  await expect(page.getByRole('heading', { name: 'Review meeting dates' })).toBeFocused();
+  await expect(page.getByText('Winter break', { exact: true })).toBeVisible();
+  await expect(page.getByText('5:00 PM – 8:00 PM', { exact: true })).toBeVisible();
+  await expect(page.getByText('10:00 AM – 2:00 PM', { exact: true })).toBeVisible();
+  const before = await page.request.get('/api/events');
+  expect(await before.json()).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: 'Team practice' })]),
+  );
+  await page.setViewportSize(devices['iPhone 13'].viewport);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole('button', { name: 'Edit schedule' }).click();
+  await expect(page.getByLabel('Meeting name')).toHaveValue('Team practice');
+  await expect(
+    page.getByRole('group', { name: 'Break 1', exact: true }).getByLabel('Break name'),
+  ).toHaveValue('Winter break');
+  await page.getByRole('button', { name: 'Preview schedule' }).click();
+  const publishing = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === '/api/events/recurring' && request.method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Publish 3 meetings' }).click();
+  await expect(page.getByRole('heading', { name: '3 meetings published' })).toBeFocused();
+  const schedule = (await publishing).postDataJSON();
+  const retry = await page.request.post('/api/events/recurring', { data: schedule });
+  expect(retry.status()).toBe(201);
+  expect(await retry.json()).toEqual({ published: 0, alreadyScheduled: 3 });
+  const mentor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(mentor, 'mentor', { returnTo: '/events' });
+    await expect(mentor.getByRole('link', { name: 'Schedule recurring meetings' })).toBeHidden();
+    for (const path of ['/api/events/recurring/preview', '/api/events/recurring']) {
+      expect((await mentor.request.post(path, { data: schedule })).status()).toBe(403);
+    }
+  } finally {
+    await mentor.close();
+  }
+  await page.getByRole('link', { name: 'View calendar' }).click();
+  const month = first.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  await expect(
+    page.getByRole('button', { name: `${month} day ${first.getUTCDate()}`, exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Event list' }).click();
+  const upcoming = page.getByRole('region', { name: 'Upcoming events' });
+  await expect(upcoming.getByText('Team practice', { exact: true })).toHaveCount(3);
+  const after = await page.request.get('/api/events');
+  const meetings = (await after.json()).filter(
+    (event: { name: string }) => event.name === 'Team practice',
+  );
+  expect(meetings).toEqual([
+    expect.objectContaining({
+      startsAt: expect.stringMatching(`^${day(0)}T`),
+      eventType: 'meeting',
+      hourCategory: 'meeting',
+    }),
+    expect.objectContaining({
+      startsAt: expect.stringMatching(`^${day(4)}T`),
+      eventType: 'meeting',
+      hourCategory: 'meeting',
+    }),
+    expect.objectContaining({
+      startsAt: expect.stringMatching(`^${day(16)}T`),
+      eventType: 'meeting',
+      hourCategory: 'meeting',
+    }),
+  ]);
 });
 
 test('outreach signups enforce permissions and serialize the last available spot', async ({
