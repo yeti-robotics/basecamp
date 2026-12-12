@@ -36,9 +36,9 @@ _Avoid_: Role, when the scope could be confused with an authentication role.
 
 **Mentor**: An adult season role that can read the roster and has no student attendance or outreach goals. Mentors may supervise an outreach opportunity.
 
-**Student Leader**: A student season role with leadership responsibilities and a higher meeting attendance target than Student; its outreach target is based on student experience, like Student's.
+**Student Leader**: A student season role with leadership responsibilities. The student’s initial assignment for the season determines their attendance target.
 
-**Student**: A student season role without the additional Student Leader meeting target.
+**Student**: A student season role without leadership responsibilities.
 
 **Student experience**: The Rookie or Veteran designation for a Student or Student Leader, independent of that person's season role and used to determine their outreach target.
 _Avoid_: Role, year-in-school.
@@ -75,6 +75,15 @@ A new season starts with an empty roster, except when first-season setup assigns
 ## Roster access
 
 Team Admins manage current assignments, remove or restore memberships, and make audited corrections to past assignments. Mentors can read the current roster. Students and Student Leaders can read their own assignments. Team Admins can suspend or restore access across the installation. Suspension revokes sessions and preserves season and attendance history.
+
+## Competition eligibility
+
+A season has one default **requirement set**. When a Team Admin creates a season, it copies the preceding season’s rules, including disabled rules. Later edits affect only the selected season. Competition eligibility is informational.
+
+- **Outreach** uses credited hours and the student’s experience. The defaults are 50 hours for a Rookie and 100 for a Veteran, regardless of leadership.
+- **Attendance** uses the student’s initial season assignment. The defaults are 85% for a Student Leader and 75% for a Student. A promotion during the season leaves the original target in place. For existing memberships, the migration uses the earliest recorded role in that season’s roster history, falling back to the stored role when no history is available.
+- **Meeting hours** include optional make-up time. Only completed required meetings count toward the schedule, and excused hours come out of that schedule. When no hours are due, the attendance requirement is met. For example, a Veteran promoted midseason with 70 required hours attended, 10 optional hours and 100 unexcused required hours has 80% attendance. With 100 outreach hours, that student meets both default requirements.
+- **Calculated eligibility** requires meeting every applicable enabled rule. A Team Admin can override the result for a student or return to the calculated result. Each decision records the administrator, time and reason. The student’s hours and rule results remain intact. Overrides stay with the original requirement set.
 
 ## Outreach
 

@@ -272,3 +272,40 @@ it('explains when events could not be loaded', async () => {
 
   expect(screen.getByText('Reload the page to try again.')).toBeInTheDocument();
 });
+
+it('creates calendar outreach with registration details through the opportunity API', async () => {
+  render(await loadEventsPage());
+  fetchApi.mockResolvedValueOnce(
+    Response.json({
+      canManage: true,
+      seasonId: 2,
+      supervisors: [{ id: 'mentor', name: 'Grace' }],
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Demo' } });
+  fireEvent.keyDown(screen.getByLabelText('Type'), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: 'Outreach' }));
+  expect(await screen.findByText('Grace')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Hour contribution')).toBeNull();
+  for (const [label, value] of Object.entries({
+    Location: 'Library',
+    Start: '2099-11-10T12:00',
+    End: '2099-11-10T13:00',
+    'Registration deadline': '2099-11-09T12:00',
+    Capacity: '10',
+    'Supervising mentor (optional)': 'mentor',
+  }))
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
+  expect(fetchApi).toHaveBeenLastCalledWith(
+    '/api/outreach',
+    expect.objectContaining({ method: 'POST' }),
+  );
+  expect(JSON.parse(fetchApi.mock.calls.at(-1)?.[1].body)).toMatchObject({
+    name: 'Demo',
+    capacity: 10,
+    supervisorUserId: 'mentor',
+    registrationClosesAt: new Date('2099-11-09T12:00').toISOString(),
+  });
+});

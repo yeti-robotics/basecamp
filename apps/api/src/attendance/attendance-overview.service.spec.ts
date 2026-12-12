@@ -3,6 +3,15 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceOverviewService, completedHours } from './attendance-overview.service.js';
 
+vi.mock('../seasons/requirements.js', () => ({
+  loadRules: async () => [
+    { metric: 'outreach', audience: 'rookie', threshold: 5, enabled: true, operator: 'gte' },
+    { metric: 'attendance', audience: 'member', threshold: 60, enabled: true, operator: 'gte' },
+    { metric: 'attendance', audience: 'leadership', threshold: 85, enabled: true, operator: 'gte' },
+  ],
+  loadOverrides: async () => new Map([['user-1', true]]),
+}));
+
 describe('completedHours', () => {
   const start = new Date('2026-10-15T14:00:00Z');
   const end = new Date('2026-10-15T18:00:00Z');
@@ -80,11 +89,11 @@ describe('AttendanceOverviewService.overview', () => {
     role: 'student',
     student_experience: 'rookie',
     legacy_status: null,
+    leadership_at_start: false,
   };
   const requirementRows = [
     { category: 'meeting', is_leader: false, required_hours: 26 },
     { category: 'meeting', is_leader: true, required_hours: 39 },
-    { category: 'outreach', is_leader: false, required_hours: 5 },
   ];
   const meetings = [
     {
@@ -163,6 +172,7 @@ describe('AttendanceOverviewService.overview', () => {
       season: null,
       hours: { meeting: 0, outreach: 0, total: 0 },
       requirements: null,
+      eligibility: null,
       progress: null,
       recentActivity: [],
     });
@@ -176,13 +186,23 @@ describe('AttendanceOverviewService.overview', () => {
     expect(overview.hours).toEqual({ meeting: 3, outreach: 2, total: 5 });
     expect(overview.requirements).toEqual({ meeting: 26, outreach: 5, track: 'member' });
     expect(overview.progress).toEqual({
+      remainingSeconds: 0,
       completedMeetings: 2,
       attendedMeetings: 1,
       excusedMeetings: 1,
       missedMeetings: 0,
       completedMeetingHours: 7,
       scheduledMeetingHours: 10,
-      expectedHours: { member: 2.25, leadership: 2.55 },
+      expectedHours: { member: 1.8, leadership: 2.55 },
+    });
+    expect(overview.eligibility).toMatchObject({
+      calculatedEligible: false,
+      override: true,
+      eligible: true,
+      results: [
+        { metric: 'outreach', actual: 2, threshold: 5, met: false },
+        { metric: 'attendance', actual: 100, threshold: 60, met: true },
+      ],
     });
     expect(overview.recentActivity).toMatchObject([
       { id: 11, name: 'Saturday build', status: 'excused', hours: 0 },
@@ -195,8 +215,14 @@ describe('AttendanceOverviewService.overview', () => {
     expect(order).toEqual(['"attendance"."checked_in_at" desc', '"attendance"."id" desc']);
   });
 
+  it('keeps the member target for a student promoted during the season', async () => {
+    mockQueries([{ ...membership, role: 'student_leader', leadership_at_start: false }]);
+    const overview = await makeService().overview('user-1', now);
+    expect(overview.requirements?.track).toBe('member');
+  });
+
   it('measures Student Leaders against the leadership meeting target', async () => {
-    mockQueries([{ ...membership, role: 'student_leader' }]);
+    mockQueries([{ ...membership, role: 'student_leader', leadership_at_start: true }]);
 
     const overview = await makeService().overview('user-1', now);
 
@@ -212,6 +238,7 @@ describe('AttendanceOverviewService.overview', () => {
       const overview = await makeService().overview('user-1', now);
 
       expect(overview.requirements).toEqual({ meeting: null, outreach: null, track: 'member' });
+      expect(overview.eligibility).toBeNull();
       expect(overview.progress?.expectedHours).toEqual({ member: null, leadership: null });
       expect(db.select).toHaveBeenCalledTimes(4);
     },

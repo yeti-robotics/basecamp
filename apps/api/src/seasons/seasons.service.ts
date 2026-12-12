@@ -11,12 +11,12 @@ import { AccessService } from '../access/access.service.js';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { rosterAudit, seasons } from '../database/schema/index.js';
+import { ensureDefaultSet } from './requirements.js';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { defaultSeasonDates, isCurrentSeason } from './season-dates.js';
 import { localDateInTimeZone, localMidnightInTimeZone } from './season-timezone.js';
 
 export interface SeasonInput {
-  name: string;
   startsOn: string;
   endsOn: string;
 }
@@ -143,7 +143,6 @@ export class SeasonsService {
       const [created] = await tx
         .insert(seasons)
         .values({
-          name: normalized.name,
           starts_on: normalized.startsOn,
           ends_on: normalized.endsOn,
           started_at: localMidnightInTimeZone(normalized.startsOn, this.timeZone()),
@@ -165,6 +164,7 @@ export class SeasonsService {
         );
       }
       await this.access.assertEffectiveAdminRemains(tx, now);
+      await ensureDefaultSet(tx, created.id, created.startsOn);
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
         subject_user_id: actorId,
@@ -202,7 +202,6 @@ export class SeasonsService {
       const [updated] = await tx
         .update(seasons)
         .set({
-          name: normalized.name,
           starts_on: normalized.startsOn,
           ends_on: normalized.endsOn,
           started_at: localMidnightInTimeZone(normalized.startsOn, this.timeZone()),
@@ -232,22 +231,16 @@ export class SeasonsService {
   private validate(input: SeasonInput): SeasonInput {
     if (!input || typeof input !== 'object')
       throw new BadRequestException('Season details are required');
-    if (
-      typeof input.name !== 'string' ||
-      typeof input.startsOn !== 'string' ||
-      typeof input.endsOn !== 'string'
-    ) {
-      throw new BadRequestException('Season name, start date, and end date are required');
+    if (typeof input.startsOn !== 'string' || typeof input.endsOn !== 'string') {
+      throw new BadRequestException('Start and end dates are required');
     }
-    const name = input.name.trim();
-    if (!name) throw new BadRequestException('Season name is required');
     if (!validDate(input.startsOn) || !validDate(input.endsOn)) {
       throw new BadRequestException('Start and end dates must be valid YYYY-MM-DD dates');
     }
     if (input.endsOn < input.startsOn) {
       throw new BadRequestException('End date must be on or after start date');
     }
-    return { name, startsOn: input.startsOn, endsOn: input.endsOn };
+    return { startsOn: input.startsOn, endsOn: input.endsOn };
   }
 
   private async assertNoOverlap(

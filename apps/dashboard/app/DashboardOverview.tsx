@@ -20,7 +20,9 @@ import {
 } from '@/components/ui/empty';
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
+import { formatBehind } from '@/lib/attendance-format';
 import { AttendanceError } from './AttendanceError';
+import { CompetitionEligibility } from './CompetitionEligibility';
 import { WebAttendance } from './WebAttendance';
 
 type DashboardOverviewProps = {
@@ -96,6 +98,23 @@ function ProgressRow({
 
 type MeetingProgress = NonNullable<AttendanceOverview['progress']>;
 
+function PaceBadge({
+  difference,
+  remainingSeconds,
+}: {
+  difference: number;
+  remainingSeconds?: number;
+}) {
+  const behind =
+    remainingSeconds === undefined ? Math.max(0, -difference) : remainingSeconds / 3600;
+  if (behind > 0) return <Badge variant="outline">{formatBehind(behind, 'hrs')}</Badge>;
+  return (
+    <Badge variant="secondary">
+      {difference > 0 ? `${difference.toFixed(2)} hrs ahead` : 'On track'}
+    </Badge>
+  );
+}
+
 function MeetingPace({
   progress,
   hours,
@@ -107,7 +126,6 @@ function MeetingPace({
   expected: number | null;
   leadership: boolean;
 }) {
-  const difference = expected === null ? null : hours - expected;
   const counts = [
     { label: 'Attended', value: progress.attendedMeetings },
     { label: 'Excused', value: progress.excusedMeetings },
@@ -127,13 +145,9 @@ function MeetingPace({
               : `${progress.completedMeetings} finished · ${progress.completedMeetingHours.toFixed(1)} hrs`}
           </p>
         </div>
-        {difference !== null && progress.completedMeetings > 0 ? (
-          <Badge variant={difference >= 0 ? 'secondary' : 'outline'}>
-            {difference >= 0
-              ? `${difference.toFixed(2)} hrs ahead`
-              : `${Math.abs(difference).toFixed(2)} hrs behind`}
-          </Badge>
-        ) : null}
+        {expected !== null && progress.completedMeetings > 0 && (
+          <PaceBadge difference={hours - expected} remainingSeconds={progress.remainingSeconds} />
+        )}
       </div>
       <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
         {counts.map(({ label, value }) => (
@@ -227,6 +241,11 @@ export function DashboardOverview({
             </Card>
           ))}
         </section>
+        {attendance?.eligibility && (
+          <div className="mt-6">
+            <CompetitionEligibility overview={attendance} />
+          </div>
+        )}
         <div className="mt-6 grid items-start gap-6 xl:grid-cols-3">
           <Card
             id="activity"
@@ -338,17 +357,21 @@ export function DashboardOverview({
                       leadership={attendance.requirements?.track === 'leadership'}
                     />
                   ) : null}
-                  <ProgressRow
-                    label="Season meeting target"
-                    hours={attendance.hours.meeting}
-                    required={attendance.requirements?.meeting ?? null}
-                  />
-                  <ProgressRow
-                    label="Outreach participation"
-                    hours={attendance.hours.outreach}
-                    required={attendance.requirements?.outreach ?? null}
-                    outreach
-                  />
+                  {(!attendance.eligibility || attendance.requirements?.meeting != null) && (
+                    <ProgressRow
+                      label="Season meeting target"
+                      hours={attendance.hours.meeting}
+                      required={attendance.requirements?.meeting ?? null}
+                    />
+                  )}
+                  {!attendance.eligibility && (
+                    <ProgressRow
+                      label="Outreach participation"
+                      hours={attendance.hours.outreach}
+                      required={attendance.requirements?.outreach ?? null}
+                      outreach
+                    />
+                  )}
                 </>
               ) : (
                 <p className="py-6 text-sm leading-6 text-muted-foreground">

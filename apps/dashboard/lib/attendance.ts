@@ -1,6 +1,8 @@
 import { headers } from 'next/headers';
+import type { Eligibility } from './eligibility';
 
 export type AttendanceOverview = {
+  eligibility?: Eligibility | null;
   season: { id: number; name: string } | null;
   hours: { meeting: number; outreach: number; total: number };
   /** `meeting` is the target that applies to this member; `track` says which one it is. */
@@ -11,6 +13,7 @@ export type AttendanceOverview = {
   } | null;
   /** Finished meetings this season compared with the member's attendance. */
   progress?: {
+    remainingSeconds?: number;
     completedMeetings: number;
     attendedMeetings: number;
     excusedMeetings: number;

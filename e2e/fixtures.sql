@@ -1,6 +1,6 @@
 BEGIN;
-INSERT INTO seasons (name, starts_on, ends_on, started_at, ended_at)
-VALUES ('Fixture Season', CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
+INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
+VALUES (CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
 
 INSERT INTO "user" (id, name, preferred_name, email) VALUES
   ('admin', 'Fixture Admin', 'Fixture Admin', 'admin@example.invalid'),
@@ -101,9 +101,9 @@ INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email) VALU
   ('progress-leader', 'Progress Leader', 'Progress Leader', 'Progress', 'Leader', 'progress-leader@example.invalid');
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('progress-leader-discord', '100000000000000017', 'discord', 'progress-leader', now());
-INSERT INTO season_memberships (season_id, user_id, role, student_experience)
-SELECT id, 'progress-member', 'student'::season_role, 'rookie'::student_experience FROM seasons
-UNION ALL SELECT id, 'progress-leader', 'student_leader', 'rookie' FROM seasons;
+INSERT INTO season_memberships (season_id, user_id, role, student_experience, leadership_at_start)
+SELECT id, 'progress-member', 'student'::season_role, 'rookie'::student_experience, false FROM seasons
+UNION ALL SELECT id, 'progress-leader', 'student_leader', 'rookie', true FROM seasons;
 INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category)
 SELECT seasons.id, sample.name, 'Workshop', CURRENT_DATE - sample.days_ago,
        CURRENT_DATE - sample.days_ago + sample.duration, sample.kind::event_type, 'meeting'

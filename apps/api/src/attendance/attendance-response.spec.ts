@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AttendanceLeaderboard } from './attendance.service.js';
-import type { AttendanceOverview } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
   formatAttendanceReadError,
 } from './attendance-response.js';
+
+type AttendanceOverview = Parameters<typeof formatAttendanceOverview>[0];
 
 function makeOverview(overrides: Partial<AttendanceOverview> = {}): AttendanceOverview {
   return {
@@ -17,6 +18,7 @@ function makeOverview(overrides: Partial<AttendanceOverview> = {}): AttendanceOv
       track: 'member',
     },
     progress: {
+      remainingSeconds: 0,
       completedMeetings: 5,
       attendedMeetings: 3,
       excusedMeetings: 1,
@@ -74,6 +76,7 @@ describe('formatAttendanceOverview', () => {
       requirements: { meeting: 39, outreach: 5, track: 'leadership' },
       progress: {
         ...overview.progress!,
+        remainingSeconds: 5220,
         expectedHours: { member: 12.75, leadership: 14.45 },
       },
     });
@@ -86,6 +89,7 @@ describe('formatAttendanceOverview', () => {
   it('shows the remaining hours for a student behind their goal', () => {
     const message = formatAttendanceOverview(
       makeOverview({
+        progress: { ...makeOverview().progress!, remainingSeconds: 14040 },
         hours: { meeting: 6.5, outreach: 0, total: 6.5 },
       }),
     );

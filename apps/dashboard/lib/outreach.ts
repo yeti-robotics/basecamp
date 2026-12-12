@@ -1,6 +1,7 @@
 export type OutreachOpportunity = {
   attendanceOutcome?: 'present' | 'absent' | 'excused' | null;
   programId?: number | null;
+  programAllowsSwaps?: boolean | null;
   scheduleId?: number | null;
   isScheduleOverride?: boolean;
   heldAt?: string | null;

@@ -141,6 +141,27 @@
       "when": 1797057266464,
       "tag": "0019_outreach_programs",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797101111461,
+      "tag": "0020_outreach_program_swap_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797102160561,
+      "tag": "0021_season_names_from_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797103658076,
+      "tag": "0022_competition_requirements",
+      "breakpoints": true
     }
   ]
 }

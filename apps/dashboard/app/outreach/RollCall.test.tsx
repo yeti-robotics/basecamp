@@ -225,6 +225,7 @@ const data: ProgramsView = {
       description: null,
       location: session.location,
       leadUserId: null,
+      allowSwaps: true,
       status: 'active',
       peopleReached: 18,
     },

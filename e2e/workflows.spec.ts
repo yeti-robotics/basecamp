@@ -276,8 +276,10 @@ test('a Team Admin changes roles for the selected roster members and can read th
   const member = (name: string) =>
     page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
   const search = page.getByRole('searchbox', { name: 'Search members' });
   await search.fill('student');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toBeVisible();
   for (const name of selectedNames) {
     await expect(member(name).getByRole('cell', { name: 'Student', exact: true })).toBeVisible();
     await member(name)
@@ -730,6 +732,10 @@ test('outreach signups enforce permissions and serialize the last available spot
   }
 });
 
+async function showCommitments(page: Page) {
+  await page.getByText(/My commitments/).click();
+}
+
 test('an outreach spot transfers only when the named replacement accepts', async ({
   browser,
   baseURL,
@@ -765,6 +771,7 @@ test('an outreach spot transfers only when the named replacement accepts', async
     const outgoingEvent = outgoing.getByRole('article', { name: 'Library outreach swap' });
     const incomingEvent = incoming.getByRole('article', { name: 'Library outreach swap' });
     await outgoingEvent.getByRole('button', { name: 'Sign up' }).click();
+    await showCommitments(outgoing);
     const requestSwap = async () => {
       await outgoingEvent.getByRole('button', { name: 'Request swap' }).click();
       await outgoingEvent.getByLabel('Replacement').selectOption({ label: 'Credit Student' });
@@ -772,12 +779,16 @@ test('an outreach spot transfers only when the named replacement accepts', async
       await expect(outgoingEvent.getByText('Waiting for Credit Student to accept.')).toBeVisible();
       await expect(outgoingEvent.getByText('Registered', { exact: true })).toBeVisible();
       await incoming.reload();
+      await expect(incoming.getByRole('heading', { name: /Swap requests/ })).toBeVisible();
       await expect(incomingEvent.getByRole('button', { name: 'Accept swap' })).toBeVisible();
     };
     await requestSwap();
     await incomingEvent.getByRole('button', { name: 'Decline swap' }).click();
+    await expect(incomingEvent).toHaveCount(0);
+    await incoming.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(incomingEvent.getByText('Swap declined')).toBeVisible();
     await outgoing.reload();
+    await showCommitments(outgoing);
     await expect(outgoingEvent.getByText('Swap declined')).toBeVisible();
     const closed = await page.request.put(`/api/outreach/${id}`, {
       data: { ...opportunity, registrationClosesAt: new Date(Date.now() - 60_000).toISOString() },
@@ -807,10 +818,12 @@ test('an outreach spot transfers only when the named replacement accepts', async
       ).status(),
     ).toBe(409);
     await incomingEvent.getByRole('button', { name: 'Accept swap' }).click();
+    await showCommitments(incoming);
     await expect(incomingEvent.getByText('Registered', { exact: true })).toBeVisible();
     await expect(incomingEvent.getByText('0 of 1 spots available')).toBeVisible();
     expect((await incoming.request.post(accept)).status()).toBe(409);
     await outgoing.reload();
+    await outgoing.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(outgoingEvent.getByText('Swap accepted')).toBeVisible();
     await expect(outgoingEvent.getByText('Registered', { exact: true })).toHaveCount(0);
     const roster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
@@ -961,6 +974,7 @@ test('students use the Outreach page on mobile and staff export an approved part
       await phone.evaluate(() => window.innerWidth),
     );
     await opportunity.getByRole('button', { name: 'Sign up' }).click();
+    await showCommitments(phone);
     await expect(opportunity.getByText(/1 of 2 spots/)).toBeVisible();
     await opportunity.getByRole('button', { name: 'Request swap' }).click();
     await expect(opportunity.getByLabel('Replacement')).toBeVisible();
@@ -1099,6 +1113,142 @@ test('a student leader sees the same attendance pace as mentors on their persona
     progress.getByText('Expected by now: 14.45 hrs for the leadership target. You have 13.00.'),
   ).toBeVisible();
   await expect(progress.getByText('1.45 hrs behind')).toBeVisible();
+});
+
+test('a promotion keeps the original attendance target unless the admin corrects it', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/roster' });
+  const member = page.getByRole('row', { name: /Progress Member/ });
+  const edit = member.getByRole('button', { name: 'Progress Member', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Edit member' });
+  const initial = editor.getByRole('checkbox', { name: /Leader at season start/i });
+  const save = editor.getByRole('button', { name: 'Save assignment' });
+  await edit.click();
+  await editor.getByRole('combobox', { name: 'Role' }).click();
+  await page.getByRole('option', { name: 'Student Leader' }).click();
+  await expect(initial).not.toBeChecked();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(member.getByRole('cell', { name: 'Student Leader', exact: true })).toBeVisible();
+  await page.reload();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 75%');
+  await initial.check();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await page.reload();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 85%');
+  await expect(initial).toBeChecked();
+  await initial.uncheck();
+  await editor.getByRole('combobox', { name: 'Role' }).click();
+  await page.getByRole('option', { name: 'Student', exact: true }).click();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(member.getByRole('cell', { name: 'Student', exact: true })).toBeVisible();
+  await edit.click();
+  await expect(editor).toContainText('Attendance 76.47% / 75%');
+});
+
+test('a Team Admin manages competition eligibility for a student leader', async ({
+  browser,
+  page: student,
+  baseURL,
+}) => {
+  await signIn(student, 'progress-leader');
+  const summary = student.getByRole('region', { name: 'Competition eligibility' });
+  const ineligible = summary.getByText('Ineligible', { exact: true });
+  const eligible = summary.getByText('Eligible', { exact: true });
+  await expect(ineligible).toBeVisible();
+
+  const adminContext = await browser.newContext({ baseURL });
+  const admin = await adminContext.newPage();
+  try {
+    await signIn(admin, 'admin', { returnTo: '/roster' });
+    const leader = admin.getByRole('row', { name: /Progress Leader/ });
+    const edit = leader.getByRole('button', { name: 'Progress Leader', exact: true });
+    const editor = admin.getByRole('dialog', { name: 'Edit member' });
+    const save = editor.getByRole('button', { name: 'Save decision' });
+    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+    await edit.click();
+    await editor.getByRole('radio', { name: 'Eligible', exact: true }).check();
+    const reason = 'Travel approved at the mentor meeting';
+    await editor.getByLabel('Override reason').fill(reason);
+    await save.click();
+    await expect(editor).toBeHidden();
+    await expect(leader.getByText('Eligible', { exact: true })).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+    await expect(summary.getByText('Admin override', { exact: true })).toBeVisible();
+    await expect(summary).toContainText('50 hours to go');
+    await expect(student.getByText(reason)).toHaveCount(0);
+
+    await admin.reload();
+    await edit.click();
+    await editor.getByRole('radio', { name: 'Use calculation' }).check();
+    await editor.getByLabel('Override reason').fill('Restore normal eligibility checks');
+    await save.click();
+    await expect(editor).toBeHidden();
+    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+
+    // 13 optional hours cover 75% of 17 required hours after the 3-hour excuse.
+    await openDashboardPage(admin, 'Seasons');
+    const target = admin.getByRole('spinbutton', { name: 'Leadership attendance (%)' });
+    const outreach = admin.getByRole('checkbox', { name: 'Enable rookie outreach' });
+    const saveRules = admin.getByRole('button', { name: 'Save requirements' });
+    await expect(target).toHaveValue('85');
+    const secondTab = await admin.context().newPage();
+    await secondTab.goto('/seasons');
+    await secondTab.getByRole('spinbutton', { name: 'Veteran outreach (hours)' }).fill('120');
+    await target.fill('75');
+    await outreach.uncheck();
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+    await expect(summary.getByText('Admin override', { exact: true })).toHaveCount(0);
+    await expect(summary).toContainText('76.47% attended · 75% required');
+
+    await secondTab.getByRole('button', { name: 'Save requirements' }).click();
+    await expect(
+      secondTab.getByRole('alert').filter({ hasText: 'Requirements changed' }),
+    ).toContainText(/reload|refresh/i);
+    await secondTab.reload();
+    await expect(
+      secondTab.getByRole('spinbutton', { name: 'Leadership attendance (%)' }),
+    ).toHaveValue('75');
+    await expect(
+      secondTab.getByRole('spinbutton', { name: 'Veteran outreach (hours)' }),
+    ).toHaveValue('100');
+    await secondTab.close();
+
+    await admin.getByRole('button', { name: 'Add season' }).click();
+    await admin.getByRole('button', { name: 'Create season' }).click();
+    await expect(admin.getByText('Upcoming season', { exact: true })).toBeVisible();
+    await admin.getByRole('link', { name: 'Requirements', exact: true }).click();
+    await expect(admin).toHaveURL(/seasonId=\d+#requirements/);
+    await expect(target).toHaveValue('75');
+    await expect(outreach).not.toBeChecked();
+
+    // Changes to the new season must leave the current student's result alone.
+    await target.fill('90');
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(eligible).toBeVisible();
+
+    await admin.goto('/seasons');
+    await expect(target).toHaveValue('75');
+    await target.fill('85');
+    await outreach.check();
+    await saveRules.click();
+    await expect(admin.getByText('Requirements saved.')).toBeVisible();
+    await student.reload();
+    await expect(ineligible).toBeVisible();
+  } finally {
+    await adminContext.close();
+  }
 });
 
 test('a student requests an absence and a Team Admin approves it from Member progress', async ({
@@ -1493,17 +1643,58 @@ test('outreach mentorship protects the roster and respects a single-session swap
       return listing.opportunities.filter((event: { programId: number }) => event.programId === id);
     };
     const [first, middle, last] = await sessions();
-    await student.reload();
-    const dates = student.getByRole('article').filter({ hasText: program.name });
-    await dates.first().getByRole('button', { name: 'View program' }).click();
-    await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+    const programCards = student.getByRole('article', { name: program.name, exact: true });
+    const openStudentSchedule = async () => {
+      await student.reload();
+      await showCommitments(student);
+      await expect(programCards).toHaveCount(3);
+      await programCards.first().getByRole('button', { name: 'View program' }).click();
+      await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+    };
+    await openStudentSchedule();
     const swapPanels = student.getByRole('region', { name: 'Swap requests' });
     await expect(swapPanels).toHaveCount(3);
-    const session = swapPanels.nth(1);
+    const swapPath = `/api/outreach/${middle.id}/swaps`;
+    const swapData = { incomingUserId: incoming.user.id };
+    const firstOffer = await student.request.post(swapPath, { data: swapData });
+    expect(firstOffer.ok(), await firstOffer.text()).toBe(true);
+    const { id: expiredId } = await firstOffer.json();
+    const acceptExpired = () => replacement.request.post(`${swapPath}/${expiredId}/accept`);
+
+    await page.getByRole('tab', { name: /Programs/ }).click();
+    await page.getByRole('button', { name: program.name, exact: true }).click();
+    await page.getByRole('button', { name: 'Edit program' }).click();
+    const allowSwaps = page.getByRole('checkbox', { name: 'Allow volunteer swaps' });
+    await expect(allowSwaps).toBeChecked();
+    await allowSwaps.uncheck();
+    await page.getByRole('button', { name: 'Save program' }).click();
+    await expect(page.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
+
+    await student.reload();
+    await showCommitments(student);
+    await expect(programCards.getByText('Swap expired')).toBeVisible();
+    await expect(programCards.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
+    await openStudentSchedule();
+    await expect(student.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Request swap' })).toHaveCount(0);
+    expect((await student.request.get(`/api/outreach/${first.id}/swap-candidates`)).status()).toBe(
+      409,
+    );
+    expect((await student.request.post(swapPath, { data: swapData })).status()).toBe(409);
+    expect((await acceptExpired()).status()).toBe(409);
+
+    await page.getByRole('button', { name: 'Edit program' }).click();
+    await expect(allowSwaps).not.toBeChecked();
+    await allowSwaps.check();
+    await page.getByRole('button', { name: 'Save program' }).click();
+    await expect(page.getByRole('button', { name: 'Edit program' })).toBeVisible();
+    expect((await acceptExpired()).status()).toBe(409);
+    await openStudentSchedule();
+    const session = swapPanels.filter({ hasText: 'Swap expired' });
     await session.getByRole('button', { name: 'Request swap' }).click();
     await session.getByLabel('Replacement').selectOption(incoming.user.id);
     await session.getByRole('button', { name: 'Send swap request' }).click();
-    await expect(session.getByText(/Waiting for .* to accept/)).toBeVisible();
+    await expect(swapPanels.getByText(/Waiting for .* to accept/)).toBeVisible();
     const end = await page.request.post(`${path}/roster/${(await member.json()).id}/end`);
     expect(end.ok(), await end.text()).toBe(true);
     const offers = await (await replacement.request.get('/api/outreach')).json();
@@ -1554,7 +1745,15 @@ test('outreach mentorship protects the roster and respects a single-session swap
     });
     expect(additional.ok(), await additional.text()).toBe(true);
     await student.reload();
-    await dates.first().getByRole('button', { name: 'View program' }).click();
+    // Three open dates, two commitments and one full date now covered by someone else.
+    await expect(student.getByRole('heading', { name: /Open opportunities/ })).toBeVisible();
+    await expect(programCards).toHaveCount(3);
+    const allEvents = student.getByRole('checkbox', { name: 'Show all upcoming events' });
+    await allEvents.check();
+    await expect(programCards).toHaveCount(6);
+    await allEvents.uncheck();
+    await expect(programCards).toHaveCount(3);
+    await programCards.first().getByRole('button', { name: 'View program' }).click();
     const choices = student.getByRole('main').getByRole('checkbox');
     await expect(choices).toHaveCount(3);
     await expect(student.getByRole('tab', { name: 'Roster' })).toHaveCount(0);

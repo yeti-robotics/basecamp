@@ -139,6 +139,7 @@ export async function ensureSeasonMembership(
         user_id: userId,
         role: assignment.role,
         student_experience: assignment.studentExperience,
+        leadership_at_start: assignment.role === 'student_leader',
         state: 'active',
         joined_at: joinedAt,
         started_at: joinedAt,

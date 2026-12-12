@@ -1,9 +1,9 @@
 'use client';
 
-import { Ellipsis, MapPin, Plus, Users } from 'lucide-react';
+import { ChevronRight, Ellipsis, MapPin, Plus, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu, Tabs } from 'radix-ui';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,14 @@ const eventMonth = new Intl.DateTimeFormat('en-US', { ...easternTime, month: 'sh
 const eventDate = new Intl.DateTimeFormat('en-US', { ...easternTime, dateStyle: 'full' });
 const eventTime = new Intl.DateTimeFormat('en-US', { ...easternTime, timeStyle: 'short' });
 
+function isRegistered(event: OutreachOpportunity) {
+  return event.registeredAt !== null && event.withdrawnAt === null;
+}
+
+function hasOpening(event: OutreachOpportunity, now: number) {
+  return event.registeredCount < event.capacity && Date.parse(event.registrationClosesAt) > now;
+}
+
 export function OutreachDashboard({
   view,
   overview,
@@ -43,7 +51,6 @@ export function OutreachDashboard({
   const [programId, setProgramId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
-  const editFromMenu = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -60,6 +67,13 @@ export function OutreachDashboard({
   );
   const upcomingIds = new Set(upcoming.map(({ id }) => id));
   const history = chronological.filter((event) => !upcomingIds.has(event.id)).reverse();
+  const student = view.canRegister && !view.canManage;
+  const incomingIds = new Set(
+    view.swaps
+      .filter((swap) => swap.direction === 'incoming' && swap.status === 'pending')
+      .map((swap) => swap.eventId),
+  );
+  const groups = student ? groupUpcoming(upcoming, incomingIds, view.seasonId, currentTime) : null;
   const tabs = [
     {
       value: 'upcoming',
@@ -89,13 +103,27 @@ export function OutreachDashboard({
     }
   }
 
+  function eventList(events: OutreachOpportunity[], emptyMessage?: string) {
+    return events.length ? (
+      <ul className="divide-y rounded-xl border bg-card text-card-foreground">
+        {events.map(opportunityRow)}
+      </ul>
+    ) : (
+      <p className="rounded-xl border px-5 py-6 text-sm text-muted-foreground">{emptyMessage}</p>
+    );
+  }
+
   function opportunityRow(event: OutreachOpportunity) {
     const available = Math.max(0, event.capacity - event.registeredCount);
-    const registered = event.registeredAt !== null && event.withdrawnAt === null;
+    const registered = isRegistered(event);
     const future = upcomingIds.has(event.id);
     const editable = view.canManage && future && event.seasonId === view.seasonId;
     const canRegister = view.canRegister && future && event.seasonId === view.seasonId;
+    const canSwap = canRegister && event.programAllowsSwaps !== false;
     const open = Date.parse(event.registrationClosesAt) > currentTime;
+    const swapOnly =
+      canRegister && !registered && incomingIds.has(event.id) && !hasOpening(event, currentTime);
+    const showSignup = canRegister && !registered && !swapOnly;
     return (
       <li key={event.id} className="p-4 sm:p-5">
         <article aria-labelledby={`opportunity-${event.id}`}>
@@ -113,7 +141,9 @@ export function OutreachDashboard({
             />
             {(future || registered) && (
               <div className="col-start-2 min-w-0 text-sm lg:col-start-3">
-                {future ? (
+                {swapOnly ? (
+                  <p className="font-medium">Respond before the event starts</p>
+                ) : future ? (
                   <>
                     <p className="font-medium">
                       {available} of {event.capacity} spots available
@@ -134,11 +164,11 @@ export function OutreachDashboard({
                 )}
               </div>
             )}
-            {((canRegister && !registered) || view.canManage) && (
+            {(showSignup || view.canManage) && (
               <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-1 lg:col-start-4 lg:justify-end">
-                {canRegister && !registered && (
+                {showSignup && (
                   <Button
-                    disabled={!ready || pending || !open || available === 0}
+                    disabled={!ready || pending || !hasOpening(event, currentTime)}
                     onClick={() => void mutate(event, 'register')}
                   >
                     {!open ? 'Registration closed' : available === 0 ? 'Full' : 'Sign up'}
@@ -156,62 +186,22 @@ export function OutreachDashboard({
                   </Button>
                 )}
                 {editable && !event.programId && (
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger asChild>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        disabled={!ready}
-                        aria-label={`Actions for ${event.name}`}
-                      >
-                        <Ellipsis aria-hidden="true" />
-                      </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content
-                        align="end"
-                        sideOffset={4}
-                        onCloseAutoFocus={(event) => {
-                          if (!editFromMenu.current) return;
-                          editFromMenu.current = false;
-                          const name =
-                            formContainer.current?.querySelector<HTMLInputElement>(
-                              'input[name="name"]',
-                            );
-                          if (name) {
-                            event.preventDefault();
-                            name.focus();
-                          }
-                        }}
-                        className="z-50 min-w-40 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-md"
-                      >
-                        <DropdownMenu.Item
-                          className="cursor-pointer rounded-md px-2 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                          onSelect={() => {
-                            editFromMenu.current = true;
-                            setForm(event);
-                          }}
-                        >
-                          Edit opportunity
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className="cursor-pointer rounded-md px-2 py-1.5 text-destructive outline-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-destructive/10"
-                          disabled={!ready || pending}
-                          onSelect={() => void mutate(event, 'cancel')}
-                        >
-                          Cancel opportunity
-                        </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
+                  <OpportunityMenu
+                    event={event}
+                    ready={ready}
+                    pending={pending}
+                    formContainer={formContainer}
+                    onEdit={() => setForm(event)}
+                    onCancel={() => void mutate(event, 'cancel')}
+                  />
                 )}
               </div>
             )}
           </div>
           <SwapRequests
             eventId={event.id}
-            canRequest={canRegister && registered}
-            canRespond={canRegister}
+            canRequest={canSwap && registered}
+            canRespond={canSwap}
             ready={ready}
             swaps={view.swaps.filter((swap) => swap.eventId === event.id)}
             onChanged={() => router.refresh()}
@@ -280,7 +270,10 @@ export function OutreachDashboard({
                 value={value}
                 className="-mb-px inline-flex items-center gap-1 border-b-2 border-transparent px-1 py-2.5 sm:gap-2 sm:px-2 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground"
               >
-                {label} <Badge variant="secondary">{opportunities.length}</Badge>
+                {label}{' '}
+                <Badge variant="secondary">
+                  {groups && value === 'upcoming' ? groups.actionCount : opportunities.length}
+                </Badge>
               </Tabs.Trigger>
             ))}
             {(view.canManage || view.canRegister) && (
@@ -305,14 +298,16 @@ export function OutreachDashboard({
               {value === 'past' && !view.canManage && (
                 <h2 className="sr-only">Participation history</h2>
               )}
-              {opportunities.length ? (
-                <ul className="divide-y rounded-xl border bg-card text-card-foreground">
-                  {opportunities.map(opportunityRow)}
-                </ul>
+              {groups && value === 'upcoming' ? (
+                <StudentUpcoming
+                  groups={groups}
+                  ready={ready}
+                  eventList={eventList}
+                  upcoming={upcoming}
+                  emptyMessage={emptyMessage}
+                />
               ) : (
-                <p className="rounded-xl border px-5 py-6 text-sm text-muted-foreground">
-                  {emptyMessage}
-                </p>
+                eventList(opportunities, emptyMessage)
               )}
             </Tabs.Content>
           ))}
@@ -320,6 +315,152 @@ export function OutreachDashboard({
         {view.canRegister && <SeasonProgress overview={overview} />}
       </div>
     </>
+  );
+}
+
+function OpportunityMenu({
+  event,
+  ready,
+  pending,
+  formContainer,
+  onEdit,
+  onCancel,
+}: {
+  event: OutreachOpportunity;
+  ready: boolean;
+  pending: boolean;
+  formContainer: RefObject<HTMLDivElement | null>;
+  onEdit: () => void;
+  onCancel: () => void;
+}) {
+  const editFromMenu = useRef(false);
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button
+          variant="outline"
+          size="icon"
+          disabled={!ready}
+          aria-label={`Actions for ${event.name}`}
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          onCloseAutoFocus={(event) => {
+            if (!editFromMenu.current) return;
+            editFromMenu.current = false;
+            const name =
+              formContainer.current?.querySelector<HTMLInputElement>('input[name="name"]');
+            if (name) {
+              event.preventDefault();
+              name.focus();
+            }
+          }}
+          className="z-50 min-w-40 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+        >
+          <DropdownMenu.Item
+            className="cursor-pointer rounded-md px-2 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+            onSelect={() => {
+              editFromMenu.current = true;
+              onEdit();
+            }}
+          >
+            Edit opportunity
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            className="cursor-pointer rounded-md px-2 py-1.5 text-destructive outline-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-destructive/10"
+            disabled={!ready || pending}
+            onSelect={onCancel}
+          >
+            Cancel opportunity
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function groupUpcoming(
+  upcoming: OutreachOpportunity[],
+  incomingIds: Set<number>,
+  seasonId: OutreachView['seasonId'],
+  currentTime: number,
+) {
+  const requests: OutreachOpportunity[] = [];
+  const commitments: OutreachOpportunity[] = [];
+  const openings: OutreachOpportunity[] = [];
+
+  for (const event of upcoming) {
+    if (isRegistered(event)) commitments.push(event);
+    else if (event.seasonId === seasonId) {
+      if (incomingIds.has(event.id)) requests.push(event);
+      else if (hasOpening(event, currentTime)) openings.push(event);
+    }
+  }
+  const actionCount = requests.length + openings.length;
+  return { requests, commitments, openings, actionCount };
+}
+
+function StudentUpcoming({
+  groups,
+  ready,
+  eventList,
+  upcoming,
+  emptyMessage,
+}: {
+  groups: ReturnType<typeof groupUpcoming>;
+  ready: boolean;
+  eventList: (events: OutreachOpportunity[], emptyMessage?: string) => ReactNode;
+  upcoming: OutreachOpportunity[];
+  emptyMessage: string;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const { requests, commitments, openings, actionCount } = groups;
+  return (
+    <div className="space-y-5">
+      <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+        <input
+          type="checkbox"
+          checked={showAll}
+          disabled={!ready}
+          onChange={(event) => setShowAll(event.target.checked)}
+          className="size-4 accent-primary"
+        />
+        Show all upcoming events
+      </label>
+      {showAll ? (
+        eventList(upcoming, emptyMessage)
+      ) : (
+        <>
+          {requests.length > 0 && (
+            <section>
+              <h2 className="mb-2 font-semibold">Swap requests ({requests.length})</h2>
+              {eventList(requests)}
+            </section>
+          )}
+          {commitments.length > 0 && (
+            <details className="group">
+              <summary className="flex w-fit cursor-pointer items-center gap-1 font-semibold">
+                <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
+                My commitments ({commitments.length})
+              </summary>
+              <div className="mt-2">{eventList(commitments)}</div>
+            </details>
+          )}
+          {openings.length > 0 && (
+            <section>
+              <h2 className="mb-2 font-semibold">Open opportunities ({openings.length})</h2>
+              {eventList(openings)}
+            </section>
+          )}
+          {actionCount === 0 && eventList([], 'No open opportunities or swap requests right now.')}
+        </>
+      )}
+    </div>
   );
 }
 

@@ -1,19 +1,54 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { typographyVariants } from '@/components/ui/typography';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
 
+function NameActions({
+  editing,
+  dirty,
+  ready,
+  pending,
+}: {
+  editing?: boolean;
+  dirty: boolean;
+  ready: boolean;
+  pending: boolean;
+}) {
+  const saveLabel = editing ? 'Save changes' : 'Save and continue';
+  return (
+    <div className={editing ? 'mt-2 flex justify-end gap-2 border-t pt-4' : 'contents'}>
+      {editing && dirty && (
+        <Button variant="ghost" type="reset" disabled={pending}>
+          Discard changes
+        </Button>
+      )}
+      <Button
+        className={editing ? undefined : 'mt-1 h-11'}
+        type="submit"
+        disabled={!ready || pending || (editing && !dirty)}
+      >
+        {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
+      </Button>
+    </div>
+  );
+}
+
 function NameForm({ firstName, lastName, editing }: NameProps) {
+  const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const saveLabel = editing ? 'Save changes' : 'Save and continue';
+
+  const inputHeight = editing ? 'h-10' : 'h-11';
+  const readOnly = !ready || pending;
 
   // The server-rendered form can appear before React attaches its submit handler.
   useEffect(() => setReady(true), []);
@@ -58,56 +93,90 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   }
 
   return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <Label className="grid gap-2">
-        First name
-        <Input
-          className="h-11"
-          autoComplete="given-name"
-          name="firstName"
-          maxLength={78}
-          required
-          defaultValue={firstName}
-          readOnly={!ready || pending}
-        />
-      </Label>
-      <Label className="grid gap-2">
-        Last name
-        <Input
-          className="h-11"
-          autoComplete="family-name"
-          name="lastName"
-          maxLength={78}
-          required
-          defaultValue={lastName}
-          readOnly={!ready || pending}
-        />
-      </Label>
+    <form
+      className="grid gap-4"
+      onSubmit={submit}
+      onReset={() => {
+        setDirty(false);
+        setError('');
+      }}
+      onInput={(event) => {
+        if (!editing) return;
+        const data = new FormData(event.currentTarget);
+        setDirty(
+          String(data.get('firstName')).trim() !== firstName ||
+            String(data.get('lastName')).trim() !== lastName,
+        );
+        setError('');
+      }}
+    >
+      <div className={editing ? 'grid gap-4 sm:grid-cols-2' : 'contents'}>
+        <Label className="grid gap-2">
+          First name
+          <Input
+            className={inputHeight}
+            autoComplete="given-name"
+            name="firstName"
+            maxLength={78}
+            required
+            defaultValue={firstName}
+            readOnly={readOnly}
+          />
+        </Label>
+        <Label className="grid gap-2">
+          Last name
+          <Input
+            className={inputHeight}
+            autoComplete="family-name"
+            name="lastName"
+            maxLength={78}
+            required
+            defaultValue={lastName}
+            readOnly={readOnly}
+          />
+        </Label>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <Button className="mt-1 h-11" type="submit" disabled={!ready || pending}>
-        {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
-      </Button>
-      {editing && (
-        <a href="/" className="text-center text-sm text-muted-foreground underline">
-          Back to dashboard
-        </a>
-      )}
+      <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />
     </form>
   );
 }
 
 export function ProfileSetup(props: NameProps) {
-  const card = (
+  if (props.editing)
+    return (
+      <main id="main-content" tabIndex={-1} className="dashboard-page">
+        <h1 className={typographyVariants({ variant: 'h2' })}>Profile</h1>
+        <Card className="mt-6 max-w-4xl">
+          <CardHeader className="flex items-center gap-4">
+            <Avatar size="lg" aria-hidden="true">
+              <AvatarFallback className="bg-yeti-blue/15 font-semibold text-yeti-blue uppercase">
+                {Array.from(props.firstName)[0]}
+                {Array.from(props.lastName)[0]}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-lg font-semibold wrap-anywhere">
+                {props.firstName} {props.lastName}
+              </h2>
+              <CardDescription>Your team sees this name on the roster.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <NameForm {...props} />
+          </CardContent>
+        </Card>
+      </main>
+    );
+  return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {props.editing ? 'Your name' : 'What should we call you?'}
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">What should we call you?</h1>
         </CardTitle>
         <CardDescription>
           Use the first and last name you want your team to see on the roster.
@@ -117,11 +186,5 @@ export function ProfileSetup(props: NameProps) {
         <NameForm {...props} />
       </CardContent>
     </Card>
-  );
-  if (!props.editing) return card;
-  return (
-    <main id="main-content" tabIndex={-1} className="dashboard-page">
-      <div className="w-full max-w-md">{card}</div>
-    </main>
   );
 }

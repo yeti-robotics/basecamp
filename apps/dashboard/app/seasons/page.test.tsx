@@ -99,3 +99,23 @@ it('shows the setup form when the first-admin season response permits bootstrap'
   expect(screen.getByText('No season is active today.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Create season' })).toBeVisible();
 });
+
+it('keeps season editing available without inventing targets when requirements cannot load', async () => {
+  fetchApi
+    .mockResolvedValueOnce(
+      Response.json({
+        seasons: [{ id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' }],
+        currentSeasonId: 1,
+        canManage: true,
+        canBootstrap: false,
+        suggestedDates: { startsOn: '2027-05-15', endsOn: '2028-05-14' },
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+  render(await SeasonsPage());
+
+  expect(screen.getByRole('button', { name: 'Edit 2026–27' })).toBeVisible();
+  expect(screen.getByText('Competition requirements could not be loaded.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save requirements' })).not.toBeInTheDocument();
+});

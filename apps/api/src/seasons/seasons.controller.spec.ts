@@ -38,7 +38,7 @@ describe('SeasonsController', () => {
   });
 
   it('passes authenticated user identity into create and update actions', async () => {
-    const input = { name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' };
+    const input = { startsOn: '2027-05-15', endsOn: '2028-05-14' };
     seasons.create.mockResolvedValue(season);
     seasons.update.mockResolvedValue(season);
     await expect(makeController().create(session, input)).resolves.toEqual(season);
@@ -53,14 +53,13 @@ describe('SeasonsController', () => {
       makeController().create(
         { ...session, user: { ...session.user, id: 'bootstrap-user' } },
         {
-          name: season.name,
           startsOn: season.startsOn,
           endsOn: season.endsOn,
         },
       ),
     ).resolves.toEqual(season);
     expect(seasons.create).toHaveBeenCalledWith(
-      { name: season.name, startsOn: season.startsOn, endsOn: season.endsOn },
+      { startsOn: season.startsOn, endsOn: season.endsOn },
       'bootstrap-user',
     );
   });
