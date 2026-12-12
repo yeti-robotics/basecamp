@@ -2,6 +2,12 @@
 
 Use **Outreach → Programs** for a school club or a team YETI mentors. Keep using **Create opportunity** for a standalone event.
 
+## Find a session
+
+For students, **Upcoming** shows personal swap requests first. Expand **My commitments** to review dates you’re signed up for or request a replacement. **Open opportunities** lists current-season dates with space and time left to register. The count on Upcoming includes each open date or incoming swap date once.
+
+Select **Show all upcoming events** to see the full schedule, including full dates, closed registration and previous swap decisions. Mentors and admins see the full schedule by default.
+
 ## Set up a program
 
 1. As an active mentor or Team Admin, select **New program**. Record the school or partner. For team mentorship, enter the FIRST program and team number so the team counts toward season impact.

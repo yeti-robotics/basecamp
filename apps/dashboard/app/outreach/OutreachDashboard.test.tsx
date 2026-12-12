@@ -89,8 +89,50 @@ it('shows goal progress and personal history, and submits registration separatel
       now={now}
     />,
   );
+  expect(screen.getByRole('tab', { name: 'Upcoming 0' })).toBeVisible();
+  expect(screen.getByText(upcoming.name)).not.toBeVisible();
+  fireEvent.click(screen.getByText(/My commitments/));
   expect(screen.getByRole('button', { name: 'Request swap' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument();
+});
+
+it('keeps unavailable dates out of the student list and restores them on demand', () => {
+  const opportunities = [
+    { ...upcoming, programId: 5, registeredAt: completed.registeredAt, withdrawnAt: now },
+    { ...upcoming, id: 3, name: 'Full club', programId: 5, registeredCount: 3 },
+    { ...upcoming, id: 4, name: 'Closed demo', registrationClosesAt: now },
+    { ...upcoming, id: 5, name: 'Other season', seasonId: 2 },
+    completed,
+  ];
+  render(<OutreachDashboard view={{ ...view, opportunities }} overview={null} now={now} />);
+  expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toBeVisible();
+  expect(screen.getByText(/Open opportunities/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Sign up' })).toBeEnabled();
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+  const toggle = screen.getByRole('checkbox', { name: 'Show all upcoming events' });
+  fireEvent.click(toggle);
+  expect(screen.getAllByRole('article')).toHaveLength(4);
+  expect(screen.getByText('Full club')).toBeVisible();
+  expect(screen.getByText('Closed demo')).toBeVisible();
+  expect(screen.getByText('Other season')).toBeVisible();
+  expect(screen.queryByText(completed.name)).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getAllByRole('article')).toEqual([
+    screen.getByRole('article', { name: upcoming.name }),
+  ]);
+});
+
+it('keeps full events manageable for staff who can also register', () => {
+  const opportunities = [{ ...upcoming, registeredCount: upcoming.capacity }];
+  render(
+    <OutreachDashboard
+      view={{ ...view, opportunities, canManage: true }}
+      overview={null}
+      now={now}
+    />,
+  );
+  expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Participants' })).toBeEnabled();
 });
 
 it('lets the registered student choose a replacement and reports a rejected request', async () => {
@@ -105,6 +147,7 @@ it('lets the registered student choose a replacement and reports a rejected requ
       now={now}
     />,
   );
+  fireEvent.click(screen.getByText(/My commitments/));
   fireEvent.click(screen.getByRole('button', { name: 'Request swap' }));
   fireEvent.change(await screen.findByLabelText('Replacement'), {
     target: { value: 'replacement' },
@@ -123,20 +166,32 @@ it('lets the registered student choose a replacement and reports a rejected requ
   });
 });
 
-it('shows the replacement who is asking and refreshes after their decision', async () => {
+it('prioritizes incoming swaps on full dates after signup closes and refreshes on acceptance', async () => {
   fetchMock.mockResolvedValue(response({ status: 'accepted' }));
   render(
     <OutreachDashboard
       view={{
         ...view,
+        opportunities: [
+          { ...upcoming, id: 3, name: 'Open demo' },
+          { ...upcoming, registeredCount: 3, registrationClosesAt: now },
+          { ...upcoming, id: 4, name: 'Declined swap', registeredCount: 3 },
+        ],
         swaps: [
           { id: 9, eventId: 1, direction: 'incoming', status: 'pending', otherName: 'Sender' },
+          { id: 10, eventId: 4, direction: 'incoming', status: 'declined', otherName: 'Sender' },
         ],
       }}
       overview={null}
       now={now}
     />,
   );
+  expect(screen.getByRole('tab', { name: 'Upcoming 2' })).toBeVisible();
+  expect(screen.getByText(/Swap requests/)).toBeVisible();
+  expect(screen.getAllByRole('article')).toEqual([
+    screen.getByRole('article', { name: upcoming.name }),
+    screen.getByRole('article', { name: 'Open demo' }),
+  ]);
   expect(screen.getByText('Sender asked you to take their spot.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Accept swap' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
