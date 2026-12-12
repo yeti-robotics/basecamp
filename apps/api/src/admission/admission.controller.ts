@@ -15,6 +15,7 @@ import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { z } from 'zod';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { TeamAdminGuard } from '../access/team-admin.guard.js';
+import { credentials } from '../auth/discord-oauth-credentials.js';
 import { AdmissionService } from './admission.service.js';
 
 const discordId = z.string().regex(/^\d{17,20}$/);
@@ -45,6 +46,21 @@ export class AdmissionController {
     const parsed = settings.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Choose an admission policy.');
     return this.admission.setPolicy(actor(session), parsed.data.policy);
+  }
+
+  @Get('oauth')
+  @Header('Cache-Control', 'private, no-store')
+  oauthStatus(@Session() session: UserSession) {
+    return this.admission.oauthStatus(actor(session));
+  }
+
+  @Put('oauth')
+  @Header('Cache-Control', 'private, no-store')
+  stageOAuth(@Session() session: UserSession, @Body() body: unknown) {
+    const parsed = credentials.safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException('Enter a valid Discord client ID and secret.');
+    return this.admission.stageOAuth(actor(session), parsed.data);
   }
 
   @Put('server')

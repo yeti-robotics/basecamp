@@ -7,8 +7,7 @@ const optionalNonblank = z
   .trim()
   .optional()
   .transform((value) => value || undefined);
-const optionalEncryptionKey = optionalNonblank.refine((value) => {
-  if (!value) return true;
+const encryptionKey = nonblank.refine((value) => {
   const key = Buffer.from(value, 'base64');
   return key.length === 32 && key.toString('base64') === value;
 }, 'BOT_SETTINGS_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
@@ -55,9 +54,7 @@ export const envSchema = z.object({
       return false;
     }
   }, 'ATTENDANCE_TOTP_SECRET must be a Base32 seed of at least 20 bytes'),
-  DISCORD_CLIENT_ID: nonblank,
-  DISCORD_CLIENT_SECRET: nonblank,
-  BOT_SETTINGS_ENCRYPTION_KEY: optionalEncryptionKey,
+  BOT_SETTINGS_ENCRYPTION_KEY: encryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_TIME_ZONE: ianaTimeZone,
   BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),

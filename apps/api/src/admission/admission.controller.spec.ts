@@ -17,6 +17,8 @@ describe('AdmissionController', () => {
     status: vi.fn(),
     setPolicy: vi.fn(),
     setServer: vi.fn(),
+    stageOAuth: vi.fn(),
+    oauthStatus: vi.fn(),
     invite: vi.fn(),
     revoke: vi.fn(),
   };
@@ -63,6 +65,29 @@ describe('AdmissionController', () => {
     });
     await request(server).put(path).send({ policy: 'invite' }).expect(403);
     for (const method of Object.values(admission)) expect(method).not.toHaveBeenCalled();
+  });
+
+  it('rejects impersonation and malformed secrets without reflecting the submitted value', async () => {
+    const server = app.getHttpServer();
+    const url = `${path}/oauth`;
+    const pair = { clientId: discordId, clientSecret: 'private-value' };
+    auth.api.getSession.mockResolvedValueOnce({
+      ...actor,
+      session: { ...actor.session, impersonatedBy: 'other' },
+    });
+    await request(server).put(url).send(pair).expect(403);
+    const response = await request(server)
+      .put(url)
+      .send({ ...pair, clientSecret: 'private-value ' })
+      .expect(400);
+    expect(response.text).not.toContain(pair.clientSecret);
+    expect(admission.stageOAuth).not.toHaveBeenCalled();
+    admission.stageOAuth.mockResolvedValueOnce({ pendingClientId: discordId });
+    await request(server)
+      .put(url)
+      .send(pair)
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200, { pendingClientId: discordId });
   });
 
   it('rejects unknown policies, forged actor IDs and lossy numeric Discord IDs', async () => {

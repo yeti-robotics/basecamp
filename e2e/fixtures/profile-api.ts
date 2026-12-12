@@ -16,6 +16,13 @@ const streamingData: Record<string, unknown> = {
   '/api/roster/current': { members: [], seasons: [], canManage: true, season: null },
   '/api/events': [],
   '/api/access/admission': { policy: 'guild', guildId: discordServers.original, invitations: [] },
+  '/api/access/admission/oauth': {
+    clientId: '100000000000000011',
+    pendingClientId: null,
+    loadedClientId: '100000000000000011',
+    pendingLoaded: false,
+    activeLoaded: true,
+  },
   '/api/settings/bot': {
     desiredEnabled: false,
     tokenConfigured: false,

@@ -5,6 +5,7 @@ import { createAuth } from '../auth.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { DatabaseService } from '../database/database.service.js';
 import { DiscordAdmissionService } from './discord-admission.service.js';
+import { DiscordOAuthSettings } from './discord-oauth-settings.js';
 import { forgetGuildApproval } from './team-admission.js';
 
 export const AUTH = Symbol('AUTH');
@@ -23,16 +24,24 @@ export const DISCORD_ADMISSION = Symbol('DISCORD_ADMISSION');
     },
     {
       provide: AUTH,
-      inject: [DatabaseService, ConfigService, DISCORD_ADMISSION, AccessService],
-      useFactory: (
+      inject: [
+        DatabaseService,
+        ConfigService,
+        DISCORD_ADMISSION,
+        AccessService,
+        DiscordOAuthSettings,
+      ],
+      useFactory: async (
         database: DatabaseService,
         config: ConfigService,
         admission: DiscordAdmissionService,
         access: AccessService,
-      ) => createAuth(database.db, config, admission, access),
+        oauth: DiscordOAuthSettings,
+      ) => createAuth(database.db, config, admission, access, await oauth.load(), oauth),
     },
     AccessService,
+    DiscordOAuthSettings,
   ],
-  exports: [AUTH, DISCORD_ADMISSION, AccessService],
+  exports: [AUTH, DISCORD_ADMISSION, AccessService, DiscordOAuthSettings],
 })
 export class AuthModule {}

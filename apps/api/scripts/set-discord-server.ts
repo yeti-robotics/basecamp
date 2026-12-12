@@ -7,7 +7,7 @@ if (!guildId || !/^\d{17,20}$/.test(guildId))
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
 try {
   const result = await pool.query(
-    'UPDATE admission_settings SET guild_id=$1 WHERE id=1 AND guild_id IS NULL',
+    'UPDATE admission_settings SET guild_id=$1 WHERE id=1 AND (guild_id IS NULL OR NOT EXISTS (SELECT 1 FROM "user"))',
     [guildId],
   );
   if (result.rowCount !== 1)

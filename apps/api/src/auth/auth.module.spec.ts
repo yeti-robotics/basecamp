@@ -34,19 +34,35 @@ import { DatabaseService } from '../database/database.service.js';
 import * as authSchema from '../database/schema/auth.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { AUTH, AuthModule, DISCORD_ADMISSION } from './auth.module.js';
+import { DiscordOAuthSettings } from './discord-oauth-settings.js';
+
+const credentials = {
+  clientId: 'test-client-id',
+  clientSecret: 'test-client-secret',
+  pendingVersion: 'trial',
+};
+const oauth = {
+  isCurrent: vi.fn().mockResolvedValue(true),
+  load: vi.fn().mockResolvedValue(credentials),
+  confirm: vi.fn(),
+};
 
 const validSettings = {
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:3000',
-  DISCORD_CLIENT_ID: 'test-client-id',
-  DISCORD_CLIENT_SECRET: 'test-client-secret',
 };
 const admission = { verify: vi.fn() };
 const access = { isDiscordIdentitySuspended: vi.fn() };
 
 describe('AuthModule', () => {
   const deleted = vi.fn();
-  const database = { db: { delete: vi.fn(() => ({ where: deleted })) } };
+  const tx = { execute: vi.fn() };
+  const database = {
+    db: {
+      transaction: (fn: (value: typeof tx) => unknown) => fn(tx),
+      delete: vi.fn(() => ({ where: deleted })),
+    },
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -70,6 +86,8 @@ describe('AuthModule', () => {
       .useValue(new ConfigService(settings))
       .overrideProvider(DatabaseService)
       .useValue(database)
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue(oauth)
       .overrideProvider(DISCORD_ADMISSION)
       .useValue(admission)
       .overrideProvider(AccessService)
@@ -113,12 +131,27 @@ describe('AuthModule', () => {
     ).rejects.toMatchObject({ status: 'FORBIDDEN' });
     expect(database.db.delete).toHaveBeenCalledWith(authSchema.session);
     expect(deleted).toHaveBeenCalledOnce();
+    expect(oauth.confirm).not.toHaveBeenCalled();
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('removes the session when the loaded credentials have been retired', async () => {
+    const { options, ctx } = await validatedCallback();
+    oauth.confirm.mockRejectedValueOnce(new Error('retired'));
+    await expect(
+      options.databaseHooks.session.create.after({ userId: 'admin', id: 'fresh' }, ctx),
+    ).rejects.toThrow('retired');
+    expect(deleted).toHaveBeenCalledOnce();
     expect(ensureSeasonMembership).not.toHaveBeenCalled();
   });
 
   it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
     const { options, ctx } = await validatedCallback();
-    await options.databaseHooks.session.create.after({ userId: 'returning-mentor' }, ctx);
+    await options.databaseHooks.session.create.after(
+      { userId: 'returning-mentor', id: 'fresh' },
+      ctx,
+    );
+    expect(oauth.confirm).toHaveBeenCalledWith(tx, 'returning-mentor', 'trial', 'fresh');
 
     expect(ensureSeasonMembership).toHaveBeenCalledWith(
       database.db,
@@ -136,6 +169,7 @@ describe('AuthModule', () => {
       userId: 'target',
       impersonatedBy: 'maintainer',
     });
+    expect(oauth.confirm).not.toHaveBeenCalled();
     expect(ensureSeasonMembership).not.toHaveBeenCalled();
   });
 
@@ -187,8 +221,8 @@ describe('AuthModule', () => {
         emailAndPassword: { enabled: false },
         socialProviders: {
           discord: {
-            clientId: validSettings.DISCORD_CLIENT_ID,
-            clientSecret: validSettings.DISCORD_CLIENT_SECRET,
+            clientId: credentials.clientId,
+            clientSecret: credentials.clientSecret,
             scope: ['identify', 'email', 'guilds.members.read'],
             getUserInfo: expect.any(Function),
             mapProfileToUser: expect.any(Function),
@@ -278,6 +312,26 @@ describe('AuthModule', () => {
           {},
         ),
       ).resolves.toMatchObject({ error: expect.any(String) });
+      await module.close();
+    },
+  );
+
+  it.each(['sign-in', 'link-account', 'create-user'])(
+    'blocks %s on a retired OAuth client',
+    async (action) => {
+      const module = await makeModule(validSettings);
+      oauth.isCurrent.mockResolvedValueOnce(false);
+      const source = {
+        method: 'oauth',
+        action,
+        oauth: {
+          providerId: 'discord',
+          profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+        },
+      };
+      await expect(
+        mocks.betterAuth.mock.calls[0][0].user.validateUserInfo({ source }, {}),
+      ).resolves.toMatchObject({ error: 'discord_credentials_changed' });
       await module.close();
     },
   );
@@ -374,8 +428,6 @@ describe('AuthModule', () => {
 
   it.each([
     ['BETTER_AUTH_SECRET', ''],
-    ['DISCORD_CLIENT_ID', ''],
-    ['DISCORD_CLIENT_SECRET', ''],
     ['BETTER_AUTH_URL', ''],
   ])('requires %s', async (key, value) => {
     const settings = { ...validSettings, [key]: value };

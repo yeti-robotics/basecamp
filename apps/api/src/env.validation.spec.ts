@@ -8,13 +8,12 @@ import { configOptions } from './config.options.js';
 import { envSchema } from './env.validation.js';
 
 const valid = {
+  BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   DATABASE_URL: 'postgresql://user:password@localhost/basecamp',
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:3000',
   ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-  DISCORD_CLIENT_ID: 'client-id',
-  DISCORD_CLIENT_SECRET: 'client-secret',
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678, 234567890123456789',
   BASECAMP_TIME_ZONE: 'America/New_York',
 };
@@ -32,9 +31,11 @@ describe('API environment schema', () => {
     ).toBe(true);
   });
 
-  it('allows bot-free startup without an encryption key and accepts a 32-byte key', () => {
+  it('requires a 32-byte encryption key even with the bot disabled', () => {
     const key = Buffer.alloc(32, 1).toString('base64');
-    expect(envSchema.parse(valid).BOT_SETTINGS_ENCRYPTION_KEY).toBeUndefined();
+    expect(envSchema.safeParse({ ...valid, BOT_SETTINGS_ENCRYPTION_KEY: undefined }).success).toBe(
+      false,
+    );
     expect(
       envSchema.parse({ ...valid, BOT_SETTINGS_ENCRYPTION_KEY: key }).BOT_SETTINGS_ENCRYPTION_KEY,
     ).toBe(key);
@@ -55,8 +56,6 @@ describe('API environment schema', () => {
     ['BETTER_AUTH_SECRET', '                                '],
     ['BETTER_AUTH_URL', ''],
     ['BETTER_AUTH_URL', 'ftp://auth.example.test'],
-    ['DISCORD_CLIENT_ID', ' '],
-    ['DISCORD_CLIENT_SECRET', ''],
     ['BOT_SETTINGS_ENCRYPTION_KEY', 'not-base64'],
     ['BOT_SETTINGS_ENCRYPTION_KEY', Buffer.alloc(16, 1).toString('base64')],
     ['BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS', 'not-a-snowflake'],
@@ -83,8 +82,6 @@ describe('ConfigModule environment validation', () => {
     'BETTER_AUTH_URL',
     'ATTENDANCE_TOTP_SECRET',
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
     'BOT_SETTINGS_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
     'BASECAMP_TIME_ZONE',
@@ -102,8 +99,6 @@ describe('ConfigModule environment validation', () => {
       BETTER_AUTH_URL: 'http://localhost:3000',
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      DISCORD_CLIENT_ID: 'client-id',
-      DISCORD_CLIENT_SECRET: 'client-secret',
       BOT_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
       BASECAMP_TIME_ZONE: 'America/New_York',

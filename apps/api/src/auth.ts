@@ -8,7 +8,9 @@ import { adminAc, defaultAc, userAc } from 'better-auth/plugins/admin/access';
 import type { DiscordProfile } from 'better-auth/social-providers';
 import { eq } from 'drizzle-orm';
 import { AccessService } from './access/access.service.js';
+import { authorizationLock } from './access/authorization-lock.js';
 import type { DiscordAdmissionService } from './auth/discord-admission.service.js';
+import type { DiscordOAuthSettings } from './auth/discord-oauth-settings.js';
 import { discordSeasonAdmission } from './auth/discord-season-admission.js';
 import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js';
 import {
@@ -67,6 +69,8 @@ export function createAuth(
   config: ConfigService,
   admission: DiscordAdmissionService,
   access: Pick<AccessService, 'isDiscordIdentitySuspended'>,
+  credentials: Awaited<ReturnType<DiscordOAuthSettings['load']>>,
+  oauth: Pick<DiscordOAuthSettings, 'confirm' | 'isCurrent'>,
 ): BetterAuthInstance {
   const logger = new Logger('Auth');
   const secret = requiredSetting(config, 'BETTER_AUTH_SECRET');
@@ -80,8 +84,7 @@ export function createAuth(
     config.get<string>('BASECAMP_LOCAL_IMPERSONATION') === 'true' &&
     process.env.NODE_ENV !== 'production' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(authUrl.hostname);
-  const clientId = requiredSetting(config, 'DISCORD_CLIENT_ID');
-  const clientSecret = requiredSetting(config, 'DISCORD_CLIENT_SECRET');
+  const { clientId, clientSecret, pendingVersion } = credentials;
   const mapDiscordProfileToUser = (profile: DiscordProfile) => {
     const email = typeof profile.email === 'string' ? profile.email.trim() : '';
     return {
@@ -106,12 +109,17 @@ export function createAuth(
             if (session.impersonatedBy) return;
             const grant = ctx?.request && grants.get(ctx.request);
             try {
-              if (!grant || !(await confirmLogin(database, session.userId, grant))) {
-                throw new APIError('FORBIDDEN', {
-                  code: 'basecamp_admission_changed',
-                  message: 'Admission changed. Sign in again.',
-                });
-              }
+              // A retired client must not consume an invitation or restore guild evidence.
+              await database.transaction(async (tx) => {
+                await tx.execute(authorizationLock());
+                if (!grant || !(await confirmLogin(tx, session.userId, grant))) {
+                  throw new APIError('FORBIDDEN', {
+                    code: 'basecamp_admission_changed',
+                    message: 'Admission changed. Sign in again.',
+                  });
+                }
+                await oauth.confirm(tx, session.userId, pendingVersion, session.id);
+              });
             } catch (error) {
               await database.delete(schema.session).where(eq(schema.session.id, session.id));
               throw error;
@@ -257,6 +265,12 @@ export function createAuth(
               errorDescription: 'This Basecamp account is suspended. Contact a Team Admin.',
             };
           }
+          // Better Auth may persist account changes before the session hook runs.
+          if (!(await oauth.isCurrent()))
+            return {
+              error: 'discord_credentials_changed',
+              errorDescription: 'Discord sign-in changed. Try again after the API restarts.',
+            };
           if (ctx.request && source.action !== 'link-account') {
             if (result === 'invite') {
               grants.set(ctx.request, { discordId, policy: 'invite' });

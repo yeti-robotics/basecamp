@@ -1,9 +1,11 @@
 import { Suspense, use } from 'react';
 import { getAdmissionSettings } from '@/lib/admission';
 import { getBotStatus } from '@/lib/bot-settings';
+import { getDiscordOAuthSettings } from '@/lib/discord-oauth';
 import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
 import { BotSettings } from './BotSettings';
+import { OAuthSettings } from './OAuthSettings';
 import { ServerForm } from './ServerForm';
 
 export const metadata = { title: 'Discord | Basecamp' };
@@ -29,6 +31,7 @@ export default async function DiscordPage() {
 
 function DiscordSettings({ impersonating }: { impersonating: boolean }) {
   const admission = impersonating ? null : getAdmissionSettings();
+  const oauth = impersonating ? null : getDiscordOAuthSettings();
   const bot = getBotStatus();
   return (
     <>
@@ -36,6 +39,11 @@ function DiscordSettings({ impersonating }: { impersonating: boolean }) {
         <h2 id="sign-in-heading" className="text-xl font-semibold">
           Sign-in
         </h2>
+        {oauth && (
+          <Suspense fallback={<p role="status">Loading OAuth credentials…</p>}>
+            <OAuthSection data={oauth} />
+          </Suspense>
+        )}
         {admission ? (
           <Suspense fallback={<p role="status">Loading sign-in settings…</p>}>
             <SignInSection data={admission} />
@@ -54,6 +62,15 @@ function DiscordSettings({ impersonating }: { impersonating: boolean }) {
       </section>
     </>
   );
+}
+
+function OAuthSection({ data }: { data: ReturnType<typeof getDiscordOAuthSettings> }) {
+  const settings = use(data);
+  if (!settings)
+    return (
+      <p role="alert">OAuth settings are unavailable. Check your access or try again later.</p>
+    );
+  return <OAuthSettings settings={settings} />;
 }
 
 function SignInSection({ data }: { data: ReturnType<typeof getAdmissionSettings> }) {

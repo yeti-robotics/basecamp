@@ -24,12 +24,14 @@ function setup(queries: unknown[][]) {
   };
   const db = { transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(tx)), select: tx.select };
   const admission = { verifyLinked: vi.fn().mockResolvedValue('allowed') };
+  const oauth = { status: vi.fn(), stage: vi.fn() };
   const service = new AdmissionService(
     { db } as never,
     { assertTeamAdmin: vi.fn() } as never,
     admission as never,
+    oauth as never,
   );
-  return { service, db, tx, admission };
+  return { service, db, tx, admission, oauth };
 }
 
 describe('AdmissionService', () => {
@@ -83,6 +85,14 @@ describe('AdmissionService', () => {
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'discord_server_changed', after: { guildId } }),
     );
+  });
+
+  it('rechecks the live session before staging credentials', async () => {
+    const { service, oauth } = setup([[{ guildId: discordId, policy: 'guild' }], []]);
+    await expect(
+      service.stageOAuth(actor, { clientId: discordId, clientSecret: 'fixture' }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(oauth.stage).not.toHaveBeenCalled();
   });
 
   it('withholds pending invitations when the session was revoked while waiting', async () => {
