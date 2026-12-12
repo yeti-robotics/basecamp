@@ -80,7 +80,9 @@ describe('facility display page', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
-    expect(await screen.findByRole('button', { name: 'Unlock display' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unlock display' })).toBeEnabled(),
+    );
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
     expect(setCookie).toHaveBeenCalledWith(
       'attendance_display',
@@ -134,10 +136,10 @@ describe('facility display page', () => {
     fireEvent.click(retry);
 
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: 'Unlock display' })).toBeEnabled(),
     );
     expect(deleteCookie).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('button', { name: 'Unlock display' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument();
   });
 
   it('aborts a pending seed when locking even if logout fails', async () => {

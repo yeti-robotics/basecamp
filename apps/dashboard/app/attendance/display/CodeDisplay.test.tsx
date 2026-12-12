@@ -23,13 +23,15 @@ describe('facility code display', () => {
 
     render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
-    expect(screen.getByText('Facility attendance').parentElement).toHaveTextContent(
-      'Enter this code under Facility attendance on the Basecamp dashboard.',
-    );
-
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 30s');
     await act(async () => {
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(29_000);
     });
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 1s');
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 30s');
     expect(await screen.findByText('3154')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
 
