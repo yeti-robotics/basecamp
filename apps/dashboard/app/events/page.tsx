@@ -32,11 +32,7 @@ export default async function EventsPage({
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto min-h-svh max-w-7xl px-5 py-6 sm:px-8 sm:py-8"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
         {events ? (
           <EventsView
             key={initialDate}

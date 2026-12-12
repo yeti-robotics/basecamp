@@ -25,11 +25,7 @@ export default async function OutreachPage() {
   await requireMember();
   const [outreach, overview] = await Promise.all([getOutreach(), getAttendanceOverview()]);
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-svh max-w-7xl px-5 py-6 sm:px-8 sm:py-8"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
       {outreach ? (
         <OutreachDashboard view={outreach} overview={overview} now={new Date().toISOString()} />
       ) : (

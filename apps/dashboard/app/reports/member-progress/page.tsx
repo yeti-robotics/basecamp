@@ -27,7 +27,7 @@ export default async function MemberProgressPage({
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto w-full @container max-w-7xl px-3.5 py-5 sm:px-8 sm:py-8"
+      className="dashboard-page @container"
     >
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Member progress</h1>

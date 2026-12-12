@@ -149,13 +149,9 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
 export function ProfileSetup(props: NameProps) {
   if (props.editing)
     return (
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page">
         <h1 className={typographyVariants({ variant: 'h2' })}>Profile</h1>
-        <Card className="mt-6">
+        <Card className="mt-6 max-w-4xl">
           <CardHeader className="flex items-center gap-4">
             <Avatar size="lg" aria-hidden="true">
               <AvatarFallback className="bg-yeti-blue/15 font-semibold text-yeti-blue uppercase">

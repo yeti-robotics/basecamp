@@ -617,11 +617,7 @@ function RosterContent({
 export function RosterTable(props: RosterTableProps) {
   const { season, members, ownMember, seasons, selectedSeasonId, canManage } = props;
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="@container mx-auto min-h-svh max-w-7xl px-3.5 py-5 sm:px-8 sm:py-8"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page @container min-h-svh">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>

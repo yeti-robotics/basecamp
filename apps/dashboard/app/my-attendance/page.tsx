@@ -124,11 +124,7 @@ export default async function MyAttendancePage({
   }
 
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="@container mx-auto grid w-full max-w-5xl gap-8 px-4 py-7 sm:px-8 sm:py-9"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page @container grid gap-8">
       <h1 className="text-3xl font-semibold tracking-tight">My attendance</h1>
 
       <div className="grid rounded-xl border bg-card @min-[39rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
