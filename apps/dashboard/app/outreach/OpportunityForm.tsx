@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent } from 'react';
+import { useForm } from '@tanstack/react-form';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import {
   outreachBody,
   outreachRequest,
 } from '@/lib/outreach';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useOutreachAction } from './queries';
 
 export function OpportunityForm({
@@ -32,29 +33,42 @@ export function OpportunityForm({
   const currentSupervisorId = opportunity?.supervisorUserId;
   const currentSupervisorIsListed = supervisors.some(({ id }) => id === currentSupervisorId);
 
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (field: string) => String(form.get(field) ?? '');
-    const supervisorId = text('supervisor') || null;
-    run(async () => {
-      await outreachRequest(
-        opportunity ? `/${opportunity.id}` : '',
-        outreachBody(opportunity ? 'PUT' : 'POST', {
-          name: text('name'),
-          location: text('location'),
-          description: text('description'),
-          startsAt: new Date(text('startsAt')).toISOString(),
-          endsAt: new Date(text('endsAt')).toISOString(),
-          registrationClosesAt: new Date(text('registrationClosesAt')).toISOString(),
-          capacity: Number(text('capacity')),
-          supervisorUserId: supervisorId === currentSupervisorId ? undefined : supervisorId,
-        }),
-      );
-      onSaved();
-      if (opportunity) return { events: [opportunity.id] };
-    });
-  }
+  const form = useForm({
+    defaultValues: {
+      name: opportunity?.name ?? defaults?.name ?? '',
+      location: opportunity?.location ?? defaults?.location ?? '',
+      description: opportunity?.description ?? defaults?.description ?? '',
+      startsAt: opportunity
+        ? toLocalDateTimeInput(opportunity.startsAt)
+        : (defaults?.startsAt ?? ''),
+      endsAt: opportunity ? toLocalDateTimeInput(opportunity.endsAt) : (defaults?.endsAt ?? ''),
+      registrationClosesAt: opportunity
+        ? toLocalDateTimeInput(opportunity.registrationClosesAt)
+        : '',
+      capacity: String(opportunity?.capacity ?? ''),
+      supervisor: currentSupervisorId ?? '',
+    },
+    onSubmit: ({ value }) => {
+      const supervisorId = value.supervisor || null;
+      run(async () => {
+        await outreachRequest(
+          opportunity ? `/${opportunity.id}` : '',
+          outreachBody(opportunity ? 'PUT' : 'POST', {
+            name: value.name,
+            location: value.location,
+            description: value.description,
+            startsAt: new Date(value.startsAt).toISOString(),
+            endsAt: new Date(value.endsAt).toISOString(),
+            registrationClosesAt: new Date(value.registrationClosesAt).toISOString(),
+            capacity: Number(value.capacity),
+            supervisorUserId: supervisorId === currentSupervisorId ? undefined : supervisorId,
+          }),
+        );
+        onSaved();
+        if (opportunity) return { events: [opportunity.id] };
+      });
+    },
+  });
 
   return (
     <Card>
@@ -62,33 +76,30 @@ export function OpportunityForm({
         <CardTitle>{opportunity ? 'Edit opportunity' : 'Create opportunity'}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={submitForm(form)} className="grid gap-4 sm:grid-cols-2">
           <label htmlFor="outreach-name" className="grid gap-2 text-sm font-medium">
             Name
-            <Input
-              id="outreach-name"
-              name="name"
-              defaultValue={opportunity?.name ?? defaults?.name}
-              required
-            />
+            <form.Field name="name">
+              {(input) => <Input id="outreach-name" {...stringField(input)} required />}
+            </form.Field>
           </label>
           <label htmlFor="outreach-location" className="grid gap-2 text-sm font-medium">
             Location
-            <Input
-              id="outreach-location"
-              name="location"
-              defaultValue={opportunity?.location ?? defaults?.location}
-              required
-            />
+            <form.Field name="location">
+              {(input) => <Input id="outreach-location" {...stringField(input)} required />}
+            </form.Field>
           </label>
-          <label className="grid gap-2 text-sm font-medium sm:col-span-2">
-            Description
-            <textarea
-              className="min-h-20 rounded-lg border border-input bg-transparent px-3 py-2"
-              name="description"
-              defaultValue={opportunity?.description ?? defaults?.description ?? ''}
-            />
-          </label>
+          <form.Field name="description">
+            {(input) => (
+              <label className="grid gap-2 text-sm font-medium sm:col-span-2">
+                Description
+                <textarea
+                  className="min-h-20 rounded-lg border border-input bg-transparent px-3 py-2"
+                  {...stringField(input)}
+                />
+              </label>
+            )}
+          </form.Field>
           {(
             [
               ['startsAt', 'Start'],
@@ -102,51 +113,54 @@ export function OpportunityForm({
               className="grid min-w-0 gap-2 text-sm font-medium"
             >
               {label}
-              <Input
-                name={field}
-                id={`outreach-${field}`}
-                type="datetime-local"
-                defaultValue={
-                  opportunity
-                    ? toLocalDateTimeInput(opportunity[field])
-                    : field === 'registrationClosesAt'
-                      ? ''
-                      : (defaults?.[field] ?? '')
-                }
-                required
-              />
+              <form.Field name={field}>
+                {(input) => (
+                  <Input
+                    {...stringField(input)}
+                    id={`outreach-${field}`}
+                    type="datetime-local"
+                    required
+                  />
+                )}
+              </form.Field>
             </label>
           ))}
           <label htmlFor="outreach-capacity" className="grid gap-2 text-sm font-medium">
             Capacity
-            <Input
-              id="outreach-capacity"
-              name="capacity"
-              type="number"
-              min={1}
-              max={10000}
-              defaultValue={opportunity?.capacity}
-              required
-            />
+            <form.Field name="capacity">
+              {(input) => (
+                <Input
+                  id="outreach-capacity"
+                  {...stringField(input)}
+                  type="number"
+                  min={1}
+                  max={10000}
+                  required
+                />
+              )}
+            </form.Field>
           </label>
           <div className="grid gap-2 sm:col-span-2">
             <Label htmlFor="outreach-supervisor">Supervising mentor (optional)</Label>
-            <select
-              id="outreach-supervisor"
-              name="supervisor"
-              defaultValue={currentSupervisorId ?? ''}
-              className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-            >
-              <option value="">Unassigned</option>
-              {currentSupervisorId && !currentSupervisorIsListed && (
-                <option value={currentSupervisorId}>{opportunity?.supervisor}</option>
+            <form.Field name="supervisor">
+              {(input) => (
+                <select
+                  id="outreach-supervisor"
+                  {...stringField(input)}
+                  className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">Unassigned</option>
+                  {currentSupervisorId && !currentSupervisorIsListed && (
+                    <option value={currentSupervisorId}>{opportunity?.supervisor}</option>
+                  )}
+                  {supervisors.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
               )}
-              {supervisors.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
+            </form.Field>
           </div>
           <p className="text-sm text-muted-foreground sm:col-span-2">
             Enter times in your local time. Opportunities are displayed in Eastern time.

@@ -267,7 +267,7 @@ it('does not send an edit with no changes', async () => {
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Just checking' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-  expect(screen.getByText('Change at least one field before saving.')).toBeInTheDocument();
+  expect(await screen.findByText('Change at least one field before saving.')).toBeInTheDocument();
   expect(global.fetch).not.toHaveBeenCalled();
 });
 

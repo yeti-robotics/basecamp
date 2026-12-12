@@ -1,6 +1,7 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { useForm } from '@tanstack/react-form';
+import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +16,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
 export function Participants({
@@ -52,22 +54,26 @@ export function Participants({
   }
 
   const participantPath = (userId: string) => `${path}/participants/${encodeURIComponent(userId)}`;
-  const add = (userId: string) =>
-    action(async () => {
-      await outreachRequest(participantPath(userId), outreachBody('POST', { registered: true }));
-      return null;
-    });
-
-  function approve(event: FormEvent<HTMLFormElement>, participant: OutreachParticipant) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  const addForm = useForm({
+    defaultValues: { member: '' },
+    onSubmit: ({ value, formApi }) =>
+      action(async () => {
+        await outreachRequest(
+          participantPath(value.member),
+          outreachBody('POST', { registered: true }),
+        );
+        formApi.reset();
+        return null;
+      }),
+  });
+  function approve(participant: OutreachParticipant, value: CreditValues) {
     action(async () => {
       const credit = await outreachRequest<{ attendanceId: number }>(
         `${participantPath(participant.userId)}/credit`,
         outreachBody(participant.attendanceId ? 'PATCH' : 'POST', {
-          checkedInAt: new Date(String(form.get('start'))).toISOString(),
-          checkedOutAt: new Date(String(form.get('end'))).toISOString(),
-          reason: String(form.get('reason') ?? ''),
+          checkedInAt: new Date(value.start).toISOString(),
+          checkedOutAt: new Date(value.end).toISOString(),
+          reason: value.reason,
         }),
       );
       return credit.attendanceId;
@@ -131,35 +137,33 @@ export function Participants({
             </p>
           )}
           {canChange && picker.data && !picker.isError && (
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const userId = new FormData(event.currentTarget).get('member');
-                if (typeof userId === 'string') void add(userId);
-              }}
-            >
-              <label className="grid w-full gap-2 text-sm font-medium sm:w-auto">
-                Add eligible student
-                <select
-                  name="member"
-                  required
-                  defaultValue=""
-                  className="h-10 rounded-lg border border-input bg-background px-3"
-                >
-                  <option value="">Choose student</option>
-                  {picker.data
-                    .filter(
-                      (person) =>
-                        !participants.some((row) => row.userId === person.id && !row.withdrawnAt),
-                    )
-                    .map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={submitForm(addForm)}>
+              <addForm.Field name="member">
+                {(input) => (
+                  <label className="grid w-full gap-2 text-sm font-medium sm:w-auto">
+                    Add eligible student
+                    <select
+                      {...stringField(input)}
+                      required
+                      className="h-10 rounded-lg border border-input bg-background px-3"
+                    >
+                      <option value="">Choose student</option>
+                      {picker.data
+                        ?.filter(
+                          (person) =>
+                            !participants.some(
+                              (row) => row.userId === person.id && !row.withdrawnAt,
+                            ),
+                        )
+                        .map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+              </addForm.Field>
               <Button type="submit" disabled={pending}>
                 Add participant
               </Button>
@@ -216,56 +220,13 @@ export function Participants({
                     </div>
                   </div>
                   {editing === person.userId && (
-                    <form
-                      className="grid gap-3 sm:grid-cols-2"
-                      onSubmit={(event) => approve(event, person)}
-                    >
-                      <label htmlFor="credit-start" className="grid min-w-0 gap-2 text-sm">
-                        Actual start
-                        <Input
-                          name="start"
-                          id="credit-start"
-                          type="datetime-local"
-                          step={0.001}
-                          defaultValue={toLocalDateTimeInput(
-                            person.checkedInAt ?? opportunity.startsAt,
-                            23,
-                          )}
-                          required
-                        />
-                      </label>
-                      <label htmlFor="credit-end" className="grid min-w-0 gap-2 text-sm">
-                        Actual end
-                        <Input
-                          name="end"
-                          id="credit-end"
-                          type="datetime-local"
-                          step={0.001}
-                          defaultValue={toLocalDateTimeInput(
-                            person.checkedOutAt ?? opportunity.endsAt,
-                            23,
-                          )}
-                          required
-                        />
-                      </label>
-                      <label htmlFor="credit-reason" className="grid gap-2 text-sm sm:col-span-2">
-                        Reason
-                        <Input id="credit-reason" name="reason" required maxLength={500} />
-                      </label>
-                      <div className="flex gap-2 sm:col-span-2">
-                        <Button type="submit" disabled={pending}>
-                          Save credit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() => setEditing(null)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </form>
+                    <CreditForm
+                      person={person}
+                      opportunity={opportunity}
+                      pending={pending}
+                      close={() => setEditing(null)}
+                      approve={approve}
+                    />
                   )}
                   {historyId !== null &&
                     historyId === person.attendanceId &&
@@ -305,5 +266,76 @@ export function Participants({
         </>
       )}
     </section>
+  );
+}
+
+type CreditValues = { start: string; end: string; reason: string };
+
+function CreditForm({
+  person,
+  opportunity,
+  pending,
+  close,
+  approve,
+}: {
+  person: OutreachParticipant;
+  opportunity: OutreachOpportunity;
+  pending: boolean;
+  close: () => void;
+  approve: (person: OutreachParticipant, value: CreditValues) => void;
+}) {
+  const form = useForm({
+    defaultValues: {
+      start: toLocalDateTimeInput(person.checkedInAt ?? opportunity.startsAt, 23),
+      end: toLocalDateTimeInput(person.checkedOutAt ?? opportunity.endsAt, 23),
+      reason: '',
+    },
+    onSubmit: ({ value }) => approve(person, value),
+  });
+  return (
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitForm(form)}>
+      <label htmlFor="credit-start" className="grid min-w-0 gap-2 text-sm">
+        Actual start
+        <form.Field name="start">
+          {(input) => (
+            <Input
+              {...stringField(input)}
+              id="credit-start"
+              type="datetime-local"
+              step={0.001}
+              required
+            />
+          )}
+        </form.Field>
+      </label>
+      <label htmlFor="credit-end" className="grid min-w-0 gap-2 text-sm">
+        Actual end
+        <form.Field name="end">
+          {(input) => (
+            <Input
+              {...stringField(input)}
+              id="credit-end"
+              type="datetime-local"
+              step={0.001}
+              required
+            />
+          )}
+        </form.Field>
+      </label>
+      <label htmlFor="credit-reason" className="grid gap-2 text-sm sm:col-span-2">
+        Reason
+        <form.Field name="reason">
+          {(input) => <Input id="credit-reason" {...stringField(input)} required maxLength={500} />}
+        </form.Field>
+      </label>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" disabled={pending}>
+          Save credit
+        </Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={close}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

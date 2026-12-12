@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -10,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { type BotStatus, safeBotStatus } from '@/lib/bot-status';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useLiveQuery } from '@/lib/use-live-query';
 
 export type { BotStatus };
@@ -43,9 +45,6 @@ function useBotSettings({
   updatedAt?: number;
 }) {
   const client = useQueryClient();
-  const tokenInput = useRef<HTMLInputElement>(null);
-  const [hasToken, setHasToken] = useState(false);
-  const [messageDraft, setMessageDraft] = useState<string | null>(null);
   const [enabledDraft, setEnabledDraft] = useState<boolean | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const pending = pendingCount > 0;
@@ -63,7 +62,20 @@ function useBotSettings({
       statusFrom(await fetch('/api/settings/bot', { cache: 'no-store', signal })),
   });
   const status = query.data ?? initialStatus;
-  const statusMessage = messageDraft ?? status.statusMessage;
+  const messageForm = useForm({
+    defaultValues: { statusMessage: status.statusMessage },
+    onSubmit: ({ value }) => {
+      const message = value.statusMessage.trim();
+      if (message && message.length <= 128)
+        save({ setting: 'status-message', statusMessage: message });
+    },
+  });
+  const tokenForm = useForm({
+    defaultValues: { token: '' },
+    onSubmit: ({ value }) => {
+      if (value.token.trim()) save({ setting: 'token' });
+    },
+  });
   const isOn = enabledDraft ?? status.desiredEnabled;
   const connection =
     enabledDraft === null ? status.connection : enabledDraft ? 'connecting' : 'off';
@@ -74,7 +86,7 @@ function useBotSettings({
       client.setQueryData(queryKey, next);
       if (update.setting === 'token') setSaved(true);
       if (update.setting === 'status-message') {
-        setMessageDraft(null);
+        messageForm.reset({ statusMessage: next.statusMessage });
         setStatusSaved(true);
       }
     },
@@ -97,11 +109,9 @@ function useBotSettings({
       }
     },
     mutationFn: async ({ setting, ...values }: Change) => {
-      const body = setting === 'token' ? { token: tokenInput.current?.value } : values;
-      if (setting === 'token' && tokenInput.current) {
-        tokenInput.current.value = '';
-        setHasToken(false);
-      }
+      // Keep credentials out of React Query's mutation cache, even if the request fails.
+      const body = setting === 'token' ? { token: tokenForm.getFieldValue('token') } : values;
+      if (setting === 'token') tokenForm.reset();
       return statusFrom(
         await fetch(`/api/settings/bot/${setting}`, {
           method: 'PUT',
@@ -134,14 +144,11 @@ function useBotSettings({
     denied: query.error instanceof BotAccessDenied,
     error,
     pending,
-    statusMessage,
+    messageForm,
+    tokenForm,
     isOn,
     connection,
     save,
-    hasToken,
-    setHasToken,
-    tokenInput,
-    setMessageDraft,
     statusSaved,
     saved,
   };
@@ -153,31 +160,16 @@ export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: numbe
     denied,
     error,
     pending,
-    statusMessage,
+    messageForm,
+    tokenForm,
     isOn,
     connection,
     save,
-    hasToken,
-    setHasToken,
-    tokenInput,
-    setMessageDraft,
     statusSaved,
     saved,
   } = useBotSettings(props);
   function updateEnabled(enabled: boolean) {
     return save({ setting: 'enabled', enabled });
-  }
-
-  function saveToken(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (hasToken) void save({ setting: 'token' });
-  }
-
-  function saveStatusMessage(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const message = statusMessage.trim();
-    if (message && message.length <= 128)
-      void save({ setting: 'status-message', statusMessage: message });
   }
 
   if (denied) {
@@ -203,21 +195,28 @@ export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: numbe
           </CardDescription>
         </CardHeader>
         <CardContent className="border-t pt-5">
-          <form className="space-y-4" onSubmit={saveStatusMessage}>
+          <form className="space-y-4" onSubmit={submitForm(messageForm)}>
             <div className="space-y-2">
               <Label htmlFor="bot-status-message">Status message</Label>
-              <Input
-                id="bot-status-message"
-                value={statusMessage}
-                maxLength={128}
-                onChange={(event) => setMessageDraft(event.target.value)}
-                disabled={pending}
-              />
+              <messageForm.Field name="statusMessage">
+                {(field) => (
+                  <Input
+                    id="bot-status-message"
+                    {...stringField(field)}
+                    maxLength={128}
+                    disabled={pending}
+                  />
+                )}
+              </messageForm.Field>
               <p className="text-xs text-muted-foreground">128 characters maximum.</p>
             </div>
-            <Button type="submit" disabled={pending || !statusMessage.trim()}>
-              {pending ? 'Saving…' : 'Save status message'}
-            </Button>
+            <messageForm.Subscribe selector={(state) => Boolean(state.values.statusMessage.trim())}>
+              {(hasValue) => (
+                <Button type="submit" disabled={pending || !hasValue}>
+                  {pending ? 'Saving…' : 'Save status message'}
+                </Button>
+              )}
+            </messageForm.Subscribe>
             {statusSaved ? (
               <p role="status" className="text-sm text-muted-foreground">
                 Status message saved.
@@ -236,27 +235,36 @@ export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: numbe
           </CardDescription>
         </CardHeader>
         <CardContent className="border-t pt-5">
-          <form className="space-y-4" onSubmit={saveToken}>
+          <form className="space-y-4" onSubmit={submitForm(tokenForm)}>
             <div className="space-y-2">
               <Label htmlFor="bot-token">Discord bot token</Label>
-              <Input
-                id="bot-token"
-                type="password"
-                autoComplete="new-password"
-                ref={tokenInput}
-                onChange={(event) => setHasToken(Boolean(event.target.value.trim()))}
-                placeholder={
-                  status.tokenConfigured ? 'Enter a replacement token' : 'Paste bot token'
-                }
-                disabled={pending}
-              />
+              <tokenForm.Field name="token" listeners={{ onUnmount: () => tokenForm.reset() }}>
+                {(field) => (
+                  <Input
+                    id="bot-token"
+                    type="password"
+                    autoComplete="new-password"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.currentTarget.value)}
+                    placeholder={
+                      status.tokenConfigured ? 'Enter a replacement token' : 'Paste bot token'
+                    }
+                    disabled={pending}
+                  />
+                )}
+              </tokenForm.Field>
               <p className="text-xs text-muted-foreground">
                 {status.tokenConfigured ? 'Token saved' : 'No token saved'}
               </p>
             </div>
-            <Button type="submit" disabled={pending || !hasToken}>
-              {pending ? 'Saving…' : 'Save token'}
-            </Button>
+            <tokenForm.Subscribe selector={(state) => Boolean(state.values.token.trim())}>
+              {(hasValue) => (
+                <Button type="submit" disabled={pending || !hasValue}>
+                  {pending ? 'Saving…' : 'Save token'}
+                </Button>
+              )}
+            </tokenForm.Subscribe>
             {saved ? (
               <p role="status" className="text-sm text-muted-foreground">
                 Token saved.

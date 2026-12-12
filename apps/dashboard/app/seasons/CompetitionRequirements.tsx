@@ -1,11 +1,13 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Rule } from '@/lib/eligibility';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
 const labels = {
@@ -38,20 +40,23 @@ export function CompetitionRequirements({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    if (!rules) return;
-    const form = new FormData(event.currentTarget);
-    const updated = rules.map((rule) => ({
-      ...rule,
-      enabled: form.has(`enabled-${rule.audience}`),
-      threshold: Number(form.get(rule.audience)),
-    }));
-    setError('');
-    setSaved(false);
-    mutate(updated);
-  }
+  const form = useForm({
+    defaultValues: {
+      rules: (rules ?? []).map((rule) => ({ ...rule, threshold: String(rule.threshold) })),
+    },
+    listeners: {
+      onChange: () => {
+        setOriginalRules(rules);
+        setSaved(false);
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (pending || !rules) return;
+      setError('');
+      setSaved(false);
+      mutate(value.rules.map((rule) => ({ ...rule, threshold: Number(rule.threshold) })));
+    },
+  });
 
   async function persist(updated: Rule[]) {
     const response = await fetch('/api/eligibility/rules', {
@@ -77,44 +82,46 @@ export function CompetitionRequirements({
           Competition requirements could not be loaded.
         </p>
       ) : (
-        <form
-          key={JSON.stringify(rules)}
-          onSubmit={save}
-          onChange={() => {
-            setOriginalRules(rules);
-            setSaved(false);
-          }}
-        >
+        <form onSubmit={submitForm(form)}>
           <p className="mt-1 text-sm text-muted-foreground">
             Students must meet every enabled minimum that applies to them. Midseason promotions keep
             the member attendance target.
           </p>
           <fieldset disabled={pending} className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            {rules.map((rule) => {
+            {rules.map((rule, index) => {
               const label = labels[rule.audience];
               const hours = rule.metric === 'outreach';
               return (
                 <div key={rule.audience} className="flex items-end gap-3">
                   <Label className="grid flex-1 gap-2">
                     {label} ({hours ? 'hours' : '%'})
-                    <Input
-                      type="number"
-                      name={rule.audience}
-                      required
-                      min={0}
-                      max={hours ? 9999999999.99 : 100}
-                      step="0.01"
-                      defaultValue={rule.threshold}
-                    />
+                    <form.Field name={`rules[${index}].threshold`}>
+                      {(field) => (
+                        <Input
+                          type="number"
+                          {...stringField(field)}
+                          required
+                          min={0}
+                          max={hours ? 9999999999.99 : 100}
+                          step="0.01"
+                        />
+                      )}
+                    </form.Field>
                   </Label>
                   <Label className="h-9 text-xs">
-                    <input
-                      type="checkbox"
-                      name={`enabled-${rule.audience}`}
-                      aria-label={`Enable ${label.toLowerCase()}`}
-                      className="size-4 accent-primary"
-                      defaultChecked={rule.enabled}
-                    />
+                    <form.Field name={`rules[${index}].enabled`}>
+                      {(field) => (
+                        <input
+                          type="checkbox"
+                          name={field.name}
+                          aria-label={`Enable ${label.toLowerCase()}`}
+                          className="size-4 accent-primary"
+                          checked={field.state.value}
+                          onBlur={field.handleBlur}
+                          onChange={(event) => field.handleChange(event.target.checked)}
+                        />
+                      )}
+                    </form.Field>
                     Enabled
                   </Label>
                 </div>

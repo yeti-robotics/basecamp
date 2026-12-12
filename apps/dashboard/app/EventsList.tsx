@@ -1,11 +1,12 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,7 @@ import type { TeamEvent } from '@/lib/events';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { OpportunityForm } from './outreach/OpportunityForm';
 
@@ -190,11 +192,6 @@ export function EventsList({
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<EventForm>(() =>
-    emptyForm(
-      String(seasons.find((season) => season.period === 'current')?.id ?? seasons[0]?.id ?? ''),
-    ),
-  );
   const save = useServerMutation({
     mutationFn: persistEvent,
     onSuccess: () => {
@@ -210,7 +207,19 @@ export function EventsList({
   });
   const pending = save.isPending || cancel.isPending;
   const [error, setError] = useState('');
-  const creatingOutreach = editingId === null && form.eventType === 'outreach';
+  const form = useForm({
+    defaultValues: emptyForm(''),
+    onSubmit: ({ value }) => {
+      if (pending) return;
+      if (!isCompleteLocalDateTime(value.startsAt) || !isCompleteLocalDateTime(value.endsAt)) {
+        setError('Choose a start and end date and time.');
+        return;
+      }
+      save.mutate(value);
+    },
+  });
+  const eventType = useStore(form.store, (state) => state.values.eventType);
+  const creatingOutreach = editingId === null && eventType === 'outreach';
   const currentTime = new Date(now).getTime();
   const upcoming = events
     .filter(
@@ -227,23 +236,26 @@ export function EventsList({
     const currentSeasonId =
       seasons.find((season) => season.period === 'current')?.id ?? seasons[0]?.id;
     setEditingId(null);
-    setForm(emptyForm(String(currentSeasonId ?? '')));
+    form.reset(emptyForm(String(currentSeasonId ?? '')), { keepDefaultValues: true });
     setError('');
     setShowForm(true);
   }
 
   function startEdit(event: TeamEvent) {
     setEditingId(event.id);
-    setForm({
-      seasonId: String(event.seasonId),
-      name: event.name,
-      description: event.description ?? '',
-      location: event.location,
-      startsAt: toLocalDateTimeInput(event.startsAt),
-      endsAt: toLocalDateTimeInput(event.endsAt),
-      eventType: event.eventType,
-      hourCategory: event.hourCategory,
-    });
+    form.reset(
+      {
+        seasonId: String(event.seasonId),
+        name: event.name,
+        description: event.description ?? '',
+        location: event.location,
+        startsAt: toLocalDateTimeInput(event.startsAt),
+        endsAt: toLocalDateTimeInput(event.endsAt),
+        eventType: event.eventType,
+        hourCategory: event.hourCategory,
+      },
+      { keepDefaultValues: true },
+    );
     setError('');
     setShowForm(true);
   }
@@ -254,27 +266,17 @@ export function EventsList({
     setError('');
   }
 
-  function saveEvent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    if (!isCompleteLocalDateTime(form.startsAt) || !isCompleteLocalDateTime(form.endsAt)) {
-      setError('Choose a start and end date and time.');
-      return;
-    }
-    save.mutate();
-  }
-
-  async function persistEvent() {
+  async function persistEvent(draft: EventForm) {
     setError('');
     const response = await fetch(editingId === null ? '/api/events' : `/api/events/${editingId}`, {
       method: editingId === null ? 'POST' : 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...form,
-        seasonId: Number(form.seasonId),
-        description: form.description.trim() || null,
-        startsAt: new Date(form.startsAt).toISOString(),
-        endsAt: new Date(form.endsAt).toISOString(),
+        ...draft,
+        seasonId: Number(draft.seasonId),
+        description: draft.description.trim() || null,
+        startsAt: new Date(draft.startsAt).toISOString(),
+        endsAt: new Date(draft.endsAt).toISOString(),
       }),
     }).catch(() => {
       throw new Error('The event could not be saved. Check your connection and try again.');
@@ -302,10 +304,6 @@ export function EventsList({
         typeof result?.message === 'string' ? result.message : 'The event could not be cancelled.',
       );
     }
-  }
-
-  function updateField<K extends keyof EventForm>(field: K, value: EventForm[K]) {
-    setForm((current) => ({ ...current, [field]: value }));
   }
 
   function renderEvents(items: TeamEvent[]) {
@@ -385,7 +383,9 @@ export function EventsList({
               <AlertDescription>Create a season before scheduling an event.</AlertDescription>
             </Alert>
           )}
-          {showForm && creatingOutreach && <CalendarOpportunity draft={form} onClose={closeForm} />}
+          {showForm && creatingOutreach && (
+            <CalendarOpportunity draft={form.state.values} onClose={closeForm} />
+          )}
           {showForm && !creatingOutreach && (
             <Card>
               <CardHeader>
@@ -395,74 +395,83 @@ export function EventsList({
                 </CardDescription>
               </CardHeader>
               <CardContent className="border-t pt-5">
-                <form className="grid gap-4 sm:grid-cols-2" onSubmit={saveEvent}>
+                <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(form)}>
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="event-name">Name</Label>
-                    <Input
-                      id="event-name"
-                      required
-                      value={form.name}
-                      onChange={(event) => updateField('name', event.target.value)}
-                    />
+                    <form.Field name="name">
+                      {(field) => <Input id="event-name" required {...stringField(field)} />}
+                    </form.Field>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-season">Season</Label>
-                    <Select
-                      value={form.seasonId}
-                      required
-                      onValueChange={(value) => updateField('seasonId', value)}
-                    >
-                      <SelectTrigger id="event-season">
-                        <SelectValue placeholder="Select a season" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {seasons.map((season) => (
-                          <SelectItem key={season.id} value={String(season.id)}>
-                            {season.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <form.Field name="seasonId">
+                      {(field) => (
+                        <Select
+                          value={field.state.value}
+                          required
+                          onValueChange={field.handleChange}
+                        >
+                          <SelectTrigger id="event-season">
+                            <SelectValue placeholder="Select a season" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {seasons.map((season) => (
+                              <SelectItem key={season.id} value={String(season.id)}>
+                                {season.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </form.Field>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-type">Type</Label>
-                    <Select
-                      value={form.eventType}
-                      onValueChange={(value) =>
-                        updateField('eventType', value as TeamEvent['eventType'])
-                      }
-                    >
-                      <SelectTrigger id="event-type">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(eventTypeLabels).map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <form.Field name="eventType">
+                      {(field) => (
+                        <Select
+                          value={field.state.value}
+                          onValueChange={(value) =>
+                            field.handleChange(value as TeamEvent['eventType'])
+                          }
+                        >
+                          <SelectTrigger id="event-type">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(eventTypeLabels).map(([value, label]) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </form.Field>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-hour-category">Hour contribution</Label>
-                    <Select
-                      value={form.hourCategory}
-                      onValueChange={(value) =>
-                        updateField('hourCategory', value as TeamEvent['hourCategory'])
-                      }
-                    >
-                      <SelectTrigger id="event-hour-category">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(hourCategoryLabels).map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <form.Field name="hourCategory">
+                      {(field) => (
+                        <Select
+                          value={field.state.value}
+                          onValueChange={(value) =>
+                            field.handleChange(value as TeamEvent['hourCategory'])
+                          }
+                        >
+                          <SelectTrigger id="event-hour-category">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(hourCategoryLabels).map(([value, label]) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </form.Field>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-location">Location</Label>
@@ -470,40 +479,50 @@ export function EventsList({
                       <InputGroupAddon aria-hidden="true">
                         <MapPin />
                       </InputGroupAddon>
-                      <InputGroupInput
-                        id="event-location"
-                        required
-                        value={form.location}
-                        onChange={(event) => updateField('location', event.target.value)}
-                      />
+                      <form.Field name="location">
+                        {(field) => (
+                          <InputGroupInput id="event-location" required {...stringField(field)} />
+                        )}
+                      </form.Field>
                     </InputGroup>
                   </div>
                   <div className="space-y-2">
-                    <DateTimePicker
-                      id="event-starts-at"
-                      label="Start"
-                      required={true}
-                      value={form.startsAt}
-                      onValueChange={(value) => updateField('startsAt', value)}
-                    />
+                    <form.Field name="startsAt">
+                      {(field) => (
+                        <DateTimePicker
+                          id="event-starts-at"
+                          label="Start"
+                          required={true}
+                          value={field.state.value}
+                          onValueChange={field.handleChange}
+                        />
+                      )}
+                    </form.Field>
                   </div>
                   <div className="space-y-2">
-                    <DateTimePicker
-                      id="event-ends-at"
-                      label="End"
-                      required={true}
-                      value={form.endsAt}
-                      onValueChange={(value) => updateField('endsAt', value)}
-                    />
+                    <form.Field name="endsAt">
+                      {(field) => (
+                        <DateTimePicker
+                          id="event-ends-at"
+                          label="End"
+                          required={true}
+                          value={field.state.value}
+                          onValueChange={field.handleChange}
+                        />
+                      )}
+                    </form.Field>
                   </div>
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="event-description">Description (optional)</Label>
-                    <textarea
-                      id="event-description"
-                      value={form.description}
-                      onChange={(event) => updateField('description', event.target.value)}
-                      className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                    />
+                    <form.Field name="description">
+                      {(field) => (
+                        <textarea
+                          id="event-description"
+                          {...stringField(field)}
+                          className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                        />
+                      )}
+                    </form.Field>
                   </div>
                   {error && (
                     <Alert variant="destructive" className="sm:col-span-2">

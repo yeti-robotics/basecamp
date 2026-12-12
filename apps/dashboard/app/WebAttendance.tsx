@@ -1,9 +1,10 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
@@ -17,6 +18,7 @@ import {
   type SessionSnapshot,
   unavailableSession,
 } from '@/lib/attendance-session';
+import { submitForm } from '@/lib/submit-form';
 import { useLiveQuery } from '@/lib/use-live-query';
 
 export function WebAttendance({
@@ -43,7 +45,7 @@ export function WebAttendance({
   const session = result?.session;
   const statusError = result?.error;
   const now = query.dataUpdatedAt;
-  const [code, setCode] = useState('');
+
   const [activeSlot, setActiveSlot] = useState(0);
 
   const codeInput = useRef<HTMLInputElement>(null);
@@ -70,43 +72,48 @@ export function WebAttendance({
     },
   });
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting.current || !session) return;
-    if (!/^[0-9]{4}$/.test(code)) {
-      setError({ text: 'Enter the four digits shown on the facility display.', invalidCode: true });
-      return;
-    }
-    submitting.current = true;
-
-    setPending(true);
-    setMessage(null);
-    setError(null);
-    const signingOut = Boolean(session?.checkedInAt);
-    try {
-      await client.cancelQueries({ queryKey });
-      const response = await transition.mutateAsync(signingOut);
-      if (!response.ok) {
-        if (response.status !== 400) setCode('');
-        setError({ text: failureMessage(response.status), invalidCode: response.status === 400 });
-        if (response.status === 400) {
-          codeInput.current?.focus();
-          codeInput.current?.select();
-        }
+  const form = useForm({
+    defaultValues: { code: '' },
+    onSubmit: async ({ value: { code }, formApi }) => {
+      if (submitting.current || !session) return;
+      if (!/^[0-9]{4}$/.test(code)) {
+        setError({
+          text: 'Enter the four digits shown on the facility display.',
+          invalidCode: true,
+        });
         return;
       }
-      setCode('');
-      setActiveSlot(0);
-      setMessage(signingOut ? 'You signed out.' : 'You signed in.');
-      router.refresh();
-    } catch {
-      setCode('');
-      setError({ text: 'Attendance could not be updated. Try again.' });
-    } finally {
-      submitting.current = false;
-      setPending(false);
-    }
-  }
+      submitting.current = true;
+
+      setPending(true);
+      setMessage(null);
+      setError(null);
+      const signingOut = Boolean(session?.checkedInAt);
+      try {
+        await client.cancelQueries({ queryKey });
+        const response = await transition.mutateAsync(signingOut);
+        if (!response.ok) {
+          if (response.status !== 400) formApi.reset();
+          setError({ text: failureMessage(response.status), invalidCode: response.status === 400 });
+          if (response.status === 400) {
+            codeInput.current?.focus();
+            codeInput.current?.select();
+          }
+          return;
+        }
+        formApi.reset();
+        setActiveSlot(0);
+        setMessage(signingOut ? 'You signed out.' : 'You signed in.');
+        router.refresh();
+      } catch {
+        formApi.reset();
+        setError({ text: 'Attendance could not be updated. Try again.' });
+      } finally {
+        submitting.current = false;
+        setPending(false);
+      }
+    },
+  });
 
   const signedIn = Boolean(session?.checkedInAt);
   const action = signedIn ? 'Sign out' : 'Sign in';
@@ -167,48 +174,57 @@ export function WebAttendance({
           </dl>
         )}
         {session && (
-          <form onSubmit={(event) => void submit(event)} className="grid gap-2">
+          <form onSubmit={submitForm(form)} className="grid gap-2">
             <Label htmlFor="facility-code">Facility code</Label>
             <div className="flex flex-wrap items-center gap-3">
-              <div className="group/code relative w-fit rounded-lg focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-ring">
-                <input
-                  ref={codeInput}
-                  id="facility-code"
-                  aria-describedby={fieldDescription}
-                  aria-invalid={error?.invalidCode || undefined}
-                  className="absolute inset-0 z-10 size-full cursor-text opacity-0"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  data-1p-ignore=""
-                  data-bwignore="true"
-                  value={code}
-                  maxLength={4}
-                  minLength={4}
-                  pattern="[0-9]{4}"
-                  required
-                  readOnly={pending}
-                  onSelect={(event) =>
-                    setActiveSlot(Math.min(event.currentTarget.selectionStart ?? 0, 3))
-                  }
-                  onChange={(event) => {
-                    const value = event.currentTarget.value.replace(/[^0-9]/g, '');
-                    setCode(value);
-                    setActiveSlot(Math.min(event.currentTarget.selectionStart ?? value.length, 3));
-                    if (error?.invalidCode) setError(null);
-                  }}
-                />
-                <div aria-hidden="true" className="grid grid-cols-4 gap-1.5">
-                  {[0, 1, 2, 3].map((slot) => (
-                    <span
-                      key={slot}
-                      data-active={slot === activeSlot}
-                      className={`grid h-12 w-9 place-items-center rounded-lg border bg-background font-mono text-lg group-focus-within/code:data-[active=true]:border-ring sm:w-10 ${error?.invalidCode ? 'border-destructive/60' : 'border-input'}`}
-                    >
-                      {code[slot] ?? <span className="text-muted-foreground">–</span>}
-                    </span>
-                  ))}
-                </div>
-              </div>
+              <form.Field name="code">
+                {(field) => (
+                  <div className="group/code relative w-fit rounded-lg focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-ring">
+                    <input
+                      ref={codeInput}
+                      id="facility-code"
+                      aria-describedby={fieldDescription}
+                      aria-invalid={error?.invalidCode || undefined}
+                      className="absolute inset-0 z-10 size-full cursor-text opacity-0"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      data-1p-ignore=""
+                      data-bwignore="true"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      maxLength={4}
+                      minLength={4}
+                      pattern="[0-9]{4}"
+                      required
+                      readOnly={pending}
+                      onSelect={(event) =>
+                        setActiveSlot(Math.min(event.currentTarget.selectionStart ?? 0, 3))
+                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.value.replace(/[^0-9]/g, '');
+                        field.handleChange(value);
+                        setActiveSlot(
+                          Math.min(event.currentTarget.selectionStart ?? value.length, 3),
+                        );
+                        if (error?.invalidCode) setError(null);
+                      }}
+                    />
+                    <div aria-hidden="true" className="grid grid-cols-4 gap-1.5">
+                      {[0, 1, 2, 3].map((slot) => (
+                        <span
+                          key={slot}
+                          data-active={slot === activeSlot}
+                          className={`grid h-12 w-9 place-items-center rounded-lg border bg-background font-mono text-lg group-focus-within/code:data-[active=true]:border-ring sm:w-10 ${error?.invalidCode ? 'border-destructive/60' : 'border-input'}`}
+                        >
+                          {field.state.value[slot] ?? (
+                            <span className="text-muted-foreground">–</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </form.Field>
               <Button
                 type="submit"
                 disabled={pending}

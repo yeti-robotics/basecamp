@@ -1,10 +1,11 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, Download, History, Pencil, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, Fragment, type ReactNode, Suspense, use, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, use, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { useViewerKey } from '@/lib/queries';
 import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
+import { stringField, submitForm } from '@/lib/submit-form';
 
 type EditorOptions = Promise<AttendanceEditorOptions | null>;
 
@@ -227,20 +229,27 @@ export function AttendanceManager({
   const router = useRouter();
   const [editing, setEditing] = useState<AttendanceRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<RecordForm>(emptyForm);
+  const editor = useForm({
+    defaultValues: editing ? formFor(editing) : emptyForm(),
+    onSubmit: ({ value }) => saveRecord(value),
+  });
+  const form = useStore(editor.store, (state) => state.values);
   const client = useQueryClient();
   const viewer = useViewerKey();
   const [error, setError] = useState('');
   const [historyFor, setHistoryFor] = useState<number | null>(null);
   const history = useRecordHistory(historyFor === null ? null : String(historyFor));
-  const [filterStatus, setFilterStatus] = useState(search.status ?? '');
-  const [filterFrom, setFilterFrom] = useState(search.from ?? '');
-  const [filterTo, setFilterTo] = useState(search.to ?? '');
+  const filterElement = useRef<HTMLFormElement>(null);
+  const filters = useForm({
+    defaultValues: {
+      q: search.q ?? '',
+      from: search.from ?? '',
+      to: search.to ?? '',
+      status: search.status ?? '',
+    },
+    onSubmit: () => filterElement.current?.submit(),
+  });
   const filtered = Boolean(search.q || search.from || search.to || search.status);
-
-  function updateField<K extends keyof RecordForm>(field: K, value: RecordForm[K]) {
-    setForm((current) => ({ ...current, [field]: value }));
-  }
 
   function revealForm() {
     setError('');
@@ -254,13 +263,13 @@ export function AttendanceManager({
 
   function startCreate() {
     setEditing(null);
-    setForm(emptyForm());
+    editor.reset(emptyForm());
     revealForm();
   }
 
   function startEdit(record: AttendanceRecord) {
     setEditing(record);
-    setForm(formFor(record));
+    editor.reset(formFor(record));
     revealForm();
   }
 
@@ -272,20 +281,15 @@ export function AttendanceManager({
 
   function chooseEvent(eventId: string, events: TeamEvent[]) {
     const event = events.find((item) => String(item.id) === eventId);
-    setForm((current) => ({
-      ...current,
-      eventId,
-      ...(event && !editing
-        ? {
-            checkedInAt: toLocalDateTimeInput(event.startsAt),
-            checkedOutAt: toLocalDateTimeInput(event.endsAt),
-            category: event.hourCategory === 'outreach' ? 'outreach' : 'meeting',
-          }
-        : {}),
-    }));
+    editor.setFieldValue('eventId', eventId);
+    if (event && !editing) {
+      editor.setFieldValue('checkedInAt', toLocalDateTimeInput(event.startsAt));
+      editor.setFieldValue('checkedOutAt', toLocalDateTimeInput(event.endsAt));
+      editor.setFieldValue('category', event.hourCategory === 'outreach' ? 'outreach' : 'meeting');
+    }
   }
 
-  function changes(record: AttendanceRecord) {
+  function changes(record: AttendanceRecord, form: RecordForm) {
     const original = formFor(record);
     const body: Record<string, unknown> = {};
     if (form.checkedInAt !== original.checkedInAt) {
@@ -301,8 +305,7 @@ export function AttendanceManager({
     return body;
   }
 
-  function saveRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function saveRecord(form: RecordForm) {
     if (pending) return;
     setError('');
     const endRequired = !editing || editing.checkedOutAt !== null;
@@ -315,7 +318,7 @@ export function AttendanceManager({
     }
     let body: Record<string, unknown>;
     if (editing) {
-      body = changes(editing);
+      body = changes(editing, form);
       if (Object.keys(body).length === 0) {
         setError('Change at least one field before saving.');
         return;
@@ -388,6 +391,8 @@ export function AttendanceManager({
   return (
     <div className="mt-8 space-y-6">
       <form
+        ref={filterElement}
+        onSubmit={submitForm(filters)}
         method="get"
         action="/attendance"
         aria-label="Filter attendance records"
@@ -395,52 +400,67 @@ export function AttendanceManager({
       >
         <div className="space-y-2">
           <Label htmlFor="attendance-search">Member</Label>
-          <Input
-            id="attendance-search"
-            name="q"
-            type="search"
-            placeholder="Search by name"
-            defaultValue={search.q ?? ''}
-          />
+          <filters.Field name="q">
+            {(field) => (
+              <Input
+                id="attendance-search"
+                {...stringField(field)}
+                type="search"
+                placeholder="Search by name"
+              />
+            )}
+          </filters.Field>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="attendance-from">From</Label>
-          <DatePicker
-            id="attendance-from"
-            label="From"
-            name="from"
-            value={filterFrom}
-            onValueChange={setFilterFrom}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="attendance-to">To</Label>
-          <DatePicker
-            id="attendance-to"
-            label="To"
-            name="to"
-            value={filterTo}
-            onValueChange={setFilterTo}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="attendance-status">Status</Label>
-          <Select
-            value={filterStatus || 'all'}
-            onValueChange={(value) => setFilterStatus(value === 'all' ? '' : value)}
-          >
-            <SelectTrigger id="attendance-status" aria-label="Status">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All records</SelectItem>
-              <SelectItem value="normal">Signed in</SelectItem>
-              <SelectItem value="manual">Added by mentor</SelectItem>
-              <SelectItem value="excused">Excused</SelectItem>
-            </SelectContent>
-          </Select>
-          <input type="hidden" name="status" value={filterStatus} />
-        </div>
+        <filters.Field name="from">
+          {(field) => (
+            <div className="space-y-2">
+              <Label htmlFor="attendance-from">From</Label>
+              <DatePicker
+                id="attendance-from"
+                label="From"
+                name={field.name}
+                value={field.state.value}
+                onValueChange={field.handleChange}
+              />
+            </div>
+          )}
+        </filters.Field>
+        <filters.Field name="to">
+          {(field) => (
+            <div className="space-y-2">
+              <Label htmlFor="attendance-to">To</Label>
+              <DatePicker
+                id="attendance-to"
+                label="To"
+                name={field.name}
+                value={field.state.value}
+                onValueChange={field.handleChange}
+              />
+            </div>
+          )}
+        </filters.Field>
+        <filters.Field name="status">
+          {(field) => (
+            <div className="space-y-2">
+              <Label htmlFor="attendance-status">Status</Label>
+              <Select
+                value={field.state.value || 'all'}
+                onValueChange={(value) => field.handleChange(value === 'all' ? '' : value)}
+              >
+                <SelectTrigger id="attendance-status" aria-label="Status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All records</SelectItem>
+                  <SelectItem value="normal">Signed in</SelectItem>
+                  <SelectItem value="manual">Added by mentor</SelectItem>
+                  <SelectItem value="excused">Excused</SelectItem>
+                </SelectContent>
+              </Select>
+              <input type="hidden" name={field.name} value={field.state.value} />
+            </div>
+          )}
+        </filters.Field>
         <div className="flex gap-2">
           <Button type="submit" variant="outline">
             <Search aria-hidden="true" /> Search
@@ -516,7 +536,7 @@ export function AttendanceManager({
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="border-t pt-5">
-                    <form className="grid gap-4 sm:grid-cols-2" onSubmit={saveRecord}>
+                    <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(editor)}>
                       {!editing && (
                         <div className="space-y-2">
                           <Label htmlFor="record-member">Member</Label>
@@ -527,7 +547,7 @@ export function AttendanceManager({
                               label: member.name,
                             }))}
                             value={form.userId}
-                            onValueChange={(value) => updateField('userId', value)}
+                            onValueChange={(value) => editor.setFieldValue('userId', value)}
                             placeholder="Select a member"
                             searchPlaceholder="Search members…"
                             emptyMessage="No matching members."
@@ -562,7 +582,7 @@ export function AttendanceManager({
                           label="Start"
                           required={true}
                           value={form.checkedInAt}
-                          onValueChange={(value) => updateField('checkedInAt', value)}
+                          onValueChange={(value) => editor.setFieldValue('checkedInAt', value)}
                         />
                       </div>
                       <div className="space-y-2">
@@ -571,7 +591,7 @@ export function AttendanceManager({
                           label="End"
                           required={!editing || editing.checkedOutAt !== null}
                           value={form.checkedOutAt}
-                          onValueChange={(value) => updateField('checkedOutAt', value)}
+                          onValueChange={(value) => editor.setFieldValue('checkedOutAt', value)}
                         />
                       </div>
                       <div className="space-y-2">
@@ -579,7 +599,7 @@ export function AttendanceManager({
                         <Select
                           value={form.category}
                           onValueChange={(value) =>
-                            updateField('category', value as RecordForm['category'])
+                            editor.setFieldValue('category', value as RecordForm['category'])
                           }
                         >
                           <SelectTrigger id="record-category">
@@ -596,7 +616,7 @@ export function AttendanceManager({
                         <Select
                           value={form.status || 'unchanged'}
                           onValueChange={(value) =>
-                            updateField(
+                            editor.setFieldValue(
                               'status',
                               value === 'unchanged' ? '' : (value as MentorStatus),
                             )
@@ -616,19 +636,22 @@ export function AttendanceManager({
                       </div>
                       <div className="space-y-2 sm:col-span-2">
                         <Label htmlFor="record-reason">Reason</Label>
-                        <textarea
-                          id="record-reason"
-                          required
-                          maxLength={500}
-                          value={form.reason}
-                          onChange={(event) => updateField('reason', event.target.value)}
-                          placeholder={
-                            editing
-                              ? 'e.g. Forgot to sign out'
-                              : 'e.g. Excused for a school band concert'
-                          }
-                          className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                        />
+                        <editor.Field name="reason">
+                          {(field) => (
+                            <textarea
+                              id="record-reason"
+                              required
+                              maxLength={500}
+                              {...stringField(field)}
+                              placeholder={
+                                editing
+                                  ? 'e.g. Forgot to sign out'
+                                  : 'e.g. Excused for a school band concert'
+                              }
+                              className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                            />
+                          )}
+                        </editor.Field>
                       </div>
                       {error && (
                         <Alert variant="destructive" className="sm:col-span-2">

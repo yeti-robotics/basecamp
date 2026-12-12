@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
 import { CalendarDays, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,6 +12,7 @@ import { typographyVariants } from '@/components/ui/typography';
 import { formatDateOnly } from '@/lib/dates';
 import type { Rule } from '@/lib/eligibility';
 import type { Season } from '@/lib/seasons';
+import { submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { CompetitionRequirements } from './CompetitionRequirements';
 
@@ -148,8 +150,6 @@ function SeasonForm({
   onSaved: () => void;
   onCancel?: () => void;
 }) {
-  const [startsOn, setStartsOn] = useState(season?.startsOn ?? suggestedDates.startsOn);
-  const [endsOn, setEndsOn] = useState(season?.endsOn ?? suggestedDates.endsOn);
   const [message, setMessage] = useState('');
   const { mutate, isPending: pending } = useServerMutation({
     mutationFn: persist,
@@ -157,22 +157,28 @@ function SeasonForm({
     onSuccess: onSaved,
     onError: (error) => setMessage(error.message),
   });
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    setMessage('');
-    if (!startsOn || !endsOn) {
-      setMessage('Start and end dates are required.');
-      return;
-    }
-    mutate();
-  }
+  const form = useForm({
+    defaultValues: {
+      startsOn: season?.startsOn ?? suggestedDates.startsOn,
+      endsOn: season?.endsOn ?? suggestedDates.endsOn,
+    },
+    onSubmit: ({ value }) => {
+      if (pending) return;
+      setMessage('');
+      if (!value.startsOn || !value.endsOn) {
+        setMessage('Start and end dates are required.');
+        return;
+      }
+      mutate(value);
+    },
+  });
+  const { startsOn, endsOn } = useStore(form.store, (state) => state.values);
 
-  async function persist() {
+  async function persist(dates: SeasonManagerProps['suggestedDates']) {
     const response = await fetch(season ? `/api/seasons/${season.id}` : '/api/seasons', {
       method: season ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ startsOn, endsOn }),
+      body: JSON.stringify(dates),
     }).catch(() => {
       throw new Error('Could not save the season. Check your connection and try again.');
     });
@@ -184,7 +190,7 @@ function SeasonForm({
     }
   }
   return (
-    <form onSubmit={submit} className="p-5">
+    <form onSubmit={submitForm(form)} className="p-5">
       <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:grid-cols-2">
         <h2 className="font-semibold sm:col-span-2">{season ? 'Edit season' : 'Add a season'}</h2>
         <output className="text-sm text-muted-foreground sm:col-span-2">
@@ -207,7 +213,7 @@ function SeasonForm({
             label="Start date"
             required
             value={startsOn}
-            onValueChange={setStartsOn}
+            onValueChange={(value) => form.setFieldValue('startsOn', value)}
           />
         </Label>
         <Label htmlFor="season-end-date" className="grid gap-2">
@@ -217,7 +223,7 @@ function SeasonForm({
             label="End date"
             required
             value={endsOn}
-            onValueChange={setEndsOn}
+            onValueChange={(value) => form.setFieldValue('endsOn', value)}
           />
         </Label>
         {message && (
