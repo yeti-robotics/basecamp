@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import {
   eventLabels,
   generateCalendarDays,
@@ -48,14 +49,15 @@ const eventDotColors: Record<TeamEvent['eventType'], string> = {
 };
 
 // Include the date and time so overnight events are displayed correctly.
-const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'America/New_York',
-});
+const dateTimeFormatter = (timeZone: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  });
 
 const monthFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'long',
@@ -360,13 +362,17 @@ export function EventCalendar({
                 {/* Display complete timestamps for multi-day events. */}
                 <p className="text-sm text-muted-foreground">
                   <time dateTime={event.startsAt}>
-                    {dateTimeFormatter.format(new Date(event.startsAt))}
+                    {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
+                      new Date(event.startsAt),
+                    )}
                   </time>
                   {' – '}
                   <time dateTime={event.endsAt}>
-                    {dateTimeFormatter.format(new Date(event.endsAt))}
-                  </time>
-                  {' ET'}
+                    {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
+                      new Date(event.endsAt),
+                    )}
+                  </time>{' '}
+                  {event.timeZone ?? zoneLabel}
                 </p>
 
                 <p className="text-sm">{event.location}</p>

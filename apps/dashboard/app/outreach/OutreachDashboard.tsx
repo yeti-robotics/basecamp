@@ -20,16 +20,11 @@ import {
   writeOutreach,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
 import { SwapRequests } from './SwapRequests';
-
-const easternTime = { timeZone: 'America/New_York' };
-const eventDay = new Intl.DateTimeFormat('en-US', { ...easternTime, day: 'numeric' });
-const eventMonth = new Intl.DateTimeFormat('en-US', { ...easternTime, month: 'short' });
-const eventDate = new Intl.DateTimeFormat('en-US', { ...easternTime, dateStyle: 'full' });
-const eventTime = new Intl.DateTimeFormat('en-US', { ...easternTime, timeStyle: 'short' });
 
 export function OutreachDashboard({
   view,
@@ -145,7 +140,11 @@ export function OutreachDashboard({
                     <p className="mt-1 text-muted-foreground">
                       Register by{' '}
                       <time dateTime={event.registrationClosesAt}>
-                        {formatOutreachDate(event.registrationClosesAt)} ET
+                        {formatOutreachDate(
+                          event.registrationClosesAt,
+                          event.timeZone ?? TEAM_TIME_ZONE,
+                        )}{' '}
+                        {event.timeZone ?? zoneLabel}
                       </time>
                     </p>
                   </>
@@ -491,6 +490,11 @@ function OpportunityDetails({
   ready: boolean;
   onProgram?: (id: number) => void;
 }) {
+  const teamTime = { timeZone: event.timeZone ?? TEAM_TIME_ZONE };
+  const eventDay = new Intl.DateTimeFormat('en-US', { ...teamTime, day: 'numeric' });
+  const eventMonth = new Intl.DateTimeFormat('en-US', { ...teamTime, month: 'short' });
+  const eventDate = new Intl.DateTimeFormat('en-US', { ...teamTime, dateStyle: 'full' });
+  const eventTime = new Intl.DateTimeFormat('en-US', { ...teamTime, timeStyle: 'short' });
   const start = new Date(event.startsAt);
   const end = new Date(event.endsAt);
   const date = eventDate.format(start);
@@ -545,8 +549,8 @@ function OpportunityDetails({
             {date} · {eventTime.format(start)} –{' '}
             {date === eventDate.format(end)
               ? eventTime.format(end)
-              : formatOutreachDate(event.endsAt)}{' '}
-            ET
+              : formatOutreachDate(event.endsAt, event.timeZone ?? TEAM_TIME_ZONE)}{' '}
+            {event.timeZone ?? zoneLabel}
           </p>
           <p>Supervising mentor: {event.supervisor ?? 'Unassigned'}</p>
         </div>

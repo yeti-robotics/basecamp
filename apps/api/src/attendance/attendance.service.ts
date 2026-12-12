@@ -344,8 +344,7 @@ export class AttendanceService {
   }
 
   private isStaleSession(signInTime: Date, now: Date): boolean {
-    // Forgotten sign-outs use the facility day, independent of season configuration.
-    const zone = 'America/New_York';
+    const zone = this.configuredTimeZone();
     return (
       now.getTime() - signInTime.getTime() > STALE_SIGNIN_MIN_HOURS_MS &&
       localDateInTimeZone(signInTime, zone) !== localDateInTimeZone(now, zone)

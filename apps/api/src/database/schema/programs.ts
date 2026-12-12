@@ -16,7 +16,7 @@ import { user } from './auth.js';
 import { seasons } from './seasons.js';
 
 const auditFields = () => ({
-  created_at: timestamp('created_at').defaultNow().notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   created_by: text('created_by')
     .references(() => user.id)
     .notNull(),
@@ -37,7 +37,7 @@ export const outreachPrograms = pgTable(
     lead_user_id: text('lead_user_id').references(() => user.id),
     allow_swaps: boolean('allow_swaps').default(true).notNull(),
     status: text('status').$type<Program['status']>().default('active').notNull(),
-    updated_at: timestamp('updated_at').defaultNow().notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     ...auditFields(),
   },
   (t) => [check('program_reach_nonnegative', sql`${t.people_reached} >= 0`)],
@@ -64,7 +64,7 @@ export const outreachSchedules = pgTable(
     days_of_week: integer('days_of_week').array().notNull(),
     local_start_time: text('local_start_time').notNull(),
     local_end_time: text('local_end_time').notNull(),
-    timezone: text('timezone').notNull().default('America/New_York'),
+    timezone: text('timezone').notNull(),
     location: text('location').notNull(),
     capacity: integer('capacity').notNull(),
     registration_lead_minutes: integer('registration_lead_minutes').notNull().default(0),
@@ -89,7 +89,7 @@ export const outreachProgramMemberships = pgTable(
       .references(() => user.id),
     role: text('role').$type<Membership['role']>().notNull().default('regular'),
     ends_on: date('ends_on'),
-    ended_at: timestamp('ended_at'),
+    ended_at: timestamp('ended_at', { withTimezone: true }),
   },
   (t) => [unique('outreach_member_identity').on(t.id, t.user_id)],
 );

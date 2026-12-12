@@ -10,13 +10,14 @@ import { Button } from '@/components/ui/button';
 import { chronologicalEvents, formatOutreachDate, type OutreachView } from '@/lib/outreach';
 import type { OutreachResult } from '@/lib/outreach-server';
 import { missingAttendance, type Program, type ProgramsView, programUrl } from '@/lib/programs';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { ProgramAttendance } from './ProgramAttendance';
 import { ProgramForm, panelStyle, Roster } from './ProgramForms';
 import { ProgramSchedule } from './ProgramSchedule';
 import { ProgramTotals } from './ProgramTotals';
 
 const types = { school: 'School program', mentorship: 'Team mentorship', other: 'Other' };
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: TEAM_TIME_ZONE });
 
 function ProgramInfo({ program }: { program: Program }) {
   return (
@@ -254,7 +255,9 @@ function ProgramDirectory({
               <div className="border-t pt-3 text-sm">
                 {next ? (
                   <>
-                    <p className="font-medium">Next · {formatOutreachDate(next.startsAt)} ET</p>
+                    <p className="font-medium">
+                      Next · {formatOutreachDate(next.startsAt)} {zoneLabel}
+                    </p>
                     <span className="text-muted-foreground">
                       {needed > 0
                         ? needed + (needed === 1 ? ' open spot' : ' open spots')

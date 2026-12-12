@@ -19,6 +19,7 @@ import {
   unavailableSession,
 } from '@/lib/attendance-session';
 import { submitForm } from '@/lib/submit-form';
+import { zoneLabel } from '@/lib/team-time-zone';
 import { useLiveQuery } from '@/lib/use-live-query';
 
 export function WebAttendance({
@@ -162,7 +163,8 @@ export function WebAttendance({
             <div>
               <dt className="text-xs text-muted-foreground">Current session</dt>
               <dd>
-                <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time> ET
+                <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time>{' '}
+                {zoneLabel}
               </dd>
             </div>
             <div className="text-right">

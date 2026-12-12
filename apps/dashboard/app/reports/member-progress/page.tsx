@@ -1,5 +1,5 @@
 import { Suspense, use } from 'react';
-import { attendanceDateTime } from '@/lib/absence-requests';
+import { meetingDateTime } from '@/lib/absence-requests';
 import { getMemberProgress, getPendingAbsenceRequests, type Progress } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
@@ -81,7 +81,7 @@ function PendingRequests({
                 <div className="min-w-0">
                   <p className="font-medium">{request.preferredName?.trim() || request.name}</p>
                   <p className="text-sm text-muted-foreground">
-                    {request.eventName} · {attendanceDateTime.format(new Date(request.startsAt))}
+                    {request.eventName} · {meetingDateTime(request)}
                   </p>
                   {behind !== undefined && (
                     <p className="text-sm">{behind ? formatBehind(behind) : 'On track'}</p>

@@ -16,6 +16,7 @@ import { type AppDatabase, DatabaseService } from '../database/database.service.
 import { eventHourCategory, eventType } from '../database/schema/enums.js';
 import { events } from '../database/schema/events.js';
 import { seasons } from '../database/schema/seasons.js';
+import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { expandMeetingSchedule } from './recurring-meetings.js';
 
@@ -38,6 +39,7 @@ export class EventsService {
         name: events.name,
         description: events.description,
         location: events.location,
+        timeZone: events.time_zone,
         startsAt: events.starts_at,
         endsAt: events.ends_at,
         eventType: events.event_type,
@@ -68,6 +70,7 @@ export class EventsService {
         name: event.name,
         description: event.description,
         location: event.location,
+        time_zone: event.timeZone,
         starts_at: event.startsAt,
         ends_at: event.endsAt,
         event_type: event.eventType,
@@ -132,7 +135,7 @@ export class EventsService {
       .limit(1);
     if (!season) throw new NotFoundException('Season not found');
 
-    const plan = expandMeetingSchedule(details, season);
+    const plan = expandMeetingSchedule(details, season, this.authorization.timeZone());
     const first = plan.meetings[0]!;
     const last = plan.meetings.at(-1)!;
 
@@ -230,10 +233,11 @@ export class EventsService {
     const event = {
       seasonId: this.validateSeasonId(input.seasonId),
       name: this.requiredText(input.name, 'Name'),
+      timeZone: this.eventTimeZone(input.timeZone),
       location: this.requiredText(input.location, 'Location'),
       description: this.optionalDescription(input.description),
-      startsAt: this.timestamp(input.startsAt, 'Start time'),
-      endsAt: this.timestamp(input.endsAt, 'End time'),
+      startsAt: parseInstant(input.startsAt, 'Start time'),
+      endsAt: parseInstant(input.endsAt, 'End time'),
       eventType: input.eventType,
       hourCategory: input.hourCategory,
     };
@@ -263,6 +267,7 @@ export class EventsService {
       throw new BadRequestException('Event changes are required');
     }
     const update: Partial<typeof events.$inferInsert> = {};
+    if (input.timeZone !== undefined) update.time_zone = this.eventTimeZone(input.timeZone);
     if (input.seasonId !== undefined) update.season_id = this.validateSeasonId(input.seasonId);
     if (input.name !== undefined) update.name = this.requiredText(input.name, 'Name');
     if (input.description !== undefined)
@@ -271,9 +276,8 @@ export class EventsService {
       update.location = this.requiredText(input.location, 'Location');
     if (input.eventType !== undefined) update.event_type = input.eventType;
     if (input.hourCategory !== undefined) update.hour_category = input.hourCategory;
-    if (input.startsAt !== undefined)
-      update.starts_at = this.timestamp(input.startsAt, 'Start time');
-    if (input.endsAt !== undefined) update.ends_at = this.timestamp(input.endsAt, 'End time');
+    if (input.startsAt !== undefined) update.starts_at = parseInstant(input.startsAt, 'Start time');
+    if (input.endsAt !== undefined) update.ends_at = parseInstant(input.endsAt, 'End time');
     this.validateEvent({
       startsAt: update.starts_at ?? before.starts_at,
       endsAt: update.ends_at ?? before.ends_at,
@@ -283,6 +287,19 @@ export class EventsService {
     if (Object.keys(update).length === 0)
       throw new BadRequestException('Event changes are required');
     return update;
+  }
+
+  private eventTimeZone(value: unknown): string | null {
+    if (value == null) return null;
+    if (typeof value === 'string' && (value === 'UTC' || value.includes('/'))) {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+        return value;
+      } catch {
+        // Invalid IANA zone.
+      }
+    }
+    throw new BadRequestException('Choose a valid IANA time zone');
   }
 
   private validateSeasonId(value: unknown): number {
@@ -308,14 +325,5 @@ export class EventsService {
     if (value == null) return null;
     if (typeof value !== 'string') throw new BadRequestException('Description must be text');
     return value.trim() || null;
-  }
-
-  private timestamp(value: unknown, field: string): Date {
-    if (typeof value !== 'string') throw new BadRequestException(`${field} is required`);
-    const timestamp = new Date(value);
-    if (Number.isNaN(timestamp.getTime())) {
-      throw new BadRequestException(`${field} must be a valid timestamp`);
-    }
-    return timestamp;
   }
 }

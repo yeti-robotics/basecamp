@@ -36,13 +36,6 @@ import { isStaff, isStudent, OutreachService, type Transaction as Tx } from './o
 import { planSessions } from './programs-schedule.js';
 
 type Season = { id: number; starts_on: string; ends_on: string };
-const eastern = 'America/New_York';
-const time = new Intl.DateTimeFormat('en-GB', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-  timeZone: eastern,
-});
 const label = z.string().trim().min(1).max(250);
 const program = z.object({
   name: label,
@@ -259,7 +252,7 @@ export class ProgramsService {
       const found = await this.find(tx, id, true);
       const data = parse(schedule, input);
       await this.checkStaff(tx, season.id, now, data.supervisorUserId);
-      const sessions = planSessions(data, seasonRange(season));
+      const sessions = planSessions(data, seasonRange(season), this.outreach.timeZone());
       const dates = sessions.map((session) => session.date);
       if (sessions[0].startsAt <= now)
         throw new BadRequestException('Choose future dates within the current season');
@@ -345,7 +338,7 @@ export class ProgramsService {
           days_of_week: [...new Set(data.days)],
           local_start_time: data.startsAt,
           local_end_time: data.endsAt,
-          timezone: eastern,
+          timezone: this.outreach.timeZone(),
           location: data.location,
           capacity: data.capacity,
           registration_lead_minutes: data.leadMinutes,
@@ -439,7 +432,7 @@ export class ProgramsService {
 
       if (data.role === 'regular') {
         const sessions = (await this.programEvents(tx, id, season.id)).filter((event) => {
-          const date = localDateInTimeZone(event.starts_at, eastern);
+          const date = localDateInTimeZone(event.starts_at, this.outreach.timeZone());
           return (
             event.status === 'scheduled' &&
             event.starts_at > now &&
@@ -470,7 +463,7 @@ export class ProgramsService {
         for (const event of needed) {
           if ((byEvent.get(event.id)?.total ?? 0) >= (event.outreach_capacity ?? 0)) {
             throw new ConflictException(
-              `The session on ${localDateInTimeZone(event.starts_at, eastern)} is full. Adjust capacity before adding this volunteer.`,
+              `The session on ${localDateInTimeZone(event.starts_at, this.outreach.timeZone())} is full. Adjust capacity before adding this volunteer.`,
             );
           }
         }
@@ -570,8 +563,14 @@ export class ProgramsService {
             'Capacity cannot be lower than the number already registered',
           );
       }
+      const time = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone: this.outreach.timeZone(),
+      });
       const changes = targets.map((event) => {
-        const date = data.date ?? localDateInTimeZone(event.starts_at, eastern);
+        const date = data.date ?? localDateInTimeZone(event.starts_at, this.outreach.timeZone());
         const [session] = planSessions(
           {
             startsOn: date,
@@ -583,6 +582,7 @@ export class ProgramsService {
             endsAt: data.endsAt ?? time.format(event.ends_at),
           },
           seasonRange(season),
+          this.outreach.timeZone(),
         );
         if (session.startsAt <= now) throw new BadRequestException('Choose a future start time');
         const lead =

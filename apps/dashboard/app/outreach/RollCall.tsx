@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import { formatOutreachDate, type OutreachOpportunity, writeOutreach } from '@/lib/outreach';
 import { stringField } from '@/lib/submit-form';
+import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
@@ -77,7 +78,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
                   · {entry.before?.outcome ?? 'unmarked'} → {entry.after?.outcome ?? 'unmarked'}
                 </p>
                 <p className="text-muted-foreground">
-                  {formatOutreachDate(entry.createdAt)} ET ·{' '}
+                  {formatOutreachDate(entry.createdAt)} {zoneLabel} ·{' '}
                   {entry.actorName ?? 'Former staff member'}
                   {entry.reason && ` · ${entry.reason}`}
                 </p>
@@ -322,7 +323,7 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         )}
         <p className="text-muted-foreground">
           {ended
-            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt)} to ${formatOutreachDate(session.endsAt)} ET, except for individual time adjustments.`
+            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt, session.timeZone ?? TEAM_TIME_ZONE)} to ${formatOutreachDate(session.endsAt, session.timeZone ?? TEAM_TIME_ZONE)} ${session.timeZone ?? zoneLabel}, except for individual time adjustments.`
             : 'Hours can be approved after the session ends.'}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -351,6 +352,16 @@ function ParticipantRow({
   onChange: (patch: Partial<Participant>) => void;
   onRemove: () => void;
 }) {
+  function updateTime(field: 'checkedInAt' | 'checkedOutAt', input: HTMLInputElement) {
+    const zone = session.timeZone ?? TEAM_TIME_ZONE;
+    try {
+      onChange({ [field]: input.value ? teamTimeToIso(input.value, zone) : null });
+      input.setCustomValidity('');
+    } catch {
+      input.setCustomValidity(`Choose a valid time in ${zone}.`);
+    }
+  }
+
   return (
     <li className="py-3">
       <fieldset aria-label={row.name} className="min-w-0 space-y-2">
@@ -397,14 +408,14 @@ function ParticipantRow({
               ).map(([name, key, fallback]) => (
                 <CreditTime
                   key={key}
-                  label={`Actual ${name} (local)`}
+                  label={`Actual ${name} (${session.timeZone ?? zoneLabel})`}
                   className="grid min-w-0 gap-1"
-                  defaultValue={toLocalDateTimeInput(row[key] ?? fallback, 23)}
-                  onChange={(e) =>
-                    onChange({
-                      [key]: e.target.value ? new Date(e.target.value).toISOString() : null,
-                    })
-                  }
+                  defaultValue={toLocalDateTimeInput(
+                    row[key] ?? fallback,
+                    23,
+                    session.timeZone ?? TEAM_TIME_ZONE,
+                  )}
+                  onChange={(e) => updateTime(key, e.currentTarget)}
                 />
               ))}
             <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>

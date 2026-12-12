@@ -1,4 +1,5 @@
 import type { TeamEvent } from '@repo/contracts/events';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 
 export const eventLabels: Record<TeamEvent['eventType'], string> = {
   meeting: 'Meeting',
@@ -13,12 +14,13 @@ export const hourLabels: Record<TeamEvent['hourCategory'], string> = {
   none: 'No hours',
 };
 
-const dateFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/New_York',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+const dateFormatter = (timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
 
 export function getDaysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
@@ -38,8 +40,9 @@ export function generateCalendarDays(year: number, month: number) {
   });
 }
 
-export function getTeamDateKey(timestamp: string | number) {
-  const parts = dateFormatter.formatToParts(new Date(timestamp));
+const teamDates = dateFormatter(TEAM_TIME_ZONE);
+export function getTeamDateKey(timestamp: string | number, formatter = teamDates) {
+  const parts = formatter.formatToParts(new Date(timestamp));
   const part = (type: string) => {
     const value = parts.find((entry) => entry.type === type)?.value;
     if (!value) throw new RangeError(`Missing calendar ${type}`);
@@ -54,9 +57,10 @@ export function groupEventsByDay(events: TeamEvent[], year: number, month: numbe
   const days = Array.from({ length: last + 1 }, (): TeamEvent[] => []);
   const prefix = `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}-`;
   for (const event of events) {
-    const start = getTeamDateKey(event.startsAt);
+    const formatter = event.timeZone ? dateFormatter(event.timeZone) : teamDates;
+    const start = getTeamDateKey(event.startsAt, formatter);
     if (start > `${prefix}${last}`) continue;
-    const end = getTeamDateKey(Date.parse(event.endsAt) - 1);
+    const end = getTeamDateKey(Date.parse(event.endsAt) - 1, formatter);
     if (end < prefix) continue;
     const firstDay = start.startsWith(prefix) ? Number(start.slice(-2)) : 1;
     const lastDay = end.startsWith(prefix) ? Number(end.slice(-2)) : last;

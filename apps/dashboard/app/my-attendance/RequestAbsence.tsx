@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useHydrated } from '@/hooks/use-hydrated';
-import { attendanceDateTime, type OwnAbsenceRequests } from '@/lib/absence-requests';
+import { meetingDateTime, type OwnAbsenceRequests } from '@/lib/absence-requests';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { runAction } from '@/lib/use-server-mutation';
 import { requestAbsence } from './actions';
@@ -46,7 +46,7 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
                 </option>
                 {meetings.map((meeting) => (
                   <option key={meeting.id} value={meeting.id}>
-                    {meeting.name} · {attendanceDateTime.format(new Date(meeting.startsAt))}
+                    {meeting.name} · {meetingDateTime(meeting)}
                   </option>
                 ))}
               </select>

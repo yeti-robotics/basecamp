@@ -6,12 +6,14 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Label } from '@/components/ui/label';
 
 function DateTimePicker({
+  timeZone,
   id,
   label,
   value,
   onValueChange,
   required,
 }: {
+  timeZone?: string;
   id: string;
   label: string;
   value: string;
@@ -27,6 +29,7 @@ function DateTimePicker({
       <div className="min-w-36 flex-1 space-y-2">
         <Label htmlFor={dateId}>{label} date</Label>
         <DatePicker
+          timeZone={timeZone}
           id={dateId}
           label={`${label} date`}
           value={date}
@@ -57,9 +60,7 @@ function DateTimePicker({
 }
 
 function isCompleteLocalDateTime(value: string) {
-  return (
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) && Number.isFinite(new Date(value).getTime())
-  );
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}Z`));
 }
 
 export { DateTimePicker, isCompleteLocalDateTime };

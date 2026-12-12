@@ -226,7 +226,8 @@ test('a mentor corrects attendance and can read the reason and change after relo
   await openDashboardPage(page, 'Attendance');
   const row = page.getByRole('row', { name: /Correction Student/ });
   await row.getByRole('button', { name: 'Edit record for Correction Student' }).click();
-  await page.getByLabel('End time').fill('21:00');
+  await expect(page.getByLabel('End time')).toHaveValue('15:00');
+  await page.getByLabel('End time').fill('16:00');
   await page.getByLabel('Reason').fill('Verified late checkout with the meeting lead');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
@@ -636,6 +637,8 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
     // Finish the closing animation and focus restoration before opening the next picker.
     await expect(trigger).toBeFocused();
   }
+  await expect(page.getByLabel('Event time zone')).toHaveValue('America/New_York');
+  await page.getByLabel('Event time zone').selectOption('America/Chicago');
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
@@ -644,6 +647,8 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
   const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
   await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Event time zone')).toHaveValue('America/Chicago');
+  await expect(page.getByLabel('Start time')).toHaveValue('23:58');
   await page.getByLabel('Location').fill('Updated practice room');
   await page.getByRole('button', { name: 'Save event' }).click();
   await expect(page.getByText('Updated practice room', { exact: true })).toBeVisible();

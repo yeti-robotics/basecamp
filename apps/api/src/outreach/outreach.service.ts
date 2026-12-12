@@ -38,6 +38,7 @@ import {
   user,
 } from '../database/schema/index.js';
 import { EventsService } from '../events/events.service.js';
+import { instant } from '../instant.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
 
@@ -79,6 +80,7 @@ export class OutreachService {
         name: events.name,
         description: events.description,
         location: events.location,
+        timeZone: events.time_zone,
         startsAt: events.starts_at,
         endsAt: events.ends_at,
         status: events.status,
@@ -192,7 +194,7 @@ export class OutreachService {
       }
       const deadline = new Date(input.registrationClosesAt);
       if (
-        typeof input.registrationClosesAt !== 'string' ||
+        !instant.safeParse(input.registrationClosesAt).success ||
         !Number.isFinite(+deadline) ||
         deadline > event.startsAt
       ) {
@@ -209,6 +211,7 @@ export class OutreachService {
         name: event.name,
         description: event.description,
         location: event.location,
+        time_zone: input.timeZone === undefined ? undefined : event.timeZone,
         starts_at: event.startsAt,
         ends_at: event.endsAt,
         outreach_capacity: input.capacity,

@@ -23,8 +23,8 @@ export const attendance = pgTable(
     id: serial('id').primaryKey(),
     user_id: text('user_id').references(() => user.id),
     event_id: integer('event_id').references(() => events.id),
-    checked_in_at: timestamp('checked_in_at').notNull(),
-    checked_out_at: timestamp('checked_out_at'),
+    checked_in_at: timestamp('checked_in_at', { withTimezone: true }).notNull(),
+    checked_out_at: timestamp('checked_out_at', { withTimezone: true }),
     category: eventCategory('category').notNull(),
     // normal: recorded by sign-in; manual: added by a mentor; excused: mentor-credited absence.
     status: attendanceStatus('status').notNull().default('normal'),
@@ -47,7 +47,7 @@ export const attendanceAudit = pgTable(
     before: jsonb('before'),
     after: jsonb('after'),
     reason: text('reason').notNull(),
-    created_at: timestamp('created_at').defaultNow().notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('attendance_audit_attendance_id_idx').on(table.attendance_id)],
 );
@@ -86,10 +86,10 @@ export const absenceRequests = pgTable(
       .notNull()
       .references(() => events.id),
     reason: text('reason').notNull(),
-    requested_at: timestamp('requested_at').defaultNow().notNull(),
+    requested_at: timestamp('requested_at', { withTimezone: true }).defaultNow().notNull(),
     decision: text('decision', { enum: ['approved', 'declined'] }),
     reviewed_by: text('reviewed_by').references(() => user.id),
-    reviewed_at: timestamp('reviewed_at'),
+    reviewed_at: timestamp('reviewed_at', { withTimezone: true }),
   },
   (table) => [
     unique('absence_requests_user_event_unique').on(table.user_id, table.event_id),

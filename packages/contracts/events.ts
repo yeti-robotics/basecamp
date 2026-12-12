@@ -6,14 +6,16 @@ export interface EventInput<Instant = string> {
   name: string;
   description?: string | null;
   location: string;
+  timeZone?: string | null;
   startsAt: Instant;
   endsAt: Instant;
   eventType: 'meeting' | 'extra_meeting' | 'outreach' | 'other';
   hourCategory: 'meeting' | 'outreach' | 'none';
 }
 
-export interface TeamEvent<Instant = string> extends Required<EventInput<Instant>> {
+export interface TeamEvent<Instant = string> extends EventInput<Instant> {
   id: number;
+  description: string | null;
   seasonName: string;
   status: 'scheduled' | 'cancelled';
   managedOutreach?: boolean;
@@ -33,6 +35,7 @@ export type MeetingSchedule = {
 
 export type Meeting<Instant = string> = {
   date: string;
+  timeZone?: string | null;
   startsAt: Instant;
   endsAt: Instant;
   period: number;

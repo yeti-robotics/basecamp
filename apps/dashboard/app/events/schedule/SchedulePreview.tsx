@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
 
 export type { MeetingPreview } from '@repo/contracts/events';
 
@@ -24,7 +25,7 @@ type TimelineEntry =
 
 const buttonStyle = 'min-h-11 motion-reduce:transition-none';
 const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
   hour: 'numeric',
   minute: '2-digit',
 });
@@ -197,7 +198,7 @@ export function SchedulePreview({
           <h2 id="schedule-timeline" className="text-lg font-semibold">
             Schedule by month
           </h2>
-          <p className="text-sm text-muted-foreground">Eastern time</p>
+          <p className="text-sm text-muted-foreground">{zoneName}</p>
         </div>
         {Array.from(months, ([key, group], index) => {
           const breakCount = group.entries.length - group.meetingCount;

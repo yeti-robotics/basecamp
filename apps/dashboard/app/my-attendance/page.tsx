@@ -5,7 +5,7 @@ import { AttendanceCard } from '@/app/AttendanceCard';
 import { CompetitionEligibility } from '@/app/CompetitionEligibility';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { attendanceDateTime } from '@/lib/absence-requests';
+import { attendanceDateTime, meetingDateTime } from '@/lib/absence-requests';
 import {
   getAttendanceOverview,
   getAttendanceSession,
@@ -21,6 +21,7 @@ import {
   formatDuration,
 } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
+import { zoneLabel } from '@/lib/team-time-zone';
 import { RequestAbsence } from './RequestAbsence';
 import { RetryAttendance } from './RetryAttendance';
 
@@ -217,9 +218,7 @@ function Absences({ data }: { data: ReturnType<typeof getOwnAbsenceRequests> }) 
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="wrap-anywhere text-sm font-medium">{request.eventName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {attendanceDateTime.format(new Date(request.startsAt))}
-                        </p>
+                        <p className="text-xs text-muted-foreground">{meetingDateTime(request)}</p>
                       </div>
                       <Badge variant="outline" className={className}>
                         <Icon aria-hidden="true" />
@@ -268,7 +267,9 @@ function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; p
         <h2 id="my-history" className="text-lg font-semibold tracking-tight">
           Attendance history
         </h2>
-        {!!history?.records.length && <p className="text-xs text-muted-foreground">All times ET</p>}
+        {!!history?.records.length && (
+          <p className="text-xs text-muted-foreground">All times {zoneLabel}</p>
+        )}
       </div>
       {days.size ? (
         <div className="divide-y overflow-hidden rounded-xl border">

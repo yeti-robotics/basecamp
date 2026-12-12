@@ -15,6 +15,7 @@ import {
 } from '@/lib/outreach';
 import type { Program, ProgramsView } from '@/lib/programs';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { TEAM_TIME_ZONE, zoneLabel, zoneName } from '@/lib/team-time-zone';
 import {
   fieldStyle,
   PersonSelect,
@@ -25,15 +26,15 @@ import {
 } from './ProgramForms';
 import { SwapRequests } from './SwapRequests';
 
-const eastern = { timeZone: 'America/New_York' };
-const displayTime = new Intl.DateTimeFormat('en-US', { ...eastern, timeStyle: 'short' });
+const teamTime = { timeZone: TEAM_TIME_ZONE };
+const displayTime = new Intl.DateTimeFormat('en-US', { ...teamTime, timeStyle: 'short' });
 const clock = new Intl.DateTimeFormat('en-GB', {
-  ...eastern,
+  ...teamTime,
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
 });
-const date = new Intl.DateTimeFormat('en-CA', eastern);
+const date = new Intl.DateTimeFormat('en-CA', teamTime);
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type ScheduleProps = {
@@ -337,7 +338,7 @@ function ScheduleForm(props: ScheduleEditorProps) {
   return (
     <form onSubmit={submitForm(form)} onChange={() => setPreview(null)} className={panelStyle}>
       <h3 className="font-semibold">{session ? 'Manage session' : 'Add schedule'}</h3>
-      <p className="text-sm text-muted-foreground">All dates and times are Eastern.</p>
+      <p className="text-sm text-muted-foreground">All dates and times use {zoneName}.</p>
       <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" disabled={pending}>
         <ScheduleDates session={session} today={today} season={season} form={form} />
         <SessionFields form={form} view={view} />
@@ -538,7 +539,7 @@ export function ProgramSchedule(props: ScheduleProps) {
             )}
             <div className="min-w-0">
               <p className="font-medium">
-                {start} – {displayTime.format(new Date(session.endsAt))} ET
+                {start} – {displayTime.format(new Date(session.endsAt))} {zoneLabel}
               </p>
               <p className="break-words text-muted-foreground">
                 {session.location} · {session.supervisor ?? 'Unassigned mentor'}

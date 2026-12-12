@@ -1,6 +1,8 @@
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+
 const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
-const timeZone = 'America/New_York';
+const timeZone = TEAM_TIME_ZONE;
 
 export const attendanceDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone });
 export const attendanceTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone });
