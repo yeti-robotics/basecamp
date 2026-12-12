@@ -2,6 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DisplayPasswordDialog } from './DisplayPasswordDialog';
 
+vi.mock('@/lib/auth', () => ({ getSession: async () => ({ user: { id: 'admin' } }) }));
+vi.mock('@/lib/seasons', () => ({
+  getSeasons: async () => ({ status: 'ok', view: { canManage: true } }),
+}));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ cookie: 'session=test' }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
