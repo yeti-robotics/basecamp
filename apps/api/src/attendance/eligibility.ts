@@ -11,7 +11,7 @@ import {
   type ProgressRecord,
 } from './attendance-progress.js';
 import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
-import { visibleAttendance } from './attendance-records.service.js';
+import { visibleAttendance } from './attendance-record-reads.service.js';
 
 type Member = Pick<
   typeof season_memberships.$inferSelect,

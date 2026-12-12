@@ -1,10 +1,11 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AttendanceRecordsService,
+  AttendanceRecordReadsService,
   RECORD_EXPORT_LIMIT,
   RECORD_LIST_LIMIT,
-} from './attendance-records.service.js';
+} from './attendance-record-reads.service.js';
+import { AttendanceRecordsService } from './attendance-records.service.js';
 
 function selectQuery(rows: unknown[]) {
   const builder = {
@@ -81,8 +82,16 @@ const input = {
   reason: '  Robotics competition ',
 };
 
+function makeReads() {
+  return new AttendanceRecordReadsService({ db: database } as never, authorization as never);
+}
+
 function makeService() {
-  return new AttendanceRecordsService({ db: database } as never, authorization as never);
+  return new AttendanceRecordsService(
+    { db: database } as never,
+    authorization as never,
+    makeReads(),
+  );
 }
 
 describe('AttendanceRecordsService', () => {
@@ -98,7 +107,7 @@ describe('AttendanceRecordsService', () => {
     it('is limited to mentors and Team Admins', async () => {
       authorization.allows.mockResolvedValue(false);
 
-      await expect(makeService().list('student-1')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(makeReads().list('student-1')).rejects.toBeInstanceOf(ForbiddenException);
       expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
       expect(database.select).not.toHaveBeenCalled();
     });
@@ -107,7 +116,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery([record, { ...record, id: 8, checkedOutAt: null, edited: false }]);
       database.select.mockReturnValueOnce(query);
 
-      await expect(makeService().list('mentor', { q: ' ada ' })).resolves.toEqual({
+      await expect(makeReads().list('mentor', { q: ' ada ' })).resolves.toEqual({
         records: [
           { ...record, hours: 2.25 },
           { ...record, id: 8, checkedOutAt: null, edited: false, hours: 0 },
@@ -123,7 +132,7 @@ describe('AttendanceRecordsService', () => {
         selectQuery(Array.from({ length: RECORD_LIST_LIMIT + 1 }, (_, id) => ({ ...record, id }))),
       );
 
-      const result = await makeService().list('mentor');
+      const result = await makeReads().list('mentor');
       expect(result.records).toHaveLength(RECORD_LIST_LIMIT);
       expect(result.truncated).toBe(true);
     });
@@ -138,7 +147,7 @@ describe('AttendanceRecordsService', () => {
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s', async (_case, filter, message) => {
-      await expect(makeService().list('mentor', filter as never)).rejects.toThrow(message);
+      await expect(makeReads().list('mentor', filter as never)).rejects.toThrow(message);
       expect(database.select).not.toHaveBeenCalled();
     });
   });
@@ -147,7 +156,7 @@ describe('AttendanceRecordsService', () => {
     it('rejects unauthorized members before querying attendance', async () => {
       authorization.allows.mockResolvedValue(false);
 
-      await expect(makeService().exportRecords('student-1')).rejects.toBeInstanceOf(
+      await expect(makeReads().exportRecords('student-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
       expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
@@ -162,7 +171,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery(rows);
       database.select.mockReturnValueOnce(query);
 
-      const result = await makeService().exportRecords('mentor');
+      const result = await makeReads().exportRecords('mentor');
 
       expect(result).toEqual(rows.map((row) => ({ ...row, hours: 2.25 })));
       expect(query.limit).toHaveBeenCalledWith(RECORD_EXPORT_LIMIT + 1);
@@ -172,7 +181,7 @@ describe('AttendanceRecordsService', () => {
       const rows = Array.from({ length: RECORD_EXPORT_LIMIT }, (_, id) => ({ ...record, id }));
       database.select.mockReturnValueOnce(selectQuery(rows));
 
-      const result = await makeService().exportRecords('mentor');
+      const result = await makeReads().exportRecords('mentor');
 
       expect(result).toHaveLength(RECORD_EXPORT_LIMIT);
     });
@@ -182,7 +191,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery(rows);
       database.select.mockReturnValueOnce(query);
 
-      const result = makeService().exportRecords('mentor');
+      const result = makeReads().exportRecords('mentor');
 
       await expect(result).rejects.toBeInstanceOf(BadRequestException);
       await expect(result).rejects.toThrow('Narrow the date range and try again.');
@@ -192,7 +201,7 @@ describe('AttendanceRecordsService', () => {
     it('returns an empty array when no records match', async () => {
       database.select.mockReturnValueOnce(selectQuery([]));
 
-      await expect(makeService().exportRecords('mentor')).resolves.toEqual([]);
+      await expect(makeReads().exportRecords('mentor')).resolves.toEqual([]);
     });
 
     it('uses the same query conditions and ordering as the attendance list', async () => {
@@ -206,7 +215,7 @@ describe('AttendanceRecordsService', () => {
       const listQuery = selectQuery(rows);
       const exportQuery = selectQuery(rows);
       database.select.mockReturnValueOnce(listQuery).mockReturnValueOnce(exportQuery);
-      const service = makeService();
+      const service = makeReads();
 
       const listed = await service.list('mentor', filter);
       const exported = await service.exportRecords('mentor', filter);
@@ -221,7 +230,7 @@ describe('AttendanceRecordsService', () => {
       const openRecord = { ...record, checkedOutAt: null, edited: false };
       database.select.mockReturnValueOnce(selectQuery([openRecord]));
 
-      await expect(makeService().exportRecords('mentor')).resolves.toEqual([
+      await expect(makeReads().exportRecords('mentor')).resolves.toEqual([
         { ...openRecord, hours: 0 },
       ]);
     });
@@ -236,7 +245,7 @@ describe('AttendanceRecordsService', () => {
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s before querying the database', async (_case, filter, message) => {
-      await expect(makeService().exportRecords('mentor', filter as never)).rejects.toThrow(message);
+      await expect(makeReads().exportRecords('mentor', filter as never)).rejects.toThrow(message);
       expect(database.select).not.toHaveBeenCalled();
     });
   });
