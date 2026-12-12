@@ -66,8 +66,16 @@ export function Participants({
         `${participantPath(participant.userId)}/credit`,
         participant.attendanceId ? 'PATCH' : 'POST',
         {
-          checkedInAt: teamTimeToIso(value.start, timeZone),
-          checkedOutAt: teamTimeToIso(value.end, timeZone),
+          checkedInAt: teamTimeToIso(
+            value.start,
+            timeZone,
+            participant.checkedInAt ?? opportunity.startsAt,
+          ),
+          checkedOutAt: teamTimeToIso(
+            value.end,
+            timeZone,
+            participant.checkedOutAt ?? opportunity.endsAt,
+          ),
           reason: value.reason,
         },
       );
