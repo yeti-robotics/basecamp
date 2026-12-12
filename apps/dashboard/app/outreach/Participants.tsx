@@ -122,6 +122,7 @@ export function Participants({
           'Hours',
           'Actual start (UTC)',
           'Actual end (UTC)',
+          'Attendance',
         ],
         ...participants.map((person) => [
           opportunity.seasonName,
@@ -132,6 +133,7 @@ export function Participants({
           person.creditedHours,
           person.checkedInAt,
           person.checkedOutAt,
+          person.withdrawnAt ? 'Withdrawn' : (person.attendanceOutcome ?? 'Unmarked'),
         ]),
       ]),
     );
@@ -199,20 +201,25 @@ export function Participants({
                           ? 'Withdrawn'
                           : person.attendanceId
                             ? `${person.creditedHours} hours approved`
-                            : 'Registered'}
+                            : person.attendanceOutcome
+                              ? person.attendanceOutcome[0]?.toUpperCase() +
+                                person.attendanceOutcome.slice(1)
+                              : 'Registered'}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {canCredit && !person.withdrawnAt && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() => setEditing(person.userId)}
-                        >
-                          {person.attendanceId ? 'Correct hours' : 'Approve hours'}
-                        </Button>
-                      )}
+                      {canCredit &&
+                        !person.withdrawnAt &&
+                        (!person.attendanceOutcome || person.attendanceOutcome === 'present') && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => setEditing(person.userId)}
+                          >
+                            {person.attendanceId ? 'Correct hours' : 'Approve hours'}
+                          </Button>
+                        )}
                       {person.attendanceId && (
                         <Button
                           type="button"

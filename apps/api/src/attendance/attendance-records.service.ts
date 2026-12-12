@@ -58,6 +58,9 @@ type Snapshot = {
   status: AttendanceStatus;
 };
 
+// Retain reversed outreach credits for audit history, but omit them from activity and exports.
+export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
+
 const recordColumns = {
   id: attendance.id,
   userId: attendance.user_id,
@@ -193,6 +196,7 @@ export class AttendanceRecordsService {
       .leftJoin(events, eq(attendance.event_id, events.id))
       .where(
         and(
+          visibleAttendance,
           search ? ilike(user.name, `%${search.replace(/[\\%_]/g, '\\$&')}%`) : undefined,
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,

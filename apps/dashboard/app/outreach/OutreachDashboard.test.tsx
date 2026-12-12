@@ -325,3 +325,36 @@ it('confirms cancellation from the opportunity actions menu', async () => {
   );
   confirm.mockRestore();
 });
+
+it('reports successful and failed dates independently when signing up for a program', async () => {
+  const program = {
+    id: 5,
+    name: 'Robotics club',
+    type: 'school',
+    status: 'active',
+    location: 'School',
+  };
+  const opportunities = [
+    { ...upcoming, programId: program.id },
+    {
+      ...upcoming,
+      programId: program.id,
+      id: 2,
+      startsAt: '2026-11-17T15:00:00Z',
+      endsAt: '2026-11-17T17:00:00Z',
+    },
+  ];
+  const directory = { programs: [program], students: [], marks: [], memberships: [] };
+  fetchMock
+    .mockResolvedValueOnce(response(directory))
+    .mockResolvedValueOnce(response({ registered: true }))
+    .mockResolvedValueOnce(response({ message: 'Last spot taken' }, false))
+    .mockResolvedValue(response(directory));
+  render(<OutreachDashboard view={{ ...view, opportunities }} overview={null} now={now} />);
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Programs' }), { button: 0 });
+  fireEvent.click(await screen.findByRole('button', { name: program.name }));
+  for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: /Sign up for selected dates/ }));
+  expect(await screen.findByText(/Nov 10, 2026.*Registered/)).toBeVisible();
+  expect(screen.getByText(/Nov 17, 2026.*Last spot taken/)).toBeVisible();
+});

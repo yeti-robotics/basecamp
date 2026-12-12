@@ -58,6 +58,7 @@ describe('outreach credit', () => {
     ).resolves.toEqual({ attendanceId: 9 });
     expect(insertValues.mock.calls).toEqual([
       [expect.objectContaining({ category: 'outreach', status: 'manual' })],
+      [expect.objectContaining({ after: { outcome: 'present', note: undefined } })],
       [expect.objectContaining({ action: 'record_created', reason: 'Verified' })],
     ]);
     expect(update).toHaveBeenCalledOnce();
@@ -81,6 +82,15 @@ describe('outreach credit', () => {
         before: expect.objectContaining({ checkedOutAt: before.checked_out_at.toISOString() }),
       }),
     );
+  });
+
+  it('requires a roll correction to credit an absent or excused volunteer', async () => {
+    for (const attendance_outcome of ['absent', 'excused']) {
+      const { tx } = setup([{ attendance_id: null, attendance_outcome }]);
+      await expect(
+        writeOutreachCredit(tx, 'mentor', 'student', event, now, input, false),
+      ).rejects.toThrow('present');
+    }
   });
 
   it('rejects unregistered participants, out-of-window times and duplicate records', async () => {

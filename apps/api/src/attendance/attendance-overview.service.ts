@@ -7,6 +7,7 @@ import { season_memberships, seasons } from '../database/schema/seasons.js';
 import { getRequirementStatus } from './attendance.repository.js';
 import { calculateMeetingProgress, calculateRecordedHours } from './attendance-progress.js';
 import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
+import { visibleAttendance } from './attendance-records.service.js';
 
 type AttendanceRecord = {
   id: number;
@@ -68,7 +69,13 @@ export class AttendanceOverviewService {
         })
         .from(attendance)
         .leftJoin(events, eq(attendance.event_id, events.id))
-        .where(and(eq(attendance.user_id, userId), attendanceThroughDate(season.started_at, now)))
+        .where(
+          and(
+            eq(attendance.user_id, userId),
+            visibleAttendance,
+            attendanceThroughDate(season.started_at, now),
+          ),
+        )
         .orderBy(desc(attendance.checked_in_at), desc(attendance.id)),
       db
         .select()

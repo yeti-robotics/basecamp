@@ -19,6 +19,7 @@ import {
 } from '@/lib/outreach';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
+import { Programs } from './Programs';
 import { SwapRequests } from './SwapRequests';
 
 const easternTime = { timeZone: 'America/New_York' };
@@ -39,6 +40,7 @@ export function OutreachDashboard({
   const router = useRouter();
   const [form, setForm] = useState<OutreachOpportunity | 'create' | null>(null);
   const [panel, setPanel] = useState<number | null>(null);
+  const [programId, setProgramId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
   const editFromMenu = useRef(false);
@@ -98,7 +100,17 @@ export function OutreachDashboard({
       <li key={event.id} className="p-4 sm:p-5">
         <article aria-labelledby={`opportunity-${event.id}`}>
           <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 lg:grid-cols-[3.25rem_minmax(0,1fr)_11.5rem_12rem] lg:gap-x-6">
-            <OpportunityDetails event={event} registered={registered} />
+            <OpportunityDetails
+              ready={ready}
+              event={event}
+              registered={registered}
+              onProgram={(id) => {
+                setProgramId(id);
+                setActiveTab('programs');
+                setPanel(null);
+                window.scrollTo(0, 0);
+              }}
+            />
             {(future || registered) && (
               <div className="col-start-2 min-w-0 text-sm lg:col-start-3">
                 {future ? (
@@ -143,7 +155,7 @@ export function OutreachDashboard({
                     {panel === event.id ? 'Hide participants' : 'Participants'}
                   </Button>
                 )}
-                {editable && (
+                {editable && !event.programId && (
                   <DropdownMenu.Root>
                     <DropdownMenu.Trigger asChild>
                       <Button
@@ -256,20 +268,34 @@ export function OutreachDashboard({
           value={activeTab}
           onValueChange={(value) => {
             setActiveTab(value);
+            setProgramId(null);
             setPanel(null);
           }}
         >
-          <Tabs.List aria-label="Outreach opportunities" className="flex gap-5 border-b">
+          <Tabs.List aria-label="Outreach opportunities" className="flex gap-1 border-b sm:gap-5">
             {tabs.map(({ value, label, opportunities }) => (
               <Tabs.Trigger
+                disabled={!ready}
                 key={value}
                 value={value}
-                className="-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-2 py-2.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground"
+                className="-mb-px inline-flex items-center gap-1 border-b-2 border-transparent px-1 py-2.5 sm:gap-2 sm:px-2 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground"
               >
                 {label} <Badge variant="secondary">{opportunities.length}</Badge>
               </Tabs.Trigger>
             ))}
+            {(view.canManage || view.canRegister) && (
+              <Tabs.Trigger
+                disabled={!ready}
+                value="programs"
+                className="-mb-px border-b-2 border-transparent px-1 py-2.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground sm:px-2"
+              >
+                Programs
+              </Tabs.Trigger>
+            )}
           </Tabs.List>
+          <Tabs.Content value="programs" className="mt-4">
+            <Programs view={view} now={now} programId={programId} select={setProgramId} />
+          </Tabs.Content>
           {tabs.map(({ value, opportunities, emptyMessage }) => (
             <Tabs.Content
               key={value}
@@ -298,11 +324,15 @@ export function OutreachDashboard({
 }
 
 function OpportunityDetails({
+  ready,
   event,
   registered,
+  onProgram,
 }: {
   event: OutreachOpportunity;
   registered: boolean;
+  ready: boolean;
+  onProgram: (id: number) => void;
 }) {
   const start = new Date(event.startsAt);
   const end = new Date(event.endsAt);
@@ -329,8 +359,22 @@ function OpportunityDetails({
           >
             {event.name}
           </h2>
+          {event.programId != null && (
+            <button
+              type="button"
+              disabled={!ready}
+              className="text-sm text-primary underline underline-offset-4"
+              onClick={() => event.programId && onProgram(event.programId)}
+            >
+              View program
+            </button>
+          )}
           {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
-          {registered && <Badge variant="secondary">Registered</Badge>}
+          {registered && (
+            <Badge variant="secondary" className="capitalize">
+              {event.attendanceOutcome ?? 'Registered'}
+            </Badge>
+          )}
           {event.withdrawnAt && <Badge variant="outline">Withdrawn</Badge>}
         </div>
         <div className="space-y-1 text-sm text-muted-foreground">
