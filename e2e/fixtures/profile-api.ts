@@ -10,7 +10,9 @@ createServer(async (request, response) => {
   }
 
   if (request.url === '/health') return json(200, 'ok');
-  const hasSession = request.headers.cookie === 'better-auth.session_token=member';
+  const hasSession = request.headers.cookie
+    ?.split(/;\s*/)
+    .includes('better-auth.session_token=member');
   if (request.url === '/api/auth/get-session') {
     return json(200, hasSession ? { user, session: { id: 'test-session' } } : null);
   }
