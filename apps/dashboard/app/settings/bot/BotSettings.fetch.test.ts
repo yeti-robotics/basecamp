@@ -1,12 +1,13 @@
+import { expect, it, type Mock, vi } from 'vitest';
 import { getBotStatus } from '../../../lib/bot-settings';
 
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
 import { headers } from 'next/headers';
 
 it('forwards the session cookie without caching and never returns token data', async () => {
-  (headers as jest.Mock).mockResolvedValue(new Headers({ cookie: 'session=portal-session' }));
-  global.fetch = jest.fn().mockResolvedValue({
+  (headers as Mock).mockResolvedValue(new Headers({ cookie: 'session=portal-session' }));
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       desiredEnabled: false,
@@ -16,7 +17,7 @@ it('forwards the session cookie without caching and never returns token data', a
       token: 'must-not-reach-the-page',
       tokenCiphertext: 'must-not-reach-the-page-either',
     }),
-  }) as jest.Mock;
+  }) as Mock;
   const result = await getBotStatus();
   expect(result).toEqual({
     desiredEnabled: false,
@@ -32,7 +33,7 @@ it('forwards the session cookie without caching and never returns token data', a
 });
 
 it('returns no status for a forbidden actor', async () => {
-  (headers as jest.Mock).mockResolvedValue(new Headers({ cookie: 'session=member' }));
-  global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403 }) as jest.Mock;
+  (headers as Mock).mockResolvedValue(new Headers({ cookie: 'session=member' }));
+  global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 403 }) as Mock;
   await expect(getBotStatus()).resolves.toBeNull();
 });

@@ -1,16 +1,16 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import type { RosterMember } from '@/lib/roster';
 import { downloadCsv } from '../../lib/csv';
 import { RosterTable } from './RosterTable';
 
-const mockRefresh = jest.fn();
-jest.mock('../../lib/auth-client', () => ({ switchAuthUser: jest.fn() }));
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+vi.mock('../../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
-jest.mock('../../lib/csv', () => ({
-  ...jest.requireActual('../../lib/csv'),
-  downloadCsv: jest.fn(),
+vi.mock('../../lib/csv', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/csv')>()),
+  downloadCsv: vi.fn(),
 }));
 
 const season = { id: 4, name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' };
@@ -42,9 +42,9 @@ async function chooseSelect(label: string | RegExp, option: string) {
 }
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as jest.Mock;
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as Mock;
   mockRefresh.mockClear();
-  jest.mocked(downloadCsv).mockClear();
+  vi.mocked(downloadCsv).mockClear();
 });
 
 it('shows the current season and roster roles with student experience', () => {
@@ -155,7 +155,7 @@ it('clears search without losing an open member editor or its draft', async () =
 });
 
 it('shows a recoverable error when saving cannot reach the API', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+  global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));

@@ -1,14 +1,14 @@
-/** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { AttendanceOverview } from '@/lib/attendance';
 import type { OutreachOpportunity, OutreachView } from '@/lib/outreach';
 import { OutreachDashboard } from './OutreachDashboard';
 
-const refresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
-jest.mock('../../lib/csv', () => ({
-  ...jest.requireActual('../../lib/csv'),
-  downloadCsv: jest.fn(),
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('../../lib/csv', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/csv')>()),
+  downloadCsv: vi.fn(),
 }));
 
 const upcoming: OutreachOpportunity = {
@@ -54,7 +54,7 @@ const overview: AttendanceOverview = {
 };
 const now = '2026-11-05T12:00:00Z';
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const response = (value: unknown, ok = true) => ({ ok, json: async () => value });
 
 beforeEach(() => {
@@ -118,7 +118,9 @@ it('edits or creates an opportunity from the same validated form', async () => {
   fireEvent.change(screen.getByLabelText('Capacity'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-  const [path, options] = fetchMock.mock.calls[0];
+  const call = fetchMock.mock.calls[0];
+  if (!call) throw new Error('Expected a request to save the opportunity');
+  const [path, options] = call;
   expect(path).toBe('/api/outreach/1');
   expect(options.method).toBe('PUT');
   expect(JSON.parse(options.body)).toMatchObject({ capacity: 5, supervisorUserId: 'mentor' });

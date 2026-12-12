@@ -1,42 +1,43 @@
 import { render, screen } from '@testing-library/react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile } from '../../lib/roster';
 import SeasonsPage from './page';
 
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(() => {
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(() => {
     throw new Error('NEXT_REDIRECT');
   }),
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/roster', () => ({ getMemberProfile: jest.fn() }));
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/roster', () => ({ getMemberProfile: vi.fn() }));
 
 const originalFetch = globalThis.fetch;
-const fetchApi = jest.fn();
+const fetchApi = vi.fn();
 
 beforeEach(() => {
   globalThis.fetch = fetchApi;
   fetchApi.mockReset();
-  jest.mocked(redirect).mockClear();
-  jest.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=member' }));
-  jest.mocked(getSession).mockResolvedValue({
+  vi.mocked(redirect).mockClear();
+  vi.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=member' }));
+  vi.mocked(getSession).mockResolvedValue({
     user: { id: 'member', name: 'Team Member', email: 'member@example.com' },
     session: { id: 'session', expiresAt: '2027-01-01' },
   });
-  jest.mocked(getMemberProfile).mockResolvedValue({
+  vi.mocked(getMemberProfile).mockResolvedValue({
     name: 'Team Member',
     preferredName: 'Team Member',
   });
-  jest.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('sends the member to sign-in when seasons returns 401', async () => {
@@ -47,7 +48,7 @@ it('sends the member to sign-in when seasons returns 401', async () => {
 });
 
 it('sends the member to sign-in when the season request has no cookie', async () => {
-  jest.mocked(headers).mockResolvedValue(new Headers());
+  vi.mocked(headers).mockResolvedValue(new Headers());
 
   await expect(SeasonsPage()).rejects.toThrow('NEXT_REDIRECT');
   expect(redirect).toHaveBeenCalledWith('/auth');

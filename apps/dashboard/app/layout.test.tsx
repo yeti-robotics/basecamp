@@ -1,37 +1,41 @@
 import { render, screen, within } from '@testing-library/react';
 import { headers } from 'next/headers';
 import type { ReactElement, ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getSession } from '../lib/auth';
 import RootLayout from './layout';
 
-jest.mock('../lib/auth-client', () => ({ switchAuthUser: jest.fn() }));
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
-jest.mock('next/navigation', () => ({ usePathname: () => '/' }));
-jest.mock('../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('./SignOutButton', () => ({
+vi.mock('../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
+vi.mock('next/font/local', () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
+}));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+vi.mock('../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('./SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out</button>,
 }));
 
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const originalFetch = globalThis.fetch;
-const fetchApi = jest.fn();
+const fetchApi = vi.fn();
 const baseLinks = ['Overview', 'Events', 'Outreach'];
 const mentorLinks = [...baseLinks, 'Attendance', 'Roster', 'Seasons'];
 
 beforeEach(() => {
   globalThis.fetch = fetchApi;
   fetchApi.mockReset();
-  jest.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=member' }));
-  jest.mocked(getSession).mockResolvedValue({
+  vi.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=member' }));
+  vi.mocked(getSession).mockResolvedValue({
     user,
     session: { id: 'session', expiresAt: '2027-01-01' },
   });
-  jest.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it.each([

@@ -1,20 +1,20 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { navigateAfterAuth } from '../../lib/auth-navigation';
 import { ProfileSetup } from './profile-setup';
 
-const refresh = jest.fn();
-jest.mock('next/navigation', () => ({
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
 }));
-jest.mock('../../lib/auth-navigation', () => ({ navigateAfterAuth: jest.fn() }));
+vi.mock('../../lib/auth-navigation', () => ({ navigateAfterAuth: vi.fn() }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  global.fetch = jest.fn().mockResolvedValue({
+  vi.clearAllMocks();
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({ name: 'Alex Member', preferredName: 'Sam Rivers' }),
-  }) as jest.Mock;
+  }) as Mock;
 });
 
 it('saves a new preferred name and returns to the dashboard', async () => {
@@ -48,10 +48,10 @@ it('submits the visible name when the browser fills the input without a React ch
 });
 
 it('lets members edit their name and reports save errors', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: false,
     json: async () => ({ message: 'Use 80 characters or fewer for your full name.' }),
-  }) as jest.Mock;
+  }) as Mock;
   render(<ProfileSetup firstName="Sam" lastName="Rivers" editing />);
 
   expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
@@ -65,10 +65,10 @@ it('lets members edit their name and reports save errors', async () => {
 });
 
 it('explains a profile response that does not confirm the saved name', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => null,
-  }) as jest.Mock;
+  }) as Mock;
   render(<ProfileSetup firstName="" lastName="" />);
   fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
     target: { value: 'Sam' },
@@ -81,7 +81,7 @@ it('explains a profile response that does not confirm the saved name', async () 
 });
 
 it('explains when the profile API cannot be reached', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as jest.Mock;
+  global.fetch = vi.fn().mockRejectedValue(new Error('offline')) as Mock;
   render(<ProfileSetup firstName="" lastName="" />);
   fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
     target: { value: 'Sam' },

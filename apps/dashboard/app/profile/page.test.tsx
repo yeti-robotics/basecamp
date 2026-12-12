@@ -1,16 +1,16 @@
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile } from '../../lib/roster';
 import ProfilePage from './page';
 
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/roster', () => ({ getMemberProfile: jest.fn() }));
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn((path: string) => {
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/roster', () => ({ getMemberProfile: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
-  useRouter: () => ({ replace: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
 import { redirect } from 'next/navigation';
@@ -21,16 +21,16 @@ const session = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue(session);
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue(session);
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Ada Lovelace',
     preferredName: null,
   });
 });
 
 it('sends signed-out visitors to sign in', async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  (getSession as Mock).mockResolvedValue(null);
 
   await expect(ProfilePage()).rejects.toThrow('NEXT_REDIRECT:/auth');
   expect(redirect).toHaveBeenCalledWith('/auth');
@@ -40,13 +40,13 @@ it('sends signed-out visitors to sign in', async () => {
 it.each([null, { preferredName: null }, { preferredName: 'Sam' }])(
   'routes incomplete profiles to standalone setup',
   async (profile) => {
-    (getMemberProfile as jest.Mock).mockResolvedValue(profile);
+    (getMemberProfile as Mock).mockResolvedValue(profile);
     await expect(ProfilePage()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
   },
 );
 
 it('shows the saved name for editing', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Ada Lovelace',
     preferredName: 'Sam Rivers',
   });
@@ -59,9 +59,7 @@ it('shows the saved name for editing', async () => {
 });
 
 it('does not render the form when the profile API fails', async () => {
-  (getMemberProfile as jest.Mock).mockRejectedValue(
-    new Error('Could not load member profile (503)'),
-  );
+  (getMemberProfile as Mock).mockRejectedValue(new Error('Could not load member profile (503)'));
 
   await expect(ProfilePage()).rejects.toThrow('Could not load member profile (503)');
   expect(redirect).not.toHaveBeenCalled();

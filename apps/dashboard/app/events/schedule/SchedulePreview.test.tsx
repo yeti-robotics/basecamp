@@ -1,5 +1,5 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
 const preview: MeetingPreview = {
@@ -35,11 +35,11 @@ const preview: MeetingPreview = {
 };
 
 beforeEach(() => {
-  jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('reviews the calendar in order with a break-only month and one marker for the schedule change', () => {
@@ -48,8 +48,8 @@ it('reviews the calendar in order with a break-only month and one marker for the
       preview={preview}
       pending={false}
       feedback={null}
-      onPublish={jest.fn()}
-      onEdit={jest.fn()}
+      onPublish={vi.fn()}
+      onEdit={vi.fn()}
     />,
   );
 
@@ -97,8 +97,8 @@ it('starts later months collapsed for a long schedule and lets an admin expand t
       preview={{ ...preview, meetings: [...meetings, ...preview.meetings.slice(1)] }}
       pending={false}
       feedback={null}
-      onPublish={jest.fn()}
-      onEdit={jest.fn()}
+      onPublish={vi.fn()}
+      onEdit={vi.fn()}
     />,
   );
 

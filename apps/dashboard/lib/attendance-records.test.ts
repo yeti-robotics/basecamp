@@ -1,6 +1,7 @@
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { dayBoundary, getAttendanceRecords, recordQuery } from './attendance-records';
 
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
 import { headers } from 'next/headers';
 
@@ -25,7 +26,7 @@ const list = {
 };
 
 function mockCookie(cookie?: string) {
-  (headers as jest.Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
+  (headers as Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -37,7 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('dayBoundary', () => {
@@ -69,14 +70,14 @@ it('turns page filters into API query parameters', () => {
 
 it('returns null without calling the API when the browser has no session cookie', async () => {
   mockCookie();
-  global.fetch = jest.fn();
+  global.fetch = vi.fn();
 
   await expect(getAttendanceRecords({})).resolves.toBeNull();
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it('forwards the session cookie and filters and returns the records', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse(list));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse(list));
 
   await expect(getAttendanceRecords({ status: 'excused' })).resolves.toEqual(list);
   expect(global.fetch).toHaveBeenCalledWith(
@@ -89,7 +90,7 @@ it('forwards the session cookie and filters and returns the records', async () =
 });
 
 it('reports when the member is not allowed to manage attendance', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({}, 403));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({}, 403));
 
   await expect(getAttendanceRecords({})).resolves.toBe('forbidden');
   expect(global.fetch).toHaveBeenCalledWith(
@@ -100,11 +101,8 @@ it('reports when the member is not allowed to manage attendance', async () => {
 
 it('returns null when the API fails or is unreachable', async () => {
   const error = new TypeError('fetch failed');
-  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-  global.fetch = jest
-    .fn()
-    .mockResolvedValueOnce(jsonResponse({}, 500))
-    .mockRejectedValueOnce(error);
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  global.fetch = vi.fn().mockResolvedValueOnce(jsonResponse({}, 500)).mockRejectedValueOnce(error);
 
   await expect(getAttendanceRecords({})).resolves.toBeNull();
   await expect(getAttendanceRecords({})).resolves.toBeNull();

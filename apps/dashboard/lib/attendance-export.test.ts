@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { createAttendanceCsv } from './attendance-export';
 import type { AttendanceRecord } from './attendance-records';
 

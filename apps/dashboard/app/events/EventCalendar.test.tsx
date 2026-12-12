@@ -1,5 +1,5 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import type { TeamEvent } from '@/lib/events';
 import { EventCalendar } from './EventCalendar';
 

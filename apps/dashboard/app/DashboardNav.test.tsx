@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { DashboardNav } from './DashboardNav';
 
 let mockPathname = '/profile';
-jest.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
-jest.mock('./SignOutButton', () => ({ SignOutButton: () => null }));
+vi.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
+vi.mock('./SignOutButton', () => ({ SignOutButton: () => null }));
 
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const access = { canView: true, canManage: true, canManageAttendance: true };

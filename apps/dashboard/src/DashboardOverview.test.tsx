@@ -1,14 +1,14 @@
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { toast } from 'sonner';
+import { expect, it, vi } from 'vitest';
 import { DashboardOverview } from '../app/DashboardOverview';
 import type { AttendanceOverview } from '../lib/attendance';
 
-jest.mock('sonner', () => ({ toast: { error: jest.fn(), dismiss: jest.fn() } }));
-jest.mock('../app/SignOutButton', () => ({
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('../app/SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out</button>,
 }));
-jest.mock('../app/WebAttendance', () => ({
+vi.mock('../app/WebAttendance', () => ({
   WebAttendance: () => <div>Web attendance</div>,
 }));
 const attendance: AttendanceOverview = {

@@ -1,12 +1,12 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { format } from 'date-fns';
+import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
 import type { Season } from '../lib/seasons';
 
-const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
 const now = '2026-11-07T17:00:00.000Z';
 const seasons: Season[] = [
@@ -81,12 +81,12 @@ function todayAt(time: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({})) as jest.Mock;
+  vi.clearAllMocks();
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({})) as Mock;
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('shows members upcoming events separately from past and cancelled ones, without controls', () => {
@@ -155,7 +155,8 @@ it('creates an event in the current season through the same-origin API and refre
       headers: { 'Content-Type': 'application/json' },
     }),
   );
-  const [, request] = (global.fetch as jest.Mock).mock.calls[0];
+  const request = (global.fetch as Mock).mock.calls[0]?.[1];
+  if (!request) throw new Error('Expected a request to create the event');
   expect(JSON.parse(request.body)).toEqual({
     seasonId: 2,
     name: 'Saturday build',
@@ -182,7 +183,9 @@ it('prefills the edit form and saves changes with PATCH', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  const [url, request] = (global.fetch as jest.Mock).mock.calls[0];
+  const call = (global.fetch as Mock).mock.calls[0];
+  if (!call) throw new Error('Expected a request to edit the event');
+  const [url, request] = call;
   expect(url).toBe('/api/events/1');
   expect(request.method).toBe('PATCH');
   expect(JSON.parse(request.body)).toMatchObject({
@@ -194,7 +197,7 @@ it('prefills the edit form and saves changes with PATCH', async () => {
 });
 
 it('keeps the form open and shows the API message when saving fails', async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
@@ -211,7 +214,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
 });
 
 it('shows a connection error when the save request fails', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+  global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -223,7 +226,7 @@ it('shows a connection error when the save request fails', async () => {
 });
 
 it('cancels an event after confirmation and refreshes', async () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
@@ -236,7 +239,7 @@ it('cancels an event after confirmation and refreshes', async () => {
 });
 
 it('does nothing when the admin backs out of cancelling', () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(false);
+  vi.spyOn(window, 'confirm').mockReturnValue(false);
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
@@ -245,8 +248,8 @@ it('does nothing when the admin backs out of cancelling', () => {
 });
 
 it('shows why an event could not be cancelled', async () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({}, 500));
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({}, 500));
   render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));

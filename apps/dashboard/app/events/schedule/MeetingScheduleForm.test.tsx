@@ -1,9 +1,9 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MeetingScheduleForm } from './MeetingScheduleForm';
 
 const seasons = [{ id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' }];
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const meeting = {
   date: '2026-12-15',
   startsAt: '2026-12-15T23:00:00.000Z',
@@ -20,13 +20,13 @@ const preview = {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   globalThis.fetch = fetchMock;
 });
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   globalThis.fetch = originalFetch;
 });
 
@@ -63,8 +63,11 @@ it('preserves the draft when returning from preview and sends the same schedule 
   expect(await screen.findByRole('heading', { name: 'Review meeting dates' })).toBeVisible();
   expect(screen.getByText('School holiday')).toBeVisible();
   expect(screen.getByText('Tue, Dec 15')).toBeVisible();
-  expect(fetchMock.mock.calls[0][0]).toBe('/api/events/recurring/preview');
-  const body = fetchMock.mock.calls[0][1].body;
+  const call = fetchMock.mock.calls[0];
+  if (!call) throw new Error('Expected a request to preview the meeting schedule');
+  const [path, request] = call;
+  expect(path).toBe('/api/events/recurring/preview');
+  const body = request.body;
   expect(JSON.parse(body)).toMatchObject({
     seasonId: 1,
     periods: [

@@ -1,18 +1,18 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { format } from 'date-fns';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { AttendanceRecord } from '../../lib/attendance-records';
 import { downloadCsv } from '../../lib/csv';
 import type { TeamEvent } from '../../lib/events';
 import { AttendanceManager } from './AttendanceManager';
 
-jest.mock('../../lib/csv', () => ({
-  ...jest.requireActual('../../lib/csv'),
-  downloadCsv: jest.fn(),
+vi.mock('../../lib/csv', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/csv')>()),
+  downloadCsv: vi.fn(),
 }));
 
-const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
 const members = [
   { userId: 'student-1', name: 'Ada Lovelace' },
@@ -98,7 +98,8 @@ function row(memberName: string, index = 0) {
 }
 
 function requestBody(call = 0) {
-  const [, request] = (global.fetch as jest.Mock).mock.calls[call];
+  const request = (global.fetch as Mock).mock.calls[call]?.[1];
+  if (!request) throw new Error(`Expected fetch call ${call + 1}`);
   return JSON.parse(request.body);
 }
 
@@ -124,8 +125,8 @@ function todayAt(time: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({})) as jest.Mock;
+  vi.clearAllMocks();
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({})) as Mock;
 });
 
 it('lists records with their hours, status, and missing sign-outs', () => {
@@ -234,10 +235,12 @@ it('fills in a forgotten sign-out and sends only the changed fields', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  const [url, request] = (global.fetch as jest.Mock).mock.calls[0];
-  expect(url).toBe('/api/attendance/records/2');
-  expect(request.method).toBe('PATCH');
-  expect(JSON.parse(request.body)).toEqual({
+  expect(global.fetch).toHaveBeenNthCalledWith(
+    1,
+    '/api/attendance/records/2',
+    expect.objectContaining({ method: 'PATCH' }),
+  );
+  expect(requestBody()).toEqual({
     checkedOutAt: todayAt('19:30'),
     reason: 'Forgot to sign out',
   });
@@ -268,7 +271,7 @@ it('does not send an edit with no changes', () => {
 });
 
 it('keeps the form open and shows the API message when saving fails', async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
   renderManager();
@@ -285,7 +288,7 @@ it('keeps the form open and shows the API message when saving fails', async () =
 });
 
 it('shows a connection error when the save request fails', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+  global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   renderManager();
 
   fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
@@ -299,7 +302,7 @@ it('shows a connection error when the save request fails', async () => {
 });
 
 it('shows who changed a record, why, and what changed', async () => {
-  global.fetch = jest.fn().mockResolvedValue(
+  global.fetch = vi.fn().mockResolvedValue(
     jsonResponse([
       {
         id: 1,
@@ -343,7 +346,7 @@ it('shows who changed a record, why, and what changed', async () => {
 });
 
 it('shows the creation entry for a record a mentor added', async () => {
-  global.fetch = jest.fn().mockResolvedValue(
+  global.fetch = vi.fn().mockResolvedValue(
     jsonResponse([
       {
         id: 2,
@@ -374,7 +377,7 @@ it('labels mentor-assisted sign-out and stale credit in record history', async (
     eventId: null,
     status: 'normal',
   };
-  global.fetch = jest.fn().mockResolvedValue(
+  global.fetch = vi.fn().mockResolvedValue(
     jsonResponse([
       {
         id: 3,
@@ -406,7 +409,7 @@ it('labels mentor-assisted sign-out and stale credit in record history', async (
 });
 
 it('explains when a record has no history or the history cannot load', async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValueOnce(jsonResponse([]))
     .mockResolvedValueOnce(jsonResponse({ message: 'Attendance record not found' }, 404));
@@ -425,7 +428,7 @@ describe('attendance CSV export', () => {
   }
 
   it('exports all matching API records rather than only the displayed rows', async () => {
-    global.fetch = jest.fn().mockResolvedValue(jsonResponse([signedIn, forgotSignOut]));
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse([signedIn, forgotSignOut]));
     renderManager([signedIn]);
 
     fireEvent.click(exportButton());
@@ -452,7 +455,7 @@ describe('attendance CSV export', () => {
       to: '2026-12-01T04:59:59.999Z',
       status: 'excused',
     }).toString();
-    global.fetch = jest.fn().mockResolvedValue(jsonResponse([excused]));
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse([excused]));
     renderManager([excused], { q: 'ada', status: 'excused' }, query);
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Grace' } });
@@ -466,7 +469,7 @@ describe('attendance CSV export', () => {
 
   it('allows exporting when the displayed list is truncated', async () => {
     const records = Array.from({ length: 201 }, (_, id) => attendanceRecord({ id: id + 1 }));
-    global.fetch = jest.fn().mockResolvedValue(jsonResponse(records));
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse(records));
     render(
       <AttendanceManager
         records={[signedIn]}
@@ -480,13 +483,13 @@ describe('attendance CSV export', () => {
     fireEvent.click(exportButton());
 
     await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-    const csv = (downloadCsv as jest.Mock).mock.calls[0][1] as string;
-    expect(csv.split('\r\n')).toHaveLength(202);
+    const csv = vi.mocked(downloadCsv).mock.calls[0]?.[1];
+    expect(csv?.split('\r\n')).toHaveLength(202);
   });
 
   it('disables duplicate export requests while loading', async () => {
     let resolveRequest: (response: ReturnType<typeof jsonResponse>) => void = () => {};
-    global.fetch = jest.fn().mockReturnValue(
+    global.fetch = vi.fn().mockReturnValue(
       new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
         resolveRequest = resolve;
       }),
@@ -505,22 +508,22 @@ describe('attendance CSV export', () => {
   });
 
   it('exports headers for an empty report', async () => {
-    global.fetch = jest.fn().mockResolvedValue(jsonResponse([]));
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse([]));
     renderManager([]);
 
     fireEvent.click(exportButton());
 
     await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
-    const csv = (downloadCsv as jest.Mock).mock.calls[0][1] as string;
+    const csv = vi.mocked(downloadCsv).mock.calls[0]?.[1];
     expect(csv).toContain('Recorded Hours');
-    expect(csv.split('\r\n')).toHaveLength(1);
+    expect(csv?.split('\r\n')).toHaveLength(1);
   });
 
   it.each<[number, string]>([
     [400, 'Too many records to export. Narrow the date range and try again.'],
     [403, 'Only active mentors and Team Admins can manage attendance'],
   ])('shows an API error for status %s without downloading', async (status, message) => {
-    global.fetch = jest.fn().mockResolvedValue(jsonResponse({ message }, status));
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ message }, status));
     renderManager();
 
     fireEvent.click(exportButton());
@@ -531,7 +534,7 @@ describe('attendance CSV export', () => {
   });
 
   it('handles network failures and permits retrying', async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockRejectedValueOnce(new Error('Network unavailable'))
       .mockResolvedValueOnce(jsonResponse([signedIn]));
