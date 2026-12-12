@@ -4,7 +4,7 @@ import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,9 @@ import {
 } from '@/components/ui/select';
 import { toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
+import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import type { Season } from '@/lib/seasons';
+import { OpportunityForm } from './outreach/OpportunityForm';
 
 type EventForm = {
   seasonId: string;
@@ -173,6 +175,7 @@ export function EventsList({
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const creatingOutreach = editingId === null && form.eventType === 'outreach';
   const currentTime = new Date(now).getTime();
   const upcoming = events
     .filter(
@@ -357,7 +360,8 @@ export function EventsList({
               <AlertDescription>Create a season before scheduling an event.</AlertDescription>
             </Alert>
           )}
-          {showForm && (
+          {showForm && creatingOutreach && <CalendarOpportunity draft={form} onClose={closeForm} />}
+          {showForm && !creatingOutreach && (
             <Card>
               <CardHeader>
                 <CardTitle>{editingId === null ? 'Add an event' : 'Edit event'}</CardTitle>
@@ -534,5 +538,48 @@ export function EventsList({
         )}
       </div>
     </>
+  );
+}
+
+function CalendarOpportunity({ draft, onClose }: { draft: EventForm; onClose: () => void }) {
+  const router = useRouter();
+  const [view, setView] = useState<OutreachView | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    outreachRequest<OutreachView>('', { signal: controller.signal })
+      .then((result) => {
+        if (!result.canManage) setError('You cannot manage outreach opportunities.');
+        else if (result.seasonId === null) setError('A current season is required for outreach.');
+        else setView(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('Could not load outreach. Please try again.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (!view)
+    return (
+      <div className="space-y-2">
+        <p role={error ? 'alert' : 'status'}>{error || 'Loading outreach…'}</p>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    );
+
+  return (
+    <OpportunityForm
+      opportunity={null}
+      defaults={draft}
+      supervisors={view.supervisors}
+      onClose={onClose}
+      onSaved={() => {
+        onClose();
+        router.refresh();
+      }}
+    />
   );
 }

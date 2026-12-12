@@ -55,7 +55,7 @@ it('shows the saved name for editing', async () => {
 
   expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
   expect(screen.getByLabelText('Last name')).toHaveValue('Rivers');
-  expect(screen.getByRole('link', { name: 'Back to dashboard' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Profile' })).toBeVisible();
 });
 
 it('does not render the form when the profile API fails', async () => {

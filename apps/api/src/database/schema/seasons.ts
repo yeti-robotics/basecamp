@@ -16,7 +16,14 @@ export const seasons = pgTable(
   'seasons',
   {
     id: serial('id').primaryKey(),
-    name: text('name').notNull(),
+    name: text('name')
+      .notNull()
+      .generatedAlwaysAs(sql`
+      lpad(extract(year from starts_on)::text, 4, '0') ||
+      case when extract(year from starts_on) = extract(year from ends_on)
+        then ''
+        else '–' || right('0' || extract(year from ends_on)::text, 2)
+      end`),
     starts_on: date('starts_on').notNull(),
     ends_on: date('ends_on').notNull(),
     // Kept while existing attendance views still use timestamp-based season bounds.
