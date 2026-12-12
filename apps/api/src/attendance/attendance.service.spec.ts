@@ -62,9 +62,11 @@ describe('AttendanceService', () => {
   };
 
   let service: AttendanceService;
+  const teamZone = vi.fn(() => 'UTC');
 
   beforeEach(() => {
     vi.clearAllMocks();
+    teamZone.mockReturnValue('UTC');
     access.isSuspended.mockResolvedValue(false);
     seasonAuthorization.allows.mockResolvedValue(true);
     repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
@@ -93,7 +95,7 @@ describe('AttendanceService', () => {
       access as unknown as AccessService,
       seasonAuthorization as unknown as SeasonAuthorizationService,
       roster as never,
-      { get: vi.fn(() => 'UTC') } as never,
+      { get: teamZone } as never,
     );
   });
 
@@ -136,9 +138,10 @@ describe('AttendanceService', () => {
     });
 
     it.each([
-      ['2026-10-15T19:00:00Z', '2026-10-16T03:00:00Z'], // Still the same facility day.
-      ['2026-10-15T23:00:00Z', '2026-10-16T05:00:00Z'], // Exactly six hours.
-    ])('keeps a session from %s open at %s', async (start, end) => {
+      ['America/Los_Angeles', '2026-10-15T19:00:00Z', '2026-10-16T05:00:00Z'], // Still Oct 15 for the team.
+      ['UTC', '2026-10-15T23:00:00Z', '2026-10-16T05:00:00Z'], // Exactly six hours.
+    ])('in %s keeps a session from %s open at %s', async (zone, start, end) => {
+      teamZone.mockReturnValue(zone);
       repository.getLast.mockReturnValue(okAsync(makeAttendance(new Date(start))));
       const result = await service.recordAttendance(discordId, 'meeting', null, new Date(end));
       expect(result._unsafeUnwrapErr().message).toBe('User is already signed in');
