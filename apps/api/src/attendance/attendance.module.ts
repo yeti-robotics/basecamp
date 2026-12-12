@@ -12,6 +12,7 @@ import { AttendanceRepository } from './attendance.repository.js';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
 import { AttendanceInteractionFilter } from './attendance-interaction.filter.js';
+import { AttendanceOverviewService } from './attendance-overview.service.js';
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 import { AttendanceRecordsService } from './attendance-records.service.js';
 import { AttendanceThrottlerGuard } from './attendance-throttler.guard.js';
@@ -37,6 +38,7 @@ import { DisplaySessionService } from './display-session.service.js';
   providers: [
     AbsenceRequestsService,
     AttendanceService,
+    AttendanceOverviewService,
     AttendanceRecordsService,
     AttendanceCodeService,
     AttendanceRepository,
@@ -45,6 +47,11 @@ import { DisplaySessionService } from './display-session.service.js';
     AttendanceInteractionFilter,
     DisplaySessionService,
   ],
-  exports: [AttendanceService, AttendanceThrottlerGuard, AttendanceInteractionFilter],
+  exports: [
+    AttendanceService,
+    AttendanceOverviewService,
+    AttendanceThrottlerGuard,
+    AttendanceInteractionFilter,
+  ],
 })
 export class AttendanceModule {}

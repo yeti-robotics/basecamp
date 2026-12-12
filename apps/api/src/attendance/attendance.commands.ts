@@ -2,10 +2,11 @@ import { Injectable, Logger, UseFilters, UseGuards, ValidationPipe } from '@nest
 import { type ChatInputCommandInteraction, MessageFlags, type User } from 'discord.js';
 import type { SlashCommandContext } from 'necord';
 import { Context, Options, SlashCommand, UserOption } from 'necord';
-import type { Result } from 'neverthrow';
+import { type Result, ResultAsync } from 'neverthrow';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceInteractionFilter } from './attendance-interaction.filter.js';
 import { AttendanceCodeOptions } from './attendance-options.dto.js';
+import { AttendanceOverviewService } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
@@ -60,7 +61,10 @@ function formatMentorAttendanceError(error: Error, target: User): string {
 export class AttendanceCommands {
   private readonly logger = new Logger(AttendanceCommands.name);
 
-  constructor(private readonly attendanceService: AttendanceService) {}
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly attendanceOverview: AttendanceOverviewService,
+  ) {}
 
   private async handleMentorAttendanceResult(
     interaction: ChatInputCommandInteraction,
@@ -101,7 +105,14 @@ export class AttendanceCommands {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const result = await this.attendanceService.getOverviewForDiscordUser(interaction.user.id);
+    const now = new Date();
+    const result = await this.attendanceService
+      .resolveActiveDiscordUserId(interaction.user.id)
+      .andThen((userId) =>
+        ResultAsync.fromPromise(this.attendanceOverview.overview(userId, now), (error) =>
+          error instanceof Error ? error : new Error(String(error)),
+        ),
+      );
 
     if (result.isErr()) {
       this.logger.warn(`Attendance overview failed for user ${interaction.user.id}`);

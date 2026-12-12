@@ -20,6 +20,7 @@ import type { Request } from 'express';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceService } from './attendance.service.js';
+import { AttendanceOverviewService } from './attendance-overview.service.js';
 import { AttendanceWebThrottlerGuard } from './attendance-web-throttler.guard.js';
 
 class AttendanceCodeDto {
@@ -62,13 +63,14 @@ export class AttendanceController {
   constructor(
     private readonly memberContext: MemberContextService,
     private readonly attendance: AttendanceService,
+    private readonly attendanceOverview: AttendanceOverviewService,
   ) {}
 
   @Get('overview')
   @Header('Cache-Control', 'private, no-store')
   async overview(@Session() session: UserSession) {
     const userId = await this.memberContext.ensureMembership(session);
-    return this.attendance.overview(userId);
+    return this.attendanceOverview.overview(userId);
   }
 
   @Get('member-progress')

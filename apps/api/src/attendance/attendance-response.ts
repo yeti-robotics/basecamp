@@ -1,4 +1,5 @@
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
+import type { AttendanceOverview } from './attendance-overview.service.js';
 
 const MAX_NAME_LENGTH = 100;
 
