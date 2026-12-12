@@ -27,7 +27,7 @@ describe('attendance display HTTP API', () => {
   const originalNodeEnv = process.env.NODE_ENV;
 
   beforeEach(async () => {
-    version = 0;
+    version = 1;
     const module = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AttendanceModule],
     })
@@ -35,7 +35,6 @@ describe('attendance display HTTP API', () => {
       .useValue(
         new ConfigService({
           ATTENDANCE_TOTP_SECRET: seed,
-          ATTENDANCE_DISPLAY_PASSWORD: password,
           ATTENDANCE_DISPLAY_SESSION_SECRET: sessionSecret,
         }),
       )
@@ -108,7 +107,7 @@ describe('attendance display HTTP API', () => {
 
   it('revokes both seed and session access on each password change', async () => {
     const client = request.agent(app.getHttpServer());
-    for (const nextVersion of [1, 2, null]) {
+    for (const nextVersion of [2, 3, null]) {
       await client.post('/api/attendance-display/login').send({ password }).expect(204);
       await client
         .get('/api/attendance-display/session')

@@ -43,9 +43,7 @@ export class DisplaySessionService {
   }
 
   private mac(expiry: number, version: number): Buffer {
-    // Version zero preserves existing cookies until the first admin password change.
-    const payload =
-      version === 0 ? `attendance-display:${expiry}` : `attendance-display:${expiry}:${version}`;
+    const payload = `attendance-display:${expiry}:${version}`;
     return createHmac('sha256', this.sessionSecret).update(payload).digest();
   }
 }

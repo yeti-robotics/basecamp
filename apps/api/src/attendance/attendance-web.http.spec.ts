@@ -37,7 +37,6 @@ describe('web attendance HTTP routes without the bot module', () => {
       .useValue(
         new ConfigService({
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_PASSWORD: 'test-display-password',
           ATTENDANCE_DISPLAY_SESSION_SECRET: 'test-display-secret-longer-than-32-characters',
           DISCORD_BOT_ENABLED: false,
         }),

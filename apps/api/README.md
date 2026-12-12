@@ -63,7 +63,7 @@ python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20
 openssl rand -base64 32
 ```
 
-Team Admins can set or rotate the 8–128 character display password at `/settings/attendance`. The optional `ATTENDANCE_DISPLAY_PASSWORD` environment variable works until the first password is saved. You can then remove it. Without either password the display stays locked. Changing the password revokes existing sessions. The attendance seed is separate and must be rotated independently if exposed.
+Team Admins can set or rotate the 8–128 character display password at `/settings/attendance`. The display stays locked until a Team Admin sets the first password. Changing the password revokes existing sessions. The attendance seed is separate and must be rotated independently if exposed.
 
 Open `/attendance/display` on a trusted facility device and unlock it with the display password. The display holds the seed in page memory and clears it on logout or session expiry. Keep the API and display clocks synchronized. Members enter the displayed code on the dashboard or with `/signin` or `/signout` when the bot is enabled. [Attendance code contract](../../packages/attendance-code/README.md)
 

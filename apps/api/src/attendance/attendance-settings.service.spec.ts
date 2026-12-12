@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AttendanceSettingsService } from './attendance-settings.service.js';
 
-function fixture(fallback?: string) {
+function fixture() {
   const query = {
     from: () => query,
     leftJoin: () => query,
@@ -9,12 +9,12 @@ function fixture(fallback?: string) {
   };
   const values = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn() });
   const db = { select: () => query, insert: () => ({ values }) };
-  const service = new AttendanceSettingsService({ db } as never, { get: () => fallback } as never);
+  const service = new AttendanceSettingsService({ db } as never);
   return { service, values, rows: query.limit };
 }
 
 describe('AttendanceSettingsService', () => {
-  it('locks the monitor when neither password source is configured', async () => {
+  it('locks the monitor until an admin sets a password', async () => {
     const { service } = fixture();
     await expect(service.status()).resolves.toEqual({
       displayPasswordConfigured: false,
@@ -25,17 +25,14 @@ describe('AttendanceSettingsService', () => {
     await expect(service.verifyPassword('')).resolves.toBeNull();
   });
 
-  it('uses version zero only for a valid environment password before setup', async () => {
-    const { service, rows } = fixture('legacy');
-    await expect(service.currentVersion()).resolves.toBe(0);
-    await expect(service.verifyPassword('legacy')).resolves.toBe(0);
-    await expect(service.verifyPassword('incorrect')).resolves.toBeNull();
+  it('rejects an invalid stored hash', async () => {
+    const { service, rows } = fixture();
     rows.mockResolvedValue([{ hash: 'invalid', version: 1 }]);
-    await expect(service.verifyPassword('legacy')).resolves.toBeNull();
+    await expect(service.verifyPassword('incorrect')).resolves.toBeNull();
   });
 
   it('salts each save, records the actor, and authenticates against the saved version', async () => {
-    const { service, values, rows } = fixture('legacy');
+    const { service, values, rows } = fixture();
     const password = 'new password ';
     await service.setPassword(password, 'admin-id');
     await service.setPassword(password, 'admin-id');
@@ -53,7 +50,7 @@ describe('AttendanceSettingsService', () => {
       updatedBy: { name: 'Admin' },
     });
     await expect(service.currentVersion()).resolves.toBe(2);
-    await expect(service.verifyPassword('legacy')).resolves.toBeNull();
+    await expect(service.verifyPassword('incorrect')).resolves.toBeNull();
     await expect(service.verifyPassword(password.trim())).resolves.toBeNull();
     await expect(service.verifyPassword(password)).resolves.toBe(2);
   });

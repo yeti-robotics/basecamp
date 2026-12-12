@@ -1,6 +1,5 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { attendance_settings as settings } from '../database/schema/attendance-settings.js';
@@ -18,14 +17,7 @@ function deriveKey(password: string, salt: string): Promise<Buffer> {
 
 @Injectable()
 export class AttendanceSettingsService {
-  private readonly fallbackPassword: string | undefined;
-
-  constructor(
-    private readonly database: DatabaseService,
-    config: ConfigService,
-  ) {
-    this.fallbackPassword = config.get<string>('ATTENDANCE_DISPLAY_PASSWORD')?.trim() || undefined;
-  }
+  constructor(private readonly database: DatabaseService) {}
 
   async status() {
     const [row] = await this.database.db
@@ -34,7 +26,7 @@ export class AttendanceSettingsService {
       .leftJoin(user, eq(user.id, settings.updated_by))
       .limit(1);
     return {
-      displayPasswordConfigured: Boolean(row || this.fallbackPassword),
+      displayPasswordConfigured: Boolean(row),
       updatedAt: row?.updatedAt ?? null,
       updatedBy: row?.name == null ? null : { name: row.name },
     };
@@ -65,7 +57,7 @@ export class AttendanceSettingsService {
       .select({ version: settings.display_password_version })
       .from(settings)
       .limit(1);
-    return row?.version ?? (this.fallbackPassword ? 0 : null);
+    return row?.version ?? null;
   }
 
   async verifyPassword(password: string): Promise<number | null> {
@@ -74,12 +66,7 @@ export class AttendanceSettingsService {
       .select({ hash: settings.display_password_hash, version: settings.display_password_version })
       .from(settings)
       .limit(1);
-    if (!row) {
-      if (!this.fallbackPassword) return null;
-      const supplied = createHash('sha256').update(password).digest();
-      const expected = createHash('sha256').update(this.fallbackPassword).digest();
-      return timingSafeEqual(supplied, expected) ? 0 : null;
-    }
+    if (!row) return null;
     const match = /^scrypt-v1:([a-f0-9]{32}):([a-f0-9]{64})$/.exec(row.hash);
     if (!match) return null;
     const supplied = await deriveKey(password, match[1]);

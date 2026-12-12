@@ -12,7 +12,6 @@ const valid = {
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:3000',
   ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-  ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
   ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
   DISCORD_CLIENT_ID: 'client-id',
   DISCORD_CLIENT_SECRET: 'client-secret',
@@ -25,11 +24,6 @@ describe('API environment schema', () => {
   it('defaults the port and coerces an explicitly configured port', () => {
     expect(envSchema.parse(valid).PORT).toBe(8000);
     expect(envSchema.parse({ ...valid, PORT: '3001' }).PORT).toBe(3001);
-  });
-
-  it.each([undefined, '', '    '])('allows a missing display password (%s)', (value) => {
-    const env = envSchema.parse({ ...valid, ATTENDANCE_DISPLAY_PASSWORD: value });
-    expect(env.ATTENDANCE_DISPLAY_PASSWORD).toBeUndefined();
   });
 
   it('does not require an admission bot token', () => {
@@ -91,7 +85,6 @@ describe('ConfigModule environment validation', () => {
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
     'ATTENDANCE_TOTP_SECRET',
-    'ATTENDANCE_DISPLAY_PASSWORD',
     'ATTENDANCE_DISPLAY_SESSION_SECRET',
     'DISCORD_CLIENT_ID',
     'DISCORD_CLIENT_SECRET',
@@ -112,7 +105,6 @@ describe('ConfigModule environment validation', () => {
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-      ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
       ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
       DISCORD_CLIENT_ID: 'client-id',
       DISCORD_CLIENT_SECRET: 'client-secret',
