@@ -241,3 +241,25 @@ it('keeps a one-second shortfall visible in the behind-schedule report', async (
   render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
   expect(screen.getByText('1 second behind')).toBeVisible();
 });
+
+it('shows separate competition targets and preserves an admin override', async () => {
+  const eligibility = {
+    eligible: true,
+    calculatedEligible: false,
+    override: true,
+    noMeetings: false,
+    results: [
+      { metric: 'outreach', actual: 20, threshold: 50, met: false },
+      { metric: 'attendance', actual: 84.999, threshold: 85, met: false },
+    ],
+  };
+  fetchApi
+    .mockResolvedValueOnce(Response.json([{ ...learner, eligibility }]))
+    .mockResolvedValueOnce(Response.json([]));
+  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  const row = within(screen.getByRole('row', { name: /Riley Student/ }));
+  expect(row.getByRole('cell', { name: /84.99%.*85%/ })).not.toHaveTextContent('Outreach');
+  expect(row.getByRole('cell', { name: /20.*50 h/ })).not.toHaveTextContent('Attendance');
+  expect(row.getByText('Eligible')).toBeVisible();
+  expect(row.getByText('Admin override')).toBeVisible();
+});

@@ -1,18 +1,9 @@
 import { headers } from 'next/headers';
-import Link from 'next/link';
 import { attendanceDateTime, type PendingAbsenceRequest } from '@/lib/absence-requests';
 import { formatBehind } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
+import { type Progress, ProgressTable } from './ProgressTable';
 import { ReviewAbsence } from './ReviewAbsence';
-
-type Progress = {
-  id: string;
-  name: string;
-  leader: boolean;
-  earned: number;
-  required: number;
-  behind: number;
-};
 
 export default async function MemberProgressPage({
   searchParams,
@@ -32,10 +23,14 @@ export default async function MemberProgressPage({
   const members: Progress[] = response.ok ? await response.json() : [];
   const pending = response.ok ? await getPendingRequests(cookie) : null;
   const standings = new Map(members.map((member) => [member.id, member.behind]));
-  const visible = all ? members : members.filter((member) => member.behind > 0);
   return (
-    <main id="main-content" tabIndex={-1} className="dashboard-page">
-      <h1 className="text-3xl font-semibold tracking-tight">Member progress</h1>
+    <main id="main-content" tabIndex={-1} className="dashboard-page @container">
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight">Member progress</h1>
+        {response.ok && (
+          <span className="text-sm text-muted-foreground">{members.length} active</span>
+        )}
+      </header>
       {!response.ok ? (
         <p className="mt-6">
           {response.status === 403
@@ -44,12 +39,22 @@ export default async function MemberProgressPage({
         </p>
       ) : (
         <>
-          <section aria-labelledby="pending-absences" className="mt-8 space-y-3">
-            <h2 id="pending-absences" className="text-xl font-semibold">
+          <section
+            className={
+              pending?.length === 0
+                ? 'mt-2 flex flex-wrap gap-x-2 text-sm text-muted-foreground'
+                : 'mt-5 space-y-3'
+            }
+            aria-labelledby="pending-absences"
+          >
+            <h2
+              id="pending-absences"
+              className={pending?.length === 0 ? 'sr-only' : 'text-base font-semibold'}
+            >
               Pending absence requests
             </h2>
             {pending?.length ? (
-              <ul className="divide-y rounded-lg border">
+              <ul className="divide-y rounded-xl border bg-card">
                 {pending.map((request) => {
                   const behind = standings.get(request.userId);
                   return (
@@ -83,57 +88,7 @@ export default async function MemberProgressPage({
               </p>
             )}
           </section>
-          <h2 className="mt-8 text-xl font-semibold">Meeting attendance</h2>
-          <nav aria-label="Attendance report views" className="my-5 flex gap-5">
-            <Link
-              className="aria-[current=page]:underline"
-              aria-current={!all ? 'page' : undefined}
-              href="/reports/member-progress"
-            >
-              Behind schedule
-            </Link>
-            <Link
-              className="aria-[current=page]:underline"
-              aria-current={all ? 'page' : undefined}
-              href="/reports/member-progress?view=all"
-            >
-              All members
-            </Link>
-          </nav>
-          {visible.length === 0 ? (
-            <p>
-              {!members.length ? 'No active students this season.' : 'All students are on track.'}
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm tabular-nums">
-                <thead>
-                  <tr className="border-b text-left">
-                    <th className="py-3">Member</th>
-                    <th>Role</th>
-                    <th className="text-right">Earned</th>
-                    <th className="text-right">Required to date</th>
-                    <th className="text-right">Standing</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((member) => (
-                    <tr key={member.id} className="border-b">
-                      <th scope="row" className="py-3 pr-3 text-left font-medium">
-                        {member.name}
-                      </th>
-                      <td>{member.leader ? 'Student leader' : 'Student'}</td>
-                      <td className="text-right">{member.earned} h</td>
-                      <td className="text-right">{member.required} h</td>
-                      <td className="pl-3 text-right">
-                        {member.behind ? formatBehind(member.behind) : 'On track'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <ProgressTable members={members} all={all} />
         </>
       )}
     </main>
