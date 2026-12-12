@@ -62,7 +62,7 @@ beforeEach(() => {
   (getSession as jest.Mock).mockResolvedValue(session);
   (getMemberProfile as jest.Mock).mockResolvedValue({
     name: 'Mia Mentor',
-    preferredName: 'Mia',
+    preferredName: 'Mia Mentor',
   });
   (getAttendanceRecords as jest.Mock).mockResolvedValue({ records: [record], truncated: false });
   (getEvents as jest.Mock).mockResolvedValue([]);
@@ -88,7 +88,7 @@ it('sends members without a preferred name to onboarding', async () => {
   (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Mia Mentor', preferredName: null });
 
   await expect(AttendancePage({ searchParams: searchParams() })).rejects.toThrow('NEXT_REDIRECT');
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getAttendanceRecords).not.toHaveBeenCalled();
 });
 

@@ -34,6 +34,8 @@ export interface RosterView {
 }
 
 export interface MemberProfile {
+  firstName?: string | null;
+  lastName?: string | null;
   name: string;
   preferredName: string | null;
 }

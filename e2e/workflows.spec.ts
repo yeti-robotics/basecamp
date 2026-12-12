@@ -198,10 +198,14 @@ test('a student completes onboarding and facility attendance on a phone', async 
     serviceWorkers: 'block',
   });
   try {
-    await signIn(student, 'mobile-student', { landingPage: '/profile' });
-    const preferredName = student.getByRole('textbox', { name: 'Preferred name' });
-    await expect(preferredName).toBeEditable();
-    await preferredName.fill('Mobile Rookie');
+    await signIn(student, 'mobile-student', { landingPage: '/onboarding' });
+    await expect(student.getByRole('button', { name: 'Toggle navigation' })).toHaveCount(0);
+    const first = student.getByLabel('First name');
+    const last = student.getByLabel('Last name');
+    await first.fill('Mobile');
+    await student.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(last).toBeFocused();
+    await last.fill('Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
     await expect(student.getByText(/You are currently checked out/)).toBeVisible();
     expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -312,8 +316,8 @@ test('outreach signups enforce permissions and serialize the last available spot
   const first = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   const second = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
-    await signIn(first, 'mobile-student', { returnTo: '/profile' });
-    await signIn(second, 'new-student', { returnTo: '/profile' });
+    await signIn(first, 'mobile-student', { returnTo: '/api/events' });
+    await signIn(second, 'new-student', { returnTo: '/onboarding' });
     expect((await first.request.post('/api/outreach', { data: opportunity })).status()).toBe(403);
     expect((await first.request.get(`/api/outreach/${id}/participants`)).status()).toBe(403);
     const results = await Promise.all(

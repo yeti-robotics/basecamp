@@ -20,11 +20,14 @@ import {
 } from '@/components/ui/empty';
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
-import type { SessionUser } from '@/lib/auth';
 import { AttendanceError } from './AttendanceError';
 import { WebAttendance } from './WebAttendance';
 
-type DashboardOverviewProps = { user: SessionUser; attendance: AttendanceOverview | null };
+type DashboardOverviewProps = {
+  firstName: string;
+  justOnboarded?: boolean;
+  attendance: AttendanceOverview | null;
+};
 const activityDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -150,7 +153,11 @@ function MeetingPace({
   );
 }
 
-export function DashboardOverview({ user, attendance }: DashboardOverviewProps) {
+export function DashboardOverview({
+  firstName,
+  justOnboarded,
+  attendance,
+}: DashboardOverviewProps) {
   const metrics = [
     {
       label: 'Meeting hours',
@@ -168,7 +175,6 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
       icon: Layers3,
     },
   ];
-  const firstName = user.name.trim().split(/\s+/)[0] || 'there';
   return (
     <div className="min-h-svh bg-background">
       <main
@@ -185,7 +191,7 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
               id="dashboard-heading"
               className="text-3xl font-semibold tracking-tight sm:text-4xl"
             >
-              Welcome back, {firstName}
+              {justOnboarded ? 'Welcome' : 'Welcome back'}, {firstName}
               <span className="text-muted-foreground">.</span>
             </h1>
           </div>

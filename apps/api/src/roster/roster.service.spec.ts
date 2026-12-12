@@ -128,19 +128,26 @@ describe('RosterService', () => {
     const set = vi.fn().mockReturnValue({ where });
     database.update.mockReturnValue({ set });
 
-    await expect(makeService().setPreferredName(userId, '  Sam   Rivers  ')).resolves.toEqual({
+    await expect(makeService().setPreferredName(userId, '  Sam  ', ' Rivers  ')).resolves.toEqual({
       name: 'Alex Member',
       preferredName: 'Sam Rivers',
     });
-    expect(set).toHaveBeenCalledWith({ preferredName: 'Sam Rivers' });
+    expect(set).toHaveBeenCalledWith({
+      firstName: 'Sam',
+      lastName: 'Rivers',
+      preferredName: 'Sam Rivers',
+    });
     expect(where).toHaveBeenCalledOnce();
   });
 
-  it('rejects blank and overly long preferred names before writing', async () => {
-    await expect(makeService().setPreferredName(userId, '  ')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(makeService().setPreferredName(userId, 'a'.repeat(81))).rejects.toBeInstanceOf(
+  it.each([
+    [' ', 'Lee'],
+    ['Sam', '  '],
+    ['Sam Lee', undefined],
+    [42, 'Lee'],
+    ['a'.repeat(79), 'B'],
+  ])('rejects invalid name parts %s / %s before writing', async (first, last) => {
+    await expect(makeService().setPreferredName(userId, first, last)).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(database.update).not.toHaveBeenCalled();

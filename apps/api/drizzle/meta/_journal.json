@@ -106,6 +106,13 @@
       "when": 1796083610359,
       "tag": "0014_outreach_credit_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797026139036,
+      "tag": "0015_member_names",
+      "breakpoints": true
     }
   ]
 }

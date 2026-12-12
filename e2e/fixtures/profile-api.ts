@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 const user = { id: 'member', name: 'Discord Member', email: 'member@example.test' };
-let preferredName: string | null = null;
+let profile = {};
 
 createServer(async (request, response) => {
   function json(status: number, body: unknown) {
@@ -21,20 +21,13 @@ createServer(async (request, response) => {
       if (request.method === 'PATCH') {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(chunk);
-        const input: unknown = JSON.parse(Buffer.concat(chunks).toString());
-        const name =
-          input &&
-          typeof input === 'object' &&
-          'preferredName' in input &&
-          typeof input.preferredName === 'string'
-            ? input.preferredName.trim().replace(/\s+/g, ' ')
-            : '';
-        if (!name || name.length > 80) {
-          return json(400, { message: 'Enter a name between 1 and 80 characters' });
+        const { firstName, lastName } = JSON.parse(Buffer.concat(chunks).toString());
+        if (!firstName?.trim() || !lastName?.trim()) {
+          return json(400, { message: 'Enter both your first and last name.' });
         }
-        preferredName = name;
+        profile = { firstName, lastName, preferredName: `${firstName} ${lastName}` };
       }
-      return json(200, { name: user.name, preferredName });
+      return json(200, { name: user.name, ...profile });
     }
     case '/api/roster/me':
       return json(200, null);

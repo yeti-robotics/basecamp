@@ -11,7 +11,6 @@ jest.mock('../app/SignOutButton', () => ({
 jest.mock('../app/WebAttendance', () => ({
   WebAttendance: () => <div>Web attendance</div>,
 }));
-const user = { id: 'member-a', name: 'Alex Member', email: 'alex@example.com' };
 const attendance: AttendanceOverview = {
   season: { id: 1, name: '2026–27' },
   hours: { meeting: 12.5, outreach: 4, total: 16.5 },
@@ -29,7 +28,7 @@ const attendance: AttendanceOverview = {
 };
 
 it('renders fetched hours, caps progress, and identifies open attendance', () => {
-  render(<DashboardOverview user={user} attendance={attendance} />);
+  render(<DashboardOverview firstName="Alex" attendance={attendance} />);
   expect(screen.getByText('16.5')).toBeInTheDocument();
   expect(screen.getByText('Robot build')).toBeInTheDocument();
   expect(screen.getByText('In progress')).toBeInTheDocument();
@@ -43,7 +42,7 @@ it('renders fetched hours, caps progress, and identifies open attendance', () =>
 });
 
 it('distinguishes API failure from empty history', () => {
-  render(<DashboardOverview user={user} attendance={null} />);
+  render(<DashboardOverview firstName="Alex" attendance={null} />);
   expect(screen.getByRole('status')).toHaveTextContent('Attendance could not be loaded');
   expect(toast.error).toHaveBeenCalledWith(
     'Attendance could not be loaded',
@@ -57,7 +56,7 @@ it('distinguishes API failure from empty history', () => {
 it('shows the empty state only after successfully fetching no records', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         hours: { meeting: 0, outreach: 0, total: 0 },
@@ -72,7 +71,7 @@ it('shows the empty state only after successfully fetching no records', () => {
 it('keeps progress within the accessible range for negative hours', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{ ...attendance, hours: { ...attendance.hours, meeting: -1 } }}
     />,
   );
@@ -85,7 +84,7 @@ it('keeps progress within the accessible range for negative hours', () => {
 it('handles zero requirements without rendering an invalid progress bar', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{ ...attendance, requirements: { meeting: 0, outreach: 0 } }}
     />,
   );
@@ -96,7 +95,7 @@ it('handles zero requirements without rendering an invalid progress bar', () => 
 it('shows completed attendance hours and a missing-season notice', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         season: null,
@@ -124,7 +123,7 @@ const progress = {
 it('compares meeting hours with what is expected so far and counts meetings', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         requirements: { meeting: 26, outreach: 5, track: 'member' },
@@ -149,7 +148,7 @@ it('compares meeting hours with what is expected so far and counts meetings', ()
 it('uses the leadership target for Student Leaders and shows when they are behind', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         requirements: { meeting: 39, outreach: 5, track: 'leadership' },
@@ -167,7 +166,7 @@ it('uses the leadership target for Student Leaders and shows when they are behin
 it('explains when no meetings have finished and hides the pace without a requirement', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         requirements: null,
@@ -192,7 +191,7 @@ it('explains when no meetings have finished and hides the pace without a require
 it('labels excused time in recent activity', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         recentActivity: [

@@ -37,21 +37,13 @@ it('sends signed-out visitors to sign in', async () => {
   expect(getMemberProfile).not.toHaveBeenCalled();
 });
 
-it('keeps a member with no saved name on the onboarding form', async () => {
-  render(await ProfilePage());
-
-  expect(screen.getByText('What should we call you?')).toBeInTheDocument();
-  expect(redirect).not.toHaveBeenCalled();
-});
-
-it('keeps a missing profile on the onboarding form', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue(null);
-
-  render(await ProfilePage());
-
-  expect(screen.getByText('What should we call you?')).toBeInTheDocument();
-  expect(redirect).not.toHaveBeenCalled();
-});
+it.each([null, { preferredName: null }, { preferredName: 'Sam' }])(
+  'routes incomplete profiles to standalone setup',
+  async (profile) => {
+    (getMemberProfile as jest.Mock).mockResolvedValue(profile);
+    await expect(ProfilePage()).rejects.toThrow('NEXT_REDIRECT:/onboarding');
+  },
+);
 
 it('shows the saved name for editing', async () => {
   (getMemberProfile as jest.Mock).mockResolvedValue({
@@ -61,7 +53,8 @@ it('shows the saved name for editing', async () => {
 
   render(await ProfilePage());
 
-  expect(screen.getByRole('textbox', { name: 'Preferred name' })).toHaveValue('Sam Rivers');
+  expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
+  expect(screen.getByLabelText('Last name')).toHaveValue('Rivers');
   expect(screen.getByRole('link', { name: 'Back to dashboard' })).toBeInTheDocument();
 });
 
