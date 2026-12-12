@@ -6,7 +6,7 @@ The [Next.js dashboard](apps/dashboard) talks to the [NestJS API](apps/api), whi
 
 ## Run Basecamp locally
 
-Install Git, Node.js 20.19 or newer, the pnpm version pinned in [package.json](package.json), and Docker with Compose. You'll need a Discord application you can configure and an account in the Discord server you'll use for admission. The secret generation examples use OpenSSL and Python 3.
+Install Git, Node.js 26, the pnpm version pinned in [package.json](package.json), and Docker with Compose. You'll need a Discord application you can configure and an account in the Discord server you'll use for admission. The secret generation examples use OpenSSL and Python 3.
 
 ```sh
 git clone https://github.com/yeti-robotics/basecamp.git

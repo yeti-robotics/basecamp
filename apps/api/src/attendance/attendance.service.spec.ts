@@ -565,7 +565,7 @@ describe('AttendanceService.overview', () => {
     const builder = Object.assign(Promise.resolve(rows), {
       from: vi.fn(() => builder),
       leftJoin: vi.fn(() => builder),
-      where: vi.fn(() => builder),
+      where: vi.fn((_condition: Parameters<PgDialect['sqlToQuery']>[0]) => builder),
       orderBy: vi.fn(() => builder),
       limit: vi.fn(() => builder),
     });
@@ -721,9 +721,8 @@ describe('AttendanceService.overview', () => {
     await makeService().overview('user-1', now);
 
     const condition = meetingsQuery.where.mock.calls[0]?.[0];
-    const compiled = new PgDialect().sqlToQuery(
-      condition as Parameters<PgDialect['sqlToQuery']>[0],
-    );
+    if (!condition) throw new Error('Expected a required-meetings query condition');
+    const compiled = new PgDialect().sqlToQuery(condition);
     expect(compiled.sql).toContain('"events"."season_id"');
     expect(compiled.sql).toContain('"events"."hour_category"');
     expect(compiled.sql).toContain('"events"."status"');

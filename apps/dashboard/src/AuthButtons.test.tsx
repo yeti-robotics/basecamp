@@ -1,21 +1,21 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { SignInForm } from '../app/auth/components/SignInForm';
 import { SignOutButton } from '../app/SignOutButton';
 import { authClient } from '../lib/auth-client';
 import { navigateAfterAuth } from '../lib/auth-navigation';
 
-jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
-jest.mock('../lib/auth-client', () => ({
-  authClient: { signIn: { social: jest.fn() }, signOut: jest.fn() },
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('../lib/auth-client', () => ({
+  authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() },
 }));
-jest.mock('../lib/auth-navigation', () => ({ navigateAfterAuth: jest.fn() }));
-const social = jest.mocked(authClient.signIn.social);
-const signOut = jest.mocked(authClient.signOut);
-const navigate = jest.mocked(navigateAfterAuth);
+vi.mock('../lib/auth-navigation', () => ({ navigateAfterAuth: vi.fn() }));
+const social = vi.mocked(authClient.signIn.social);
+const signOut = vi.mocked(authClient.signOut);
+const navigate = vi.mocked(navigateAfterAuth);
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it('explicitly navigates to the Discord authorization URL after starting sign-in', async () => {
   social.mockResolvedValue({

@@ -1,14 +1,14 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { SeasonManager } from './SeasonManager';
 
-const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
 const suggestedDates = { startsOn: '2027-05-15', endsOn: '2028-05-14' };
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as jest.Mock;
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as Mock;
 });
 
 it('shows current, upcoming, and past seasons with their date ranges', () => {
@@ -91,7 +91,7 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
 });
 
 it('creates a season through the same-origin API and refreshes the page', async () => {
-  const refresh = jest.fn();
+  const refresh = vi.fn();
   render(
     <SeasonManager
       seasons={[]}

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { DiscordAdmissionService } from '../src/auth/discord-admission.service.js';
 import type { Auth } from '../src/auth.js';
 import { createAuth } from '../src/auth.js';
@@ -36,11 +36,11 @@ const discordProfile = {
 
 describe('Discord OAuth admission callback', () => {
   let app: NestExpressApplication;
-  let fetcher: ReturnType<typeof vi.fn>;
+  let fetcher: Mock<typeof fetch>;
   let auth: Auth;
 
   beforeEach(async () => {
-    fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === 'https://discord.com/api/oauth2/token') {
         return new Response(

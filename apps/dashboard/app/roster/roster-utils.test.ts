@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
 import {
   createRosterCsv,

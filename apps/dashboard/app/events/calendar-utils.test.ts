@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import type { TeamEvent } from '@/lib/events';
 import {
   generateCalendarDays,

@@ -1,23 +1,23 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
 import { getMemberProfile } from '../../lib/roster';
 import EventsPage from './page';
 
 // Mock backend requests so tests do not require a real API or database.
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/events', () => ({ getEvents: jest.fn() }));
-jest.mock('../../lib/roster', () => ({ getMemberProfile: jest.fn() }));
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/events', () => ({ getEvents: vi.fn() }));
+vi.mock('../../lib/roster', () => ({ getMemberProfile: vi.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(() => {
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(() => {
     throw new Error('NEXT_REDIRECT');
   }),
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 const session = {
@@ -61,7 +61,7 @@ const seasonView = {
 };
 
 const originalFetch = globalThis.fetch;
-const fetchApi = jest.fn();
+const fetchApi = vi.fn();
 
 function loadEventsPage(date?: string | string[]) {
   return EventsPage({ searchParams: Promise.resolve({ date }) });
@@ -69,30 +69,30 @@ function loadEventsPage(date?: string | string[]) {
 
 // Reset mock data before each test to keep tests independent.
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=user-1' }));
+  vi.clearAllMocks();
+  vi.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=user-1' }));
   globalThis.fetch = fetchApi;
   fetchApi.mockReset();
   fetchApi.mockResolvedValue({ status: 200, ok: true, json: async () => seasonView });
-  jest.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  (getSession as jest.Mock).mockResolvedValue(session);
+  (getSession as Mock).mockResolvedValue(session);
 
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Ada',
     preferredName: 'Ada Lovelace',
   });
 
-  (getEvents as jest.Mock).mockResolvedValue([event]);
+  (getEvents as Mock).mockResolvedValue([event]);
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('redirects to sign-in without a session', async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  (getSession as Mock).mockResolvedValue(null);
 
   await expect(loadEventsPage()).rejects.toThrow('NEXT_REDIRECT');
 
@@ -102,7 +102,7 @@ it('redirects to sign-in without a session', async () => {
 });
 
 it('sends members without a preferred name to onboarding', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue(null);
+  (getMemberProfile as Mock).mockResolvedValue(null);
 
   await expect(loadEventsPage()).rejects.toThrow('NEXT_REDIRECT');
 
@@ -128,11 +128,11 @@ it('displays the calendar by default', async () => {
 
 describe('linked calendar dates', () => {
   beforeEach(() => {
-    jest.useFakeTimers({ now: new Date('2026-12-01T02:00:00.000Z') });
+    vi.useFakeTimers({ now: new Date('2026-12-01T02:00:00.000Z') });
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('opens on the linked date and lets Today return to the current Eastern date', async () => {
@@ -249,7 +249,7 @@ it.each([401, 403, 503, 'network rejection'])(
 
 // Display a recoverable error if the events API fails.
 it('explains when events could not be loaded', async () => {
-  (getEvents as jest.Mock).mockResolvedValue(null);
+  (getEvents as Mock).mockResolvedValue(null);
 
   render(await loadEventsPage());
 

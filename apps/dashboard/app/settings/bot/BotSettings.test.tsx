@@ -1,5 +1,5 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { BotSettings, type BotStatus } from './BotSettings';
 
 const status: BotStatus = {
@@ -10,7 +10,7 @@ const status: BotStatus = {
 };
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => status }) as jest.Mock;
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => status }) as Mock;
 });
 
 it('shows whether the token is configured and the observed connection state', () => {
@@ -24,9 +24,7 @@ it('shows whether the token is configured and the observed connection state', ()
 
 it('saves a write-only token without enabling the bot and clears the input', async () => {
   const savedStatus = { ...status, tokenConfigured: true };
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => savedStatus }) as jest.Mock;
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => savedStatus }) as Mock;
   render(<BotSettings initialStatus={status} />);
   fireEvent.change(screen.getByLabelText('Discord bot token'), {
     target: { value: 'plain-secret-token' },
@@ -57,7 +55,7 @@ it('enables after token setup, displays connection states, and disables cleanly'
   };
   const connected = { ...connecting, connection: 'connected' as const };
   const off = { ...connected, desiredEnabled: false, connection: 'off' as const };
-  (global.fetch as jest.Mock)
+  (global.fetch as Mock)
     .mockResolvedValueOnce({ ok: true, json: async () => connecting })
     .mockResolvedValueOnce({ ok: true, json: async () => connected })
     .mockResolvedValueOnce({ ok: true, json: async () => off });
@@ -80,7 +78,7 @@ it('enables after token setup, displays connection states, and disables cleanly'
 
 it('allows disabling while an enable request is still pending', async () => {
   const pending: Array<(value: { ok: boolean; json: () => Promise<BotStatus> }) => void> = [];
-  global.fetch = jest.fn((url: string) => {
+  global.fetch = vi.fn((url: string) => {
     if (url === '/api/settings/bot/enabled') {
       return new Promise((resolve) => pending.push(resolve));
     }
@@ -93,17 +91,18 @@ it('allows disabling while an enable request is still pending', async () => {
         connection: 'connecting',
       }),
     });
-  }) as jest.Mock;
+  }) as Mock;
   render(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
   const toggle = screen.getByRole('switch', { name: 'Enable Discord bot' });
   fireEvent.click(toggle);
   fireEvent.click(toggle);
-  const writes = (global.fetch as jest.Mock).mock.calls.filter(
+  const writes = (global.fetch as Mock).mock.calls.filter(
     ([url]) => url === '/api/settings/bot/enabled',
   );
-  expect(writes).toHaveLength(2);
-  expect(JSON.parse(writes[0][1].body)).toEqual({ enabled: true });
-  expect(JSON.parse(writes[1][1].body)).toEqual({ enabled: false });
+  expect(writes.map(([, request]) => JSON.parse(request.body))).toEqual([
+    { enabled: true },
+    { enabled: false },
+  ]);
   const resolveEnable = pending[0];
   const resolveDisable = pending[1];
   if (!resolveEnable || !resolveDisable) throw new Error('Expected enable and disable requests');
@@ -127,7 +126,7 @@ it('shows a safe failure state and retries with the saved setting', async () => 
     connection: 'connected' as const,
     statusMessage: 'YETI ARE YOU READY?',
   };
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValueOnce({
       ok: true,
@@ -138,7 +137,7 @@ it('shows a safe failure state and retries with the saved setting', async () => 
         statusMessage: 'YETI ARE YOU READY?',
       }),
     })
-    .mockResolvedValue({ ok: true, json: async () => connected }) as jest.Mock;
+    .mockResolvedValue({ ok: true, json: async () => connected }) as Mock;
   render(
     <BotSettings
       initialStatus={{
@@ -160,7 +159,7 @@ it('shows a safe failure state and retries with the saved setting', async () => 
 
 it('saves a custom Discord status message', async () => {
   const saved = { ...status, statusMessage: 'Scrimmage tonight' };
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => saved }) as jest.Mock;
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => saved }) as Mock;
   render(<BotSettings initialStatus={{ ...status, statusMessage: 'YETI ARE YOU READY?' }} />);
 
   const input = screen.getByLabelText('Status message');
@@ -183,7 +182,7 @@ it('saves a custom Discord status message', async () => {
 });
 
 it('supports keyboard use of the shadcn switch', () => {
-  global.fetch = jest.fn(() => new Promise(() => undefined)) as jest.Mock;
+  global.fetch = vi.fn(() => new Promise(() => undefined)) as Mock;
   render(<BotSettings initialStatus={{ ...status, tokenConfigured: true }} />);
   const toggle = screen.getByRole('switch', { name: 'Enable Discord bot' });
   toggle.focus();

@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeDisplay } from './CodeDisplay';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -7,17 +8,17 @@ const expiresAt = startMs + 43_200_000;
 
 describe('facility code display', () => {
   beforeEach(() => {
-    jest.useFakeTimers().setSystemTime(new Date(startMs));
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }).setSystemTime(startMs);
   });
 
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('rotates a four-digit code locally and clears it when the session expires', async () => {
-    const onExpired = jest.fn();
-    const fetchMock = jest.fn();
+    const onExpired = vi.fn();
+    const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as typeof fetch;
 
     render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />);
@@ -27,14 +28,14 @@ describe('facility code display', () => {
     );
 
     await act(async () => {
-      jest.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(30_000);
     });
     expect(await screen.findByText('3154')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    jest.setSystemTime(new Date(expiresAt));
+    vi.setSystemTime(new Date(expiresAt));
     await act(async () => {
-      jest.advanceTimersByTime(250);
+      vi.advanceTimersByTime(250);
     });
     expect(screen.queryByText('3154')).not.toBeInTheDocument();
     expect(onExpired).toHaveBeenCalledTimes(1);

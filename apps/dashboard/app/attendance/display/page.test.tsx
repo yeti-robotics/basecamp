@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import DisplayPage from './page';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -8,12 +9,12 @@ describe('facility display page', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('unlocks with the mentor password, shows the code, and clears it on logout', async () => {
-    jest.spyOn(Date, 'now').mockReturnValue(270_000);
-    const fetchMock = jest
+    vi.spyOn(Date, 'now').mockReturnValue(270_000);
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, status: 401 })
       .mockResolvedValueOnce({ ok: true, status: 204 })
@@ -53,8 +54,8 @@ describe('facility display page', () => {
   });
 
   it('keeps logout retryable when the API does not clear the session', async () => {
-    jest.spyOn(Date, 'now').mockReturnValue(270_000);
-    const fetchMock = jest
+    vi.spyOn(Date, 'now').mockReturnValue(270_000);
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
         ok: true,

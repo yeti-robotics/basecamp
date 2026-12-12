@@ -1,15 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { expect, it, vi } from 'vitest';
 import { switchAuthUser } from '../lib/auth-client';
 import { navigateAfterAuth } from '../lib/auth-navigation';
 import { ImpersonationButton } from './ImpersonationButton';
 
-jest.mock('../lib/auth-client', () => ({ switchAuthUser: jest.fn() }));
-jest.mock('../lib/auth-navigation', () => ({ navigateAfterAuth: jest.fn() }));
-jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
+vi.mock('../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
+vi.mock('../lib/auth-navigation', () => ({ navigateAfterAuth: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 it('opens a fresh page after switching to the selected roster user', async () => {
-  jest.mocked(switchAuthUser).mockResolvedValue(null);
+  vi.mocked(switchAuthUser).mockResolvedValue(null);
   render(<ImpersonationButton target={{ id: 'student', name: 'Fixture Student' }} />);
 
   const button = screen.getByRole('button', { name: 'View as user: Fixture Student' });
@@ -19,8 +20,8 @@ it('opens a fresh page after switching to the selected roster user', async () =>
 });
 
 it('shows a failed stop and lets the maintainer retry', async () => {
-  jest.mocked(switchAuthUser).mockResolvedValueOnce({});
-  jest.mocked(switchAuthUser).mockResolvedValueOnce(null);
+  vi.mocked(switchAuthUser).mockResolvedValueOnce({});
+  vi.mocked(switchAuthUser).mockResolvedValueOnce(null);
   render(<ImpersonationButton />);
 
   const button = screen.getByRole('button', { name: 'Stop impersonating' });

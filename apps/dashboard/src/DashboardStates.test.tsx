@@ -1,12 +1,12 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { toast } from 'sonner';
+import { beforeEach, expect, it, vi } from 'vitest';
 import DashboardLoading from '../app/DashboardLoading';
 import DashboardError from '../app/error';
 import { ErrorToast } from '../components/ErrorToast';
 
-jest.mock('sonner', () => ({ toast: { error: jest.fn(), dismiss: jest.fn() } }));
-beforeEach(() => jest.clearAllMocks());
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+beforeEach(() => vi.clearAllMocks());
 
 it('announces loading without presenting placeholder hours or interactive controls', () => {
   render(<DashboardLoading />);
@@ -20,7 +20,7 @@ it('announces loading without presenting placeholder hours or interactive contro
 });
 
 it('offers boundary recovery without exposing the raw server error', () => {
-  const reset = jest.fn();
+  const reset = vi.fn();
   render(<DashboardError error={new Error('private server details')} reset={reset} />);
   expect(screen.queryByText('private server details')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

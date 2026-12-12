@@ -1,26 +1,26 @@
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getAttendanceRecords } from '../../lib/attendance-records';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
 import { getMemberProfile, getRosterView } from '../../lib/roster';
 import AttendancePage from './page';
 
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/attendance-records', () => ({
-  ...jest.requireActual('../../lib/attendance-records'),
-  getAttendanceRecords: jest.fn(),
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/attendance-records', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/attendance-records')>()),
+  getAttendanceRecords: vi.fn(),
 }));
-jest.mock('../../lib/events', () => ({ getEvents: jest.fn() }));
-jest.mock('../../lib/roster', () => ({
-  getRosterView: jest.fn(),
-  getMemberProfile: jest.fn(),
+vi.mock('../../lib/events', () => ({ getEvents: vi.fn() }));
+vi.mock('../../lib/roster', () => ({
+  getRosterView: vi.fn(),
+  getMemberProfile: vi.fn(),
 }));
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(() => {
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(() => {
     throw new Error('NEXT_REDIRECT');
   }),
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 import { redirect } from 'next/navigation';
@@ -58,15 +58,15 @@ function searchParams(params: Record<string, string | string[]> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue(session);
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue(session);
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Mia Mentor',
     preferredName: 'Mia Mentor',
   });
-  (getAttendanceRecords as jest.Mock).mockResolvedValue({ records: [record], truncated: false });
-  (getEvents as jest.Mock).mockResolvedValue([]);
-  (getRosterView as jest.Mock).mockResolvedValue({
+  (getAttendanceRecords as Mock).mockResolvedValue({ records: [record], truncated: false });
+  (getEvents as Mock).mockResolvedValue([]);
+  (getRosterView as Mock).mockResolvedValue({
     members: [
       member('student-2', 'Grace Hopper'),
       member('student-1', 'Ada Lovelace'),
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 it('redirects to sign-in without a session', async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  (getSession as Mock).mockResolvedValue(null);
 
   await expect(AttendancePage({ searchParams: searchParams() })).rejects.toThrow('NEXT_REDIRECT');
   expect(redirect).toHaveBeenCalledWith('/auth');
@@ -85,7 +85,7 @@ it('redirects to sign-in without a session', async () => {
 });
 
 it('sends members without a preferred name to onboarding', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Mia Mentor', preferredName: null });
+  (getMemberProfile as Mock).mockResolvedValue({ name: 'Mia Mentor', preferredName: null });
 
   await expect(AttendancePage({ searchParams: searchParams() })).rejects.toThrow('NEXT_REDIRECT');
   expect(redirect).toHaveBeenCalledWith('/onboarding');
@@ -114,7 +114,7 @@ it('loads records for the search filters and offers active members to add', asyn
 });
 
 it('identifies members by preferred and Discord names when adding a record', async () => {
-  (getRosterView as jest.Mock).mockResolvedValue({
+  (getRosterView as Mock).mockResolvedValue({
     members: [{ ...member('student-1', 'Ada Lovelace'), preferredName: 'Sam Rivers' }],
   });
 
@@ -128,7 +128,7 @@ it('identifies members by preferred and Discord names when adding a record', asy
 });
 
 it('tells members without mentor access where their own hours are', async () => {
-  (getAttendanceRecords as jest.Mock).mockResolvedValue('forbidden');
+  (getAttendanceRecords as Mock).mockResolvedValue('forbidden');
 
   render(await AttendancePage({ searchParams: searchParams() }));
 
@@ -138,8 +138,8 @@ it('tells members without mentor access where their own hours are', async () => 
 });
 
 it('disables adding records when the roster cannot be loaded', async () => {
-  (getRosterView as jest.Mock).mockResolvedValue(null);
-  (getEvents as jest.Mock).mockResolvedValue(null);
+  (getRosterView as Mock).mockResolvedValue(null);
+  (getEvents as Mock).mockResolvedValue(null);
 
   render(await AttendancePage({ searchParams: searchParams() }));
 
@@ -148,7 +148,7 @@ it('disables adding records when the roster cannot be loaded', async () => {
 });
 
 it('explains when attendance could not be loaded', async () => {
-  (getAttendanceRecords as jest.Mock).mockResolvedValue(null);
+  (getAttendanceRecords as Mock).mockResolvedValue(null);
 
   render(await AttendancePage({ searchParams: searchParams() }));
 

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 
 // jsdom's selector engine re-enters Element.matches(':fullscreen') when Radix
 // looks for a portal container. jsdom has no native fullscreen implementation.
@@ -43,7 +43,7 @@ Object.defineProperties(HTMLElement.prototype, {
   releasePointerCapture: { configurable: true, value: () => {} },
 });
 
-function toNodeBuffer(source: BufferSource): Buffer {
+function toNodeBuffer(source: BufferSource): Buffer<ArrayBuffer> {
   const values =
     'buffer' in source
       ? Array.from(new Uint8Array(source.buffer, source.byteOffset, source.byteLength))
@@ -51,7 +51,7 @@ function toNodeBuffer(source: BufferSource): Buffer {
   return Buffer.from(values);
 }
 
-// Node 24 Web Crypto rejects BufferSource values created in Jest's jsdom realm.
+// Node's Web Crypto rejects BufferSource values created in the jsdom realm.
 // Normalize inputs before the two methods used by the browser TOTP code.
 const nodeSubtle = webcrypto.subtle;
 const testSubtle = new Proxy(nodeSubtle, {

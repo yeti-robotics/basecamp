@@ -1,6 +1,7 @@
+import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getSession } from './auth';
 
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
 import { headers } from 'next/headers';
 
@@ -10,7 +11,7 @@ const session = {
 };
 
 function mockCookie(cookie?: string) {
-  (headers as jest.Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
+  (headers as Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -18,30 +19,30 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 beforeEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
   mockCookie('better-auth.session_token=valid');
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it('returns null without calling the API when the browser has no session cookie', async () => {
   mockCookie();
-  global.fetch = jest.fn();
+  global.fetch = vi.fn();
 
   await expect(getSession()).resolves.toBeNull();
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it('returns null when the API confirms there is no session', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse(null));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse(null));
 
   await expect(getSession()).resolves.toBeNull();
 });
 
 it('returns the session when the API is up', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse(session));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse(session));
 
   await expect(getSession()).resolves.toEqual(session);
   expect(global.fetch).toHaveBeenCalledWith(
@@ -54,47 +55,47 @@ it('returns the session when the API is up', async () => {
 });
 
 it('waits through an API restart and then returns the existing session', async () => {
-  jest.useFakeTimers();
-  global.fetch = jest
+  vi.useFakeTimers();
+  global.fetch = vi
     .fn()
     .mockRejectedValueOnce(new TypeError('fetch failed'))
     .mockResolvedValueOnce(jsonResponse(session));
 
   const pending = getSession();
-  await jest.advanceTimersByTimeAsync(200);
+  await vi.advanceTimersByTimeAsync(200);
 
   await expect(pending).resolves.toEqual(session);
   expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
 it('retries a restart status and does not report the member as signed out', async () => {
-  jest.useFakeTimers();
-  global.fetch = jest
+  vi.useFakeTimers();
+  global.fetch = vi
     .fn()
     .mockResolvedValueOnce(jsonResponse({ message: 'starting' }, 503))
     .mockResolvedValueOnce(jsonResponse(session));
 
   const pending = getSession();
-  await jest.advanceTimersByTimeAsync(200);
+  await vi.advanceTimersByTimeAsync(200);
 
   await expect(pending).resolves.toEqual(session);
 });
 
 it('reports a definitive API rejection without waiting for a restart', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({ message: 'nope' }, 401));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({ message: 'nope' }, 401));
 
   await expect(getSession()).rejects.toThrow('Session check failed (401)');
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
 it('fails the page instead of sending a still-valid session to sign-in', async () => {
-  jest.useFakeTimers();
-  jest.spyOn(console, 'error').mockImplementation(() => undefined);
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
 
   const pending = getSession();
   const assertion = expect(pending).rejects.toThrow(/session check failed/i);
-  await jest.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(10_000);
 
   await assertion;
 });
