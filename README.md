@@ -31,7 +31,7 @@ For the included Postgres service, keep the example `DATABASE_URL`. Keep `BETTER
 
 In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in the API environment. With Discord Developer Mode on, copy your test server's ID into `DISCORD_GUILD_ID`. The account you use to sign in needs to belong to that server. OAuth sign-in works with the interactive bot off.
 
-Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Pick a local `ATTENDANCE_DISPLAY_PASSWORD`, then generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
+Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `ATTENDANCE_DISPLAY_SESSION_SECRET`. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
 
 ```sh
 python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'

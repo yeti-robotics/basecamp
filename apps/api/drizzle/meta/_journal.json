@@ -162,6 +162,13 @@
       "when": 1797103658076,
       "tag": "0022_competition_requirements",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797105861050,
+      "tag": "0023_attendance_settings",
+      "breakpoints": true
     }
   ]
 }

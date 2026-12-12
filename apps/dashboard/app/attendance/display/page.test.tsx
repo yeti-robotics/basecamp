@@ -53,6 +53,28 @@ describe('facility display page', () => {
     );
   });
 
+  it('clears the code when a refocused monitor has been revoked', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(270_000);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ secret: seed, expiresAt: 43_470_000 }),
+      })
+      .mockResolvedValueOnce({ status: 401 });
+    globalThis.fetch = fetchMock;
+
+    render(<DisplayPage />);
+    expect(await screen.findByText('0489')).toBeInTheDocument();
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByLabelText('Display password')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/attendance-display/session',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(screen.queryByText('0489')).not.toBeInTheDocument();
+  });
+
   it('keeps logout retryable when the API does not clear the session', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(270_000);
     const fetchMock = vi

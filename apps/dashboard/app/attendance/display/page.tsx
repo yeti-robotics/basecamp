@@ -47,6 +47,33 @@ export default function DisplayPage() {
     setError('Display session expired. Enter the password to continue.');
   }, []);
 
+  useEffect(() => {
+    if (!seed) return;
+    const controller = new AbortController();
+    async function checkSession() {
+      try {
+        const response = await fetch(`${basePath}/session`, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        });
+        if (response.status === 401 && !controller.signal.aborted) expire();
+      } catch {
+        // A disconnected display can keep generating codes until local expiry.
+      }
+    }
+
+    const interval = window.setInterval(checkSession, 30_000);
+    window.addEventListener('focus', checkSession);
+    window.addEventListener('online', checkSession);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', checkSession);
+      window.removeEventListener('online', checkSession);
+    };
+  }, [seed, expire]);
+
   async function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setStatus('unlocking');
@@ -59,6 +86,11 @@ export default function DisplayPage() {
         body: JSON.stringify({ password }),
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          setError('Ask a Team Admin to set a display password in Settings → Attendance.');
+          setStatus('locked');
+          return;
+        }
         setError(
           response.status === 429
             ? 'Too many attempts. Wait a few minutes and try again.'

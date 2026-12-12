@@ -54,7 +54,6 @@ The API and portal work without an interactive bot token. Team Admins manage the
 Set these API environment variables before starting the API:
 
 - `ATTENDANCE_TOTP_SECRET`: one shared Base32 seed of at least 20 bytes. The API verifies attendance codes and gives this seed only to an unlocked facility display.
-- `ATTENDANCE_DISPLAY_PASSWORD`: a mentor-chosen password for `/attendance/display`.
 - `ATTENDANCE_DISPLAY_SESSION_SECRET`: a separate random signing secret of at least 32 characters for 12-hour display sessions. Changing it signs out every display.
 
 Generate a seed and signing secret with:
@@ -63,6 +62,8 @@ Generate a seed and signing secret with:
 python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
 openssl rand -base64 32
 ```
+
+Team Admins can set or rotate the 8–128 character display password at `/settings/attendance`. The optional `ATTENDANCE_DISPLAY_PASSWORD` environment variable works until the first password is saved. You can then remove it. Without either password the display stays locked. Changing the password revokes existing sessions. The attendance seed is separate and must be rotated independently if exposed.
 
 Open `/attendance/display` on a trusted facility device and unlock it with the display password. The display holds the seed in page memory and clears it on logout or session expiry. Keep the API and display clocks synchronized. Members enter the displayed code on the dashboard or with `/signin` or `/signout` when the bot is enabled. [Attendance code contract](../../packages/attendance-code/README.md)
 

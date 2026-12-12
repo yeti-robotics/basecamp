@@ -511,6 +511,69 @@ test('a student completes onboarding and facility attendance on a phone', async 
   }
 });
 
+test('a mentor cannot view or change attendance settings', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Attendance settings' })).toHaveCount(0);
+  const settings = '/api/settings/attendance';
+  expect((await page.request.get(settings)).status()).toBe(403);
+  const change = await page.request.put(`${settings}/display-password`, {
+    data: { password: 'unauthorized-change' },
+  });
+  expect(change.status()).toBe(403);
+});
+
+test('a Team Admin rotates the display password and locks an active attendance monitor', async ({
+  browser,
+  baseURL,
+  page: admin,
+}) => {
+  await signIn(admin, 'admin');
+  await openDashboardPage(admin, 'Attendance settings');
+  await expect(admin).toHaveURL('/settings/attendance');
+
+  async function changePassword(password: string) {
+    await admin.getByRole('button', { name: 'Change password' }).click();
+    const dialog = admin.getByRole('dialog');
+    await dialog.getByLabel('New password', { exact: true }).fill(password);
+    await dialog.getByLabel('Confirm new password', { exact: true }).fill(password);
+    await dialog.getByRole('button', { name: 'Save password' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(admin.getByText('Display password saved.')).toBeVisible();
+  }
+
+  await changePassword('first-display-password');
+  await admin.reload();
+  await expect(admin.getByText('Fixture Admin', { exact: true }).first()).toBeVisible();
+
+  const display = await browser.newPage({ baseURL });
+  try {
+    await display.clock.install();
+    await display.goto('/attendance/display');
+    const password = display.getByLabel('Display password');
+    const unlock = display.getByRole('button', { name: 'Unlock display' });
+    const code = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+    await password.fill('first-display-password');
+    await unlock.click();
+    await expect(code).toBeVisible();
+
+    await changePassword('second-display-password');
+    const check = display.waitForResponse('**/api/attendance-display/session');
+    await display.clock.fastForward(30_000);
+    expect((await check).status()).toBe(401);
+    await expect(password).toBeVisible();
+    await expect(code).toBeHidden();
+    await password.fill('first-display-password');
+    await unlock.click();
+    await expect(display.getByText('Incorrect display password.')).toBeVisible();
+    await password.fill('second-display-password');
+    await unlock.click();
+    await expect(code).toBeVisible();
+  } finally {
+    await display.context().close();
+  }
+});
+
 test('a Team Admin can schedule from the mobile calendar, then edit and cancel a meeting', async ({
   page,
 }) => {

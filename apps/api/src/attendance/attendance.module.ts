@@ -15,6 +15,8 @@ import { AttendanceInteractionFilter } from './attendance-interaction.filter.js'
 import { AttendanceOverviewService } from './attendance-overview.service.js';
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 import { AttendanceRecordsService } from './attendance-records.service.js';
+import { AttendanceSettingsController } from './attendance-settings.controller.js';
+import { AttendanceSettingsService } from './attendance-settings.service.js';
 import { AttendanceThrottlerGuard } from './attendance-throttler.guard.js';
 import { AttendanceWebThrottlerGuard } from './attendance-web-throttler.guard.js';
 import { DisplayController } from './display.controller.js';
@@ -33,6 +35,7 @@ import { DisplaySessionService } from './display-session.service.js';
     AbsenceRequestsController,
     AttendanceController,
     AttendanceRecordsController,
+    AttendanceSettingsController,
     DisplayController,
   ],
   providers: [
@@ -45,6 +48,7 @@ import { DisplaySessionService } from './display-session.service.js';
     AttendanceThrottlerGuard,
     AttendanceWebThrottlerGuard,
     AttendanceInteractionFilter,
+    AttendanceSettingsService,
     DisplaySessionService,
   ],
   exports: [

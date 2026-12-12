@@ -27,6 +27,11 @@ describe('API environment schema', () => {
     expect(envSchema.parse({ ...valid, PORT: '3001' }).PORT).toBe(3001);
   });
 
+  it.each([undefined, '', '    '])('allows a missing display password (%s)', (value) => {
+    const env = envSchema.parse({ ...valid, ATTENDANCE_DISPLAY_PASSWORD: value });
+    expect(env.ATTENDANCE_DISPLAY_PASSWORD).toBeUndefined();
+  });
+
   it('does not require an admission bot token', () => {
     expect(envSchema.safeParse(valid).success).toBe(true);
     expect(
