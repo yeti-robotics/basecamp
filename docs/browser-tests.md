@@ -37,6 +37,12 @@ pnpm --filter web test:browser
 
 Both suites accept `BROWSER_EXECUTABLE` to use an installed Chromium binary. Leave it unset to use the Playwright browser.
 
+## Admission checks
+
+Run `pnpm test:e2e -g admission` for the mentor and Team Admin scenarios. The tests cover unauthorized changes, invitation revocation, repeat sign-in, and switching back to server membership. The fixture counts membership checks for an outside account. Accepting its invitation must leave the count unchanged. The policy switch ends other sessions, so run it after tests that use seeded sessions.
+
 ## Live Discord
 
 For changes to OAuth consent, guild admission, command registration, or command delivery, arrange a manual smoke test with a development Discord app, a dedicated test server, and test accounts. CI uses offline fixtures for these boundaries.
+
+Use a server member as the Team Admin and a second account outside the server. Confirm the outside account cannot sign in by default. Switch to **Invitation only**, invite the second account by its Discord user ID and verify that sign-in creates one roster entry. Switch back to **Discord server membership** and check that the second session ends and a new sign-in fails. Run this on an isolated test installation because switching signs out other people.

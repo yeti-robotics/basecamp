@@ -26,6 +26,14 @@ The API owns the PostgreSQL connection pool, Better Auth, and database migration
 
 Create `.env.local` from the [API environment example](.env.example). The API also reads `.env` as a fallback. The API validates its environment at startup. Set `DATABASE_URL` to a PostgreSQL URL, `BETTER_AUTH_SECRET` to a random value of at least 32 characters (for example, `openssl rand -base64 32`), `BETTER_AUTH_URL` to the public dashboard URL, and provide the Discord client ID and secret. `DISCORD_GUILD_ID` identifies the server used for default admission and first-admin setup. The API still requires this setting at startup. Discord is the only sign-in provider. Basecamp identifies people by their linked Discord ID and never uses email to grant access or automatically link accounts.
 
+The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` to reach NestJS.
+
+To establish the first Team Admin, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to a comma-separated list of Discord user IDs for admitted mentors. The setting only grants first-admin setup authority while no Team Admin membership exists. After the first Team Admin membership is recorded, remove the setting; roster assignments then control all permissions.
+
+Set `BASECAMP_TIME_ZONE` to the team's IANA timezone (for example, `America/New_York`). Season dates are local calendar dates, and API authorization selects the current season using this timezone.
+
+See [domain context](../../CONTEXT.md) for enrollment, role, and access rules.
+
 ### Admission settings
 
 After first-season setup, open **Administration → Admission settings** as a Team Admin.
@@ -35,13 +43,7 @@ After first-season setup, open **Administration → Admission settings** as a Te
 
 Changing the rule immediately cancels pending invitations and ends every session except the one making the change. Switching to invitations approves the acting admin. Invite other users, including other admins, unless already approved. Switching back requires the acting admin to pass the server check. Other admins must sign in again before Basecamp counts them toward the last-admin safeguard. Discord membership can change after sign-in, so keep a second active Team Admin.
 
-The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` to reach NestJS.
-
-To establish the first Team Admin, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to a comma-separated list of Discord user IDs for admitted mentors. The setting only grants first-admin setup authority while no Team Admin membership exists. After the first Team Admin membership is recorded, remove the setting; roster assignments then control all permissions.
-
-Set `BASECAMP_TIME_ZONE` to the team's IANA timezone (for example, `America/New_York`). Season dates are local calendar dates, and API authorization selects the current season using this timezone.
-
-See [domain context](../../CONTEXT.md) for enrollment, role, and access rules.
+See the [invitation walkthrough](../../docs/roster/README.md#invite-someone-to-the-team). In invitation mode, sign in using the invited Discord identity. Linking another identity is disabled in this mode. A policy change takes effect without restarting the API or rebuilding the dashboard.
 
 ### Recover Team Admin access
 
