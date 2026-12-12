@@ -46,14 +46,14 @@ python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20
 ```sh
 docker compose up -d postgres
 pnpm --filter api db:migrate
-# Once per new database, replace the placeholder with the Discord server ID.
+# After first applying 0028, initialize the server. Use the previous ID on upgrades.
 node --env-file=apps/api/.env.local apps/api/scripts/set-discord-server.ts '<server-id>'
 # Supply the client ID as an argument and enter the secret at the hidden prompt.
 python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | node --env-file=apps/api/.env.local apps/api/scripts/recover-discord-oauth.ts set '<client-id>'
 pnpm dev
 ```
 
-If your API configuration is in `.env`, adjust both file paths. The setup commands are for a fresh database. Running `set` again replaces the credentials and signs everyone out. For routine changes, use **Administration → Discord → Sign-in**. See [rotation and recovery](apps/api/README.md#discord-oauth-rotation-and-recovery).
+If your API configuration is in `.env`, adjust both file paths. Run each setup command once when its migration first applies, including on existing databases. For 0029, use the existing OAuth client ID and secret on upgrades. Running `set` again replaces the credentials and signs everyone out. For routine changes, use **Administration → Discord → Sign-in**. See [rotation and recovery](apps/api/README.md#discord-oauth-rotation-and-recovery).
 
 If the migration runs before Postgres is ready, check with `docker compose exec postgres pg_isready -U basecamp -d basecamp` and retry. Apply pending migrations after pulling changes that include new ones. Check which database your checkout uses before running migrations. [Worktree database setup](docs/worktrees.md#running-multiple-worktrees)
 
