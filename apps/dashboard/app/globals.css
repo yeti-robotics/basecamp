@@ -17,6 +17,13 @@ body {
 html {
   color-scheme: dark;
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+@layer components {
+  .dashboard-page {
+    @apply mx-auto w-full max-w-7xl px-5 py-6 sm:px-8 sm:py-8;
+  }
 }
 
 :where(a):focus-visible {

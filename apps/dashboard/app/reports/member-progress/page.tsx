@@ -33,7 +33,7 @@ export default async function MemberProgressPage({
   const standings = new Map(members.map((member) => [member.id, member.behind]));
   const visible = all ? members : members.filter((member) => member.behind > 0);
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-5xl px-5 py-9 sm:px-8">
+    <main id="main-content" tabIndex={-1} className="dashboard-page">
       <h1 className="text-3xl font-semibold tracking-tight">Member progress</h1>
       {!response.ok ? (
         <p className="mt-6">

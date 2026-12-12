@@ -11,11 +11,7 @@ export default async function SchedulePage() {
   const result = await getSeasons();
   const view = result.status === 'ok' ? result.view : null;
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-4xl space-y-7 px-5 py-8 sm:px-8 sm:py-12"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page space-y-7 [&>*]:max-w-4xl">
       <Link
         href="/events"
         className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"

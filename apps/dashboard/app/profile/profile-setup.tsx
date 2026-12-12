@@ -120,7 +120,7 @@ export function ProfileSetup(props: NameProps) {
   );
   if (!props.editing) return card;
   return (
-    <main id="main-content" tabIndex={-1} className="grid place-items-center px-5 py-12">
+    <main id="main-content" tabIndex={-1} className="dashboard-page">
       <div className="w-full max-w-md">{card}</div>
     </main>
   );

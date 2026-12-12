@@ -3,11 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 export default function DashboardLoading() {
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-7xl space-y-6 px-5 py-9 sm:px-8 sm:py-12"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page space-y-6">
       <div role="status" aria-label="Loading dashboard" aria-busy="true" className="sr-only">
         Loading your dashboard…
       </div>

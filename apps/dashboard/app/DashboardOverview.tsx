@@ -177,11 +177,7 @@ export function DashboardOverview({
   ];
   return (
     <div className="min-h-svh bg-background">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page">
         <section
           aria-labelledby="dashboard-heading"
           className="mb-8 flex flex-wrap items-end justify-between gap-5"

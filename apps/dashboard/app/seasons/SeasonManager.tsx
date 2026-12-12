@@ -69,11 +69,7 @@ export function SeasonManager({
   }
 
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
       <header>
         <h1 className="text-3xl font-semibold">Seasons</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
