@@ -7,42 +7,23 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { displayActual, type Eligibility, type RosterEligibility } from '@/lib/eligibility';
 
-export function EligibilityStatus({ eligibility }: { eligibility: Eligibility }) {
+export function EligibilitySummary({ eligibility }: { eligibility: RosterEligibility }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
       <Badge variant={eligibility.eligible ? 'secondary' : 'outline'}>
         {eligibility.eligible ? 'Eligible' : 'Ineligible'}
       </Badge>
       {eligibility.override !== null && <span>Admin override</span>}
-      {eligibility.results
-        .filter((result) => !result.met)
-        .map(({ metric }) => (
-          <span key={metric} className="text-muted-foreground">
-            {metric === 'attendance' ? 'Attendance' : 'Outreach'} short
-          </span>
-        ))}
-    </div>
-  );
-}
-
-export function EligibilitySummary({ eligibility }: { eligibility: RosterEligibility }) {
-  return (
-    <div className="space-y-1 whitespace-nowrap text-xs">
-      <EligibilityStatus eligibility={eligibility} />
-      {eligibility.results.map((result) => {
-        const { metric, threshold, met } = result;
-        const actual = displayActual(result);
-        return (
-          <p key={metric} className={met ? 'text-muted-foreground' : 'font-medium'}>
-            {metric === 'attendance'
-              ? eligibility.noMeetings
-                ? 'Attendance · No hours due yet'
-                : `Attendance ${actual}% / ${threshold}%`
-              : `Outreach ${actual} / ${threshold} h`}
-            {!met && ' · Short'}
-          </p>
-        );
-      })}
+      {eligibility.results.map((result) => (
+        <span key={result.metric} className={result.met ? 'text-muted-foreground' : 'font-medium'}>
+          {result.metric === 'attendance'
+            ? eligibility.noMeetings
+              ? 'Attendance · No hours due yet'
+              : `Attendance ${displayActual(result)}% / ${result.threshold}%`
+            : `Outreach ${displayActual(result)} / ${result.threshold} h`}
+          {!result.met && ' · Short'}
+        </span>
+      ))}
     </div>
   );
 }

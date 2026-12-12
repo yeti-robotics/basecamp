@@ -1092,6 +1092,13 @@ for (const role of ['mentor', 'admin'] as const) {
     await expect(page.getByRole('row', { name: /Progress Member/ })).toHaveCount(0);
     await page.getByRole('link', { name: 'All members' }).click();
     await expect(page.getByRole('row', { name: /Progress Member/ })).toContainText('On track');
+    const rows = await (
+      await page.request.get('http://127.0.0.1:43171/api/attendance/member-progress')
+    ).json();
+    expect(rows.some((row: object) => 'eligibility' in row)).toBe(role === 'admin');
+    await page.getByRole('searchbox', { name: 'Search members' }).fill('progress leader');
+    await expect(leader).toBeVisible();
+    await expect(page.getByRole('row', { name: /Progress Member/ })).toHaveCount(0);
   });
 }
 
@@ -1174,14 +1181,29 @@ test('a Team Admin manages competition eligibility for a student leader', async 
     const edit = leader.getByRole('button', { name: 'Progress Leader', exact: true });
     const editor = admin.getByRole('dialog', { name: 'Edit member' });
     const save = editor.getByRole('button', { name: 'Save decision' });
-    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+    await expect(leader).toBeVisible();
+    await expect(leader).not.toContainText('Ineligible');
+    const report = await adminContext.newPage();
+    await report.goto('/reports/member-progress');
+    const progress = report.getByRole('row', { name: /Progress Leader/ });
+    await expect(progress).toContainText('Ineligible');
+    await expect(report.getByRole('columnheader', { name: 'Outreach / target' })).toBeVisible();
+    await expect(progress).toContainText('0 / 50 h');
     await edit.click();
     await editor.getByRole('radio', { name: 'Eligible', exact: true }).check();
     const reason = 'Travel approved at the mentor meeting';
     await editor.getByLabel('Override reason').fill(reason);
     await save.click();
     await expect(editor).toBeHidden();
-    await expect(leader.getByText('Eligible', { exact: true })).toBeVisible();
+    await report.reload();
+    await expect(progress.getByText('Eligible', { exact: true })).toBeVisible();
+    const filter = report.getByRole('combobox', { name: 'Filter by eligibility' });
+    await filter.click();
+    await report.getByRole('option', { name: 'Ineligible', exact: true }).click();
+    await expect(progress).toHaveCount(0);
+    await filter.click();
+    await report.getByRole('option', { name: 'Eligible', exact: true }).click();
+    await expect(progress).toContainText('Admin override');
     await student.reload();
     await expect(eligible).toBeVisible();
     await expect(summary.getByText('Admin override', { exact: true })).toBeVisible();
@@ -1194,7 +1216,8 @@ test('a Team Admin manages competition eligibility for a student leader', async 
     await editor.getByLabel('Override reason').fill('Restore normal eligibility checks');
     await save.click();
     await expect(editor).toBeHidden();
-    await expect(leader.getByText('Ineligible', { exact: true })).toBeVisible();
+    await report.reload();
+    await expect(progress.getByText('Ineligible', { exact: true })).toBeVisible();
 
     // 13 optional hours cover 75% of 17 required hours after the 3-hour excuse.
     await openDashboardPage(admin, 'Seasons');
