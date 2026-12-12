@@ -1,17 +1,17 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
 import { getMemberProfile } from '../../lib/roster';
-import { getSeasons } from '../../lib/seasons';
 import EventsPage from './page';
 
 // Mock backend requests so tests do not require a real API or database.
 jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
 jest.mock('../../lib/events', () => ({ getEvents: jest.fn() }));
 jest.mock('../../lib/roster', () => ({ getMemberProfile: jest.fn() }));
-jest.mock('../../lib/seasons', () => ({ getSeasons: jest.fn() }));
+jest.mock('next/headers', () => ({ headers: jest.fn() }));
 
 jest.mock('next/navigation', () => ({
   redirect: jest.fn(() => {
@@ -60,6 +60,9 @@ const seasonView = {
   },
 };
 
+const originalFetch = globalThis.fetch;
+const fetchApi = jest.fn();
+
 function loadEventsPage(date?: string | string[]) {
   return EventsPage({ searchParams: Promise.resolve({ date }) });
 }
@@ -67,6 +70,11 @@ function loadEventsPage(date?: string | string[]) {
 // Reset mock data before each test to keep tests independent.
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(headers).mockResolvedValue(new Headers({ cookie: 'session=user-1' }));
+  globalThis.fetch = fetchApi;
+  fetchApi.mockReset();
+  fetchApi.mockResolvedValue({ status: 200, ok: true, json: async () => seasonView });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
 
   (getSession as jest.Mock).mockResolvedValue(session);
 
@@ -76,7 +84,11 @@ beforeEach(() => {
   });
 
   (getEvents as jest.Mock).mockResolvedValue([event]);
-  (getSeasons as jest.Mock).mockResolvedValue(seasonView);
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  jest.restoreAllMocks();
 });
 
 it('redirects to sign-in without a session', async () => {
@@ -197,9 +209,10 @@ it('lets Team Admins open the event form from the default calendar', async () =>
 
 // Members without management permissions cannot create events.
 it('hides management controls for non-admin members', async () => {
-  (getSeasons as jest.Mock).mockResolvedValue({
-    ...seasonView,
-    canManage: false,
+  fetchApi.mockResolvedValue({
+    status: 200,
+    ok: true,
+    json: async () => ({ ...seasonView, canManage: false }),
   });
 
   render(await loadEventsPage());
@@ -215,18 +228,24 @@ it('hides management controls for non-admin members', async () => {
   expect(screen.queryByRole('button', { name: 'Cancel event' })).not.toBeInTheDocument();
 });
 
-// Missing season information should never grant management permissions.
-it('hides management controls when the season view is unavailable', async () => {
-  (getSeasons as jest.Mock).mockResolvedValue(null);
+it.each([401, 403, 503, 'network rejection'])(
+  'shows events without management after %s',
+  async (failure) => {
+    if (typeof failure === 'number') fetchApi.mockResolvedValue({ status: failure, ok: false });
+    else fetchApi.mockRejectedValue(new TypeError('fetch failed'));
 
-  render(await loadEventsPage());
+    render(await loadEventsPage());
 
-  fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
 
-  expect(screen.getByText('Weekly build meeting')).toBeVisible();
+    expect(screen.getByText('Weekly build meeting')).toBeVisible();
 
-  expect(screen.queryByRole('button', { name: 'Add event' })).not.toBeInTheDocument();
-});
+    expect(screen.queryByRole('button', { name: 'Add event' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Schedule recurring meetings' }),
+    ).not.toBeInTheDocument();
+  },
+);
 
 // Display a recoverable error if the events API fails.
 it('explains when events could not be loaded', async () => {

@@ -29,7 +29,8 @@ export default async function RootLayout({
 }>) {
   const auth = await getSession().catch(() => null);
   const user = auth?.user;
-  const seasonAccess = user ? await getSeasons() : null;
+  const seasonResult = user ? await getSeasons() : null;
+  const seasonAccess = seasonResult?.status === 'ok' ? seasonResult.view : null;
   const ownMembership =
     user && !seasonAccess?.canView ? await getOwnRosterMembership().catch(() => null) : null;
 
