@@ -50,6 +50,36 @@ FROM seasons;
 INSERT INTO outreach_registrations (event_id, user_id, registered_at)
 SELECT id, 'credit-student', now() - interval '7 days' FROM events WHERE name = 'Outreach credit UI rehearsal';
 
+-- Two past weeks let the mobile roll call exercise real elapsed sessions without changing clocks.
+INSERT INTO outreach_programs (name, program_type, partner_name, default_location, lead_user_id, created_by)
+VALUES ('Ridgeview Robotics Club', 'school', 'Ridgeview Elementary', 'Robotics lab', 'mentor', 'mentor');
+
+INSERT INTO outreach_program_memberships (program_id, season_id, starts_on, user_id, created_by)
+SELECT p.id, s.id, CURRENT_DATE - 14, m.student, 'mentor'
+FROM outreach_programs p CROSS JOIN seasons s CROSS JOIN (VALUES ('credit-student'), ('edit')) m(student)
+WHERE p.name = 'Ridgeview Robotics Club';
+
+INSERT INTO outreach_schedules (program_id, season_id, starts_on, ends_on, days_of_week,
+                               local_start_time, local_end_time, location, capacity, created_by)
+SELECT p.id, s.id, CURRENT_DATE - 10, CURRENT_DATE - 3, ARRAY[extract(dow FROM CURRENT_DATE - 3)::int],
+       '15:00', '17:00', p.default_location, 2, 'mentor'
+FROM outreach_programs p CROSS JOIN seasons s WHERE p.name = 'Ridgeview Robotics Club';
+
+INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category,
+                    outreach_capacity, registration_closes_at, supervisor_user_id,
+                    outreach_program_id, outreach_schedule_id, original_starts_at)
+SELECT schedule.season_id, p.name, schedule.location, slot.start_at, slot.start_at + interval '2 hours',
+       'outreach', 'outreach', schedule.capacity, slot.start_at, 'mentor', p.id, schedule.id, slot.start_at
+FROM outreach_schedules schedule JOIN outreach_programs p ON p.id = schedule.program_id
+CROSS JOIN LATERAL (VALUES (schedule.starts_on), (schedule.ends_on)) dates(day)
+CROSS JOIN LATERAL (SELECT (dates.day + time '15:00') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC') slot(start_at)
+WHERE p.name = 'Ridgeview Robotics Club';
+
+INSERT INTO outreach_registrations (event_id, user_id, registered_at, membership_id, registration_source)
+SELECT e.id, m.user_id, m.starts_on, m.id, 'roster'
+FROM events e JOIN outreach_program_memberships m ON m.program_id = e.outreach_program_id
+WHERE e.name = 'Ridgeview Robotics Club';
+
 -- Persist sessions without running the sign-in hook, like accounts already signed in at rollover.
 INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email, banned) VALUES
   ('rollover-student', 'Rollover Student', 'Rollover Student', 'Rollover', 'Student', 'rollover@example.invalid', false),

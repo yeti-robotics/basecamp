@@ -1,4 +1,10 @@
 export type OutreachOpportunity = {
+  attendanceOutcome?: 'present' | 'absent' | 'excused' | null;
+  programId?: number | null;
+  scheduleId?: number | null;
+  isScheduleOverride?: boolean;
+  heldAt?: string | null;
+  impactNotes?: string | null;
   id: number;
   seasonId: number;
   seasonName: string;
@@ -20,6 +26,7 @@ export type OutreachOpportunity = {
 
 export type OutreachPerson = { id: string; name: string };
 export type OutreachParticipant = {
+  attendanceOutcome?: 'present' | 'absent' | 'excused' | null;
   userId: string;
   name: string;
   registeredAt: string;

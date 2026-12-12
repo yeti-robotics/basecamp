@@ -71,6 +71,11 @@ export class OutreachService {
     const available = db
       .select({
         id: events.id,
+        programId: events.outreach_program_id,
+        scheduleId: events.outreach_schedule_id,
+        isScheduleOverride: events.is_schedule_override,
+        heldAt: events.held_at,
+        impactNotes: canManage ? events.impact_notes : sql<null>`null`,
         seasonId: seasons.id,
         seasonName: seasons.name,
         name: events.name,
@@ -85,6 +90,7 @@ export class OutreachService {
         supervisor: sql<string | null>`coalesce(${user.preferredName}, ${user.name})`,
         registeredAt: outreachRegistrations.registered_at,
         withdrawnAt: outreachRegistrations.withdrawn_at,
+        attendanceOutcome: outreachRegistrations.attendance_outcome,
         creditedHours,
         registeredCount: sql<number>`(select count(*)::int from outreach_registrations r where r.event_id = ${events.id} and r.withdrawn_at is null)`,
       })
@@ -232,6 +238,9 @@ export class OutreachService {
           'Only upcoming opportunities in the current season can be edited',
         );
       }
+      if (before.outreach_program_id != null) {
+        throw new ConflictException('Edit this session from its outreach program');
+      }
       if (input.capacity < (await this.registeredCount(tx, id))) {
         throw new ConflictException('Capacity cannot be lower than the number already registered');
       }
@@ -251,7 +260,11 @@ export class OutreachService {
       }
       await tx
         .update(events)
-        .set({ status: 'cancelled', updated_at: now })
+        .set({
+          status: 'cancelled',
+          is_schedule_override: event.outreach_schedule_id != null,
+          updated_at: now,
+        })
         .where(eq(events.id, id));
       return { id };
     });
@@ -474,13 +487,17 @@ export class OutreachService {
     const event = await this.opportunity(db, id);
     if (event.season_id !== season.id || event.starts_at <= now || event.status !== 'scheduled')
       return [];
+    return this.eligibleStudents(db, season.id, now);
+  }
+
+  eligibleStudents(db: Transaction, seasonId: number, now: Date) {
     return db
       .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
       .from(season_memberships)
       .innerJoin(user, eq(season_memberships.user_id, user.id))
       .where(
         and(
-          this.activeMembership(season.id, now),
+          this.activeMembership(seasonId, now),
           sql`${user.banned} IS NOT TRUE`,
           or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
         ),
@@ -498,6 +515,7 @@ export class OutreachService {
         name: sql<string>`coalesce(${user.preferredName}, ${user.name})`,
         registeredAt: outreachRegistrations.registered_at,
         withdrawnAt: outreachRegistrations.withdrawn_at,
+        attendanceOutcome: outreachRegistrations.attendance_outcome,
         attendanceId: outreachRegistrations.attendance_id,
         checkedInAt: attendance.checked_in_at,
         checkedOutAt: attendance.checked_out_at,
@@ -573,12 +591,23 @@ export class OutreachService {
     now: Date,
     acceptedSwapId?: number,
   ) {
+    const source = acceptedSwapId === undefined ? 'individual' : 'swap';
     await tx
       .insert(outreachRegistrations)
-      .values({ event_id: eventId, user_id: userId, registered_at: now })
+      .values({
+        event_id: eventId,
+        user_id: userId,
+        registered_at: now,
+        registration_source: source,
+      })
       .onConflictDoUpdate({
         target: [outreachRegistrations.event_id, outreachRegistrations.user_id],
-        set: { registered_at: now, withdrawn_at: null },
+        set: {
+          registered_at: now,
+          withdrawn_at: null,
+          membership_id: null,
+          registration_source: source,
+        },
       });
     await tx
       .update(outreachSwaps)
@@ -603,7 +632,7 @@ export class OutreachService {
     return result?.count ?? 0;
   }
 
-  private async opportunity(tx: Transaction, id: number) {
+  async opportunity(tx: Transaction, id: number) {
     const [event] = await tx
       .select()
       .from(events)
@@ -612,7 +641,7 @@ export class OutreachService {
     return event;
   }
 
-  private transaction<T>(operation: (tx: Transaction, now: Date) => Promise<T>) {
+  transaction<T>(operation: (tx: Transaction, now: Date) => Promise<T>) {
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext('basecamp-season-dates'))`);
       await tx.execute(authorizationLock());
@@ -620,7 +649,7 @@ export class OutreachService {
     });
   }
 
-  private async requireStaff(tx: Transaction, actorId: string, now: Date) {
+  async requireStaff(tx: Transaction, actorId: string, now: Date) {
     const season = await this.currentSeason(tx, now);
     if (!season || !isStaff(await this.role(tx, actorId, season.id, now))) {
       throw new ForbiddenException('Only active mentors and Team Admins can manage outreach');
@@ -628,7 +657,7 @@ export class OutreachService {
     return season;
   }
 
-  private async currentSeason(tx: Transaction, now: Date) {
+  async currentSeason(tx: Transaction, now: Date) {
     const date = localDateInTimeZone(now, this.timeZone());
     const [season] = await tx
       .select()
@@ -638,7 +667,7 @@ export class OutreachService {
     return season;
   }
 
-  private async role(tx: Transaction, userId: string, seasonId: number, now: Date) {
+  async role(tx: Transaction, userId: string, seasonId: number, now: Date) {
     const [membership] = await tx
       .select({ role: season_memberships.role })
       .from(season_memberships)
@@ -654,7 +683,7 @@ export class OutreachService {
     return membership?.role;
   }
 
-  private activeMembership(seasonId: number, now: Date) {
+  activeMembership(seasonId: number, now: Date) {
     return and(
       eq(season_memberships.season_id, seasonId),
       eq(season_memberships.state, 'active'),
@@ -664,7 +693,7 @@ export class OutreachService {
     );
   }
 
-  private timeZone() {
+  timeZone() {
     return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

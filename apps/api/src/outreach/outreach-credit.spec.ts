@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { events } from '../database/schema/events.js';
-import { writeOutreachCredit } from './outreach-credit.js';
+import { reverseOutreachCredit, writeOutreachCredit } from './outreach-credit.js';
 
 const start = new Date('2026-11-01T12:00:00Z');
 const end = new Date('2026-11-01T15:00:00Z');
@@ -58,6 +58,7 @@ describe('outreach credit', () => {
     ).resolves.toEqual({ attendanceId: 9 });
     expect(insertValues.mock.calls).toEqual([
       [expect.objectContaining({ category: 'outreach', status: 'manual' })],
+      [expect.objectContaining({ after: { outcome: 'present', note: undefined } })],
       [expect.objectContaining({ action: 'record_created', reason: 'Verified' })],
     ]);
     expect(update).toHaveBeenCalledOnce();
@@ -81,6 +82,15 @@ describe('outreach credit', () => {
         before: expect.objectContaining({ checkedOutAt: before.checked_out_at.toISOString() }),
       }),
     );
+  });
+
+  it('requires a roll correction to credit an absent or excused volunteer', async () => {
+    for (const attendance_outcome of ['absent', 'excused']) {
+      const { tx } = setup([{ attendance_id: null, attendance_outcome }]);
+      await expect(
+        writeOutreachCredit(tx, 'mentor', 'student', event, now, input, false),
+      ).rejects.toThrow('present');
+    }
   });
 
   it('rejects unregistered participants, out-of-window times and duplicate records', async () => {
@@ -113,4 +123,39 @@ describe('outreach credit', () => {
       ),
     ).rejects.toThrow('already exists');
   });
+});
+
+describe('reversing credit after an attendance correction', () => {
+  it('zeros the recorded duration and audits the original and corrected times', async () => {
+    const { tx, update, insertValues } = setup([record]);
+    const set = vi.fn();
+    update.mockReturnValue({ set });
+    set.mockReturnValue({
+      where: () => ({ returning: async () => [{ ...record, checked_out_at: start }] }),
+    });
+    await reverseOutreachCredit(tx, 'mentor', 9, 'Marked absent');
+    expect(set).toHaveBeenCalledWith({ checked_out_at: start });
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attendance_id: 9,
+        actor_user_id: 'mentor',
+        subject_user_id: 'student',
+        reason: 'Marked absent',
+        before: expect.objectContaining({ checkedOutAt: end.toISOString() }),
+        after: expect.objectContaining({ checkedOutAt: start.toISOString() }),
+      }),
+    );
+  });
+
+  it.each([null, { ...record, category: 'meeting' }, { ...record, status: 'checked_out' }])(
+    'protects missing, meeting and non-manual records (case %#)',
+    async (row) => {
+      const { tx, update, insertValues } = setup(row ? [row] : []);
+      await expect(reverseOutreachCredit(tx, 'mentor', 9, 'Marked absent')).rejects.toThrow(
+        'Could not reverse',
+      );
+      expect(update).not.toHaveBeenCalled();
+      expect(insertValues).not.toHaveBeenCalled();
+    },
+  );
 });

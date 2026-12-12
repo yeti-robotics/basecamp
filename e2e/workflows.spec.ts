@@ -1028,3 +1028,402 @@ test('a mentor can decline a request without changing the student’s required h
   await expect(student.getByText('Declined', { exact: true })).toBeVisible();
   await expect(student.getByText('15 h required to date')).toBeVisible();
 });
+
+test('outreach programs publish weekly sessions with a standing roster and skip breaks', async ({
+  page,
+}) => {
+  await signIn(page, 'mentor', { returnTo: '/outreach' });
+  await page.getByRole('tab', { name: /Programs/ }).click();
+  await page.getByRole('button', { name: 'New program' }).click();
+  const name = 'Cedar Grove robotics club';
+  await page.getByLabel('Program name').fill(name);
+  await page.getByLabel('Partner').fill('Cedar Grove Elementary');
+  await page.getByLabel('Location', { exact: true }).fill('Media center');
+  await page.getByLabel('Program type').selectOption('school');
+  await page.getByRole('button', { name: 'Save program' }).click();
+
+  // Four Wednesdays starting next week, with the second one off.
+  const first = new Date();
+  first.setUTCDate(first.getUTCDate() + 7 + ((10 - first.getUTCDay()) % 7));
+  const week = (n: number) => new Date(+first + n * 7 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByRole('button', { name: 'Add schedule' }).click();
+  await page.getByLabel('Repeats').selectOption('weekly');
+  await page.getByLabel('Starts on').fill(week(0));
+  await page.getByLabel('Ends on').fill(week(3));
+  await page.getByRole('checkbox', { name: 'Wednesday' }).check();
+  await page.getByLabel('Start time').fill('15:00');
+  await page.getByLabel('End time').fill('17:00');
+  await page.getByLabel('Capacity').fill('2');
+  await page.getByRole('button', { name: 'Add break' }).click();
+  await page.getByLabel('Break name').fill('Teacher workday');
+  await page.getByLabel('Break starts').fill(week(1));
+  await page.getByLabel('Break ends').fill(week(1));
+  await page.getByRole('button', { name: 'Preview dates' }).click();
+  const publish = page.getByRole('button', { name: /Publish schedule/ });
+  await expect(publish).toBeVisible();
+  await expect(
+    page.getByRole('status').filter({ hasText: '3 sessions' }).getByRole('listitem'),
+  ).toHaveText([week(0), week(2), week(3)]);
+  const sessions = async () => {
+    const listing = await (await page.request.get('/api/outreach')).json();
+    return listing.opportunities.filter((item: { name: string }) => item.name === name);
+  };
+  expect(await sessions()).toHaveLength(0);
+  const publication = page.waitForRequest(
+    (request) => request.url().endsWith('/schedules') && request.method() === 'POST',
+  );
+  await publish.click();
+  await expect(page.getByText('0 of 2 volunteers')).toHaveCount(3);
+  const request = await publication;
+  const retry = await page.request.post(request.url(), { data: request.postDataJSON() });
+  expect(retry.ok(), await retry.text()).toBe(true);
+  const dates = await sessions();
+  expect(dates.map((s: { startsAt: string }) => s.startsAt.slice(0, 10))).toEqual([
+    week(0),
+    week(2),
+    week(3),
+  ]);
+
+  await page.getByRole('tab', { name: 'Roster' }).click();
+  await page.getByLabel('Student', { exact: true }).selectOption('credit-student');
+  await page.getByLabel('Starts on').fill(week(2));
+  await page.getByRole('button', { name: 'Add to roster' }).click();
+  await expect(
+    page.getByText('Credit Student', { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByRole('tab', { name: /Programs/ }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByText('0 of 2 volunteers')).toHaveCount(1);
+  await expect(page.getByText('1 of 2 volunteers')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Attendance' }).click();
+  await expect(page.getByText('4 open spots')).toBeVisible();
+
+  const future = await page.request.put(`/api/outreach/${dates[1].id}/roll`, {
+    data: { marks: [{ userId: 'credit-student', outcome: 'absent' }] },
+  });
+  expect(future.status()).toBe(409);
+  await page.getByRole('tab', { name: 'Schedule' }).click();
+  await page.getByRole('button', { name: 'Manage session' }).nth(1).click();
+  await page.getByLabel('Apply to').selectOption('following');
+  await expect(page.getByText(/2 sessions · 2 registrations/)).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Cancel sessions' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toHaveCount(2);
+  expect(await sessions()).toMatchObject([
+    { id: dates[0].id, status: 'scheduled' },
+    { id: dates[1].id, status: 'cancelled' },
+    { id: dates[2].id, status: 'cancelled' },
+  ]);
+});
+
+test('outreach attendance on mobile records substitutes, protects hours and corrects a single week', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setViewportSize(devices['Pixel 7'].viewport);
+  await signIn(page, 'mentor', { returnTo: '/outreach' });
+  const program = 'Ridgeview Robotics Club';
+  const listing = await (await page.request.get('/api/outreach')).json();
+  const [previous, latest] = listing.opportunities.filter(
+    (event: { name: string }) => event.name === program,
+  );
+  const roll = `/api/outreach/${latest.id}/roll`;
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(student, 'credit-student', { returnTo: '/outreach' });
+    const overview = `${process.env.API_INTERNAL_URL}/api/attendance/overview`;
+    const hours = async () => (await (await student.request.get(overview)).json()).hours.outreach;
+    const baseline = await hours();
+    const openAttendance = async () => {
+      await page.getByRole('tab', { name: /Programs/ }).click();
+      await page.getByRole('button', { name: program, exact: true }).click();
+      await page.getByRole('tab', { name: 'Attendance' }).click();
+      await page.getByLabel('Session to review').selectOption(String(latest.id));
+    };
+    await page.getByRole('tab', { name: /Programs/ }).click();
+    await page.getByRole('button', { name: program, exact: true }).click();
+    await page.getByRole('button', { name: 'Edit program' }).click();
+    await page.getByLabel('People reached').fill('14');
+    await page.getByRole('button', { name: 'Save program' }).click();
+    await page.getByRole('tab', { name: 'Attendance' }).click();
+    await page.getByLabel('Session to review').selectOption(String(latest.id));
+    await expect(page.getByText('Attendance needed for 2 sessions')).toBeVisible();
+    await page.getByRole('button', { name: 'Mark all present' }).click();
+    const participant = (name: string) => page.getByRole('group', { name, exact: true });
+    await participant('Correction Student').getByRole('button', { name: 'Absent' }).click();
+    await page.getByLabel('Substitute student').selectOption('export');
+    await page.getByRole('button', { name: 'Add substitute' }).click();
+    await participant('Export Student').getByRole('button', { name: 'Present' }).click();
+    await page.getByLabel('Session held').check();
+    await expect(page.getByLabel('People reached')).toHaveCount(0);
+    await page.getByLabel('Impact notes').fill('Students built a line-following robot');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await page.evaluate(() => window.innerWidth),
+    );
+    await page.getByRole('button', { name: 'Save and approve hours' }).click();
+    await expect(page.getByText('Attendance saved.')).toBeVisible();
+    expect(await hours()).toBe(baseline + 2);
+    await page.reload();
+    await openAttendance();
+    await expect(page.getByText('Attendance needed for 1 session')).toBeVisible();
+    await expect(page.getByText('4 volunteer hours')).toBeVisible();
+    await expect(page.getByText('14 people reached')).toBeVisible();
+    const matrix = page.getByRole('table', { name: 'Attendance matrix' });
+    const correction = matrix.getByRole('row', { name: /Correction Student/ });
+    await expect(correction).toContainText('Absent');
+    await expect(correction).toContainText('Unmarked');
+
+    const approved = await (await page.request.get(roll)).json();
+    const approvedId = approved.participants.find(
+      (person: { userId: string }) => person.userId === 'credit-student',
+    ).attendanceId;
+    expect(approvedId).toEqual(expect.any(Number));
+
+    // An authorized correction reverses the student's season credit, but never the substitute's.
+    await participant('Credit Student').getByRole('button', { name: 'Excused' }).click();
+    await page.getByLabel('Reason for changes').fill('Verified absence with the school');
+    await page.getByRole('button', { name: 'Save attendance', exact: true }).click();
+    await expect(matrix.getByRole('row', { name: /Credit Student/ })).toContainText('Excused');
+    await expect(page.getByText('2 volunteer hours')).toBeVisible();
+    expect(await hours()).toBe(baseline);
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export impact CSV' }).click();
+    const csv = await readFile(await (await downloading).path(), 'utf8');
+    expect(csv).toContain('"true","1","1","1","0","2","Students built a line-following robot"');
+    const audit = await (await page.request.get(roll)).json();
+    expect(audit.history).toContainEqual(
+      expect.objectContaining({
+        userId: 'credit-student',
+        actorName: 'Fixture Mentor',
+        reason: 'Verified absence with the school',
+      }),
+    );
+    const untouched = await (await page.request.get(`/api/outreach/${previous.id}/roll`)).json();
+    expect(untouched.participants).toHaveLength(2);
+    expect(untouched.participants).toMatchObject([{ outcome: null }, { outcome: null }]);
+
+    expect((await student.request.get(roll)).status()).toBe(403);
+    const forged = await student.request.put(roll, {
+      data: { marks: [{ userId: 'credit-student', outcome: 'present' }], approve: true },
+    });
+    expect(forged.status()).toBe(403);
+    const credit = await page.request.post(`/api/outreach/${latest.id}/participants/edit/credit`, {
+      data: {
+        checkedInAt: latest.startsAt,
+        checkedOutAt: latest.endsAt,
+        reason: 'Invalid credit for absence',
+      },
+    });
+    expect(credit.status()).toBe(409);
+    const restore = {
+      marks: [{ userId: 'credit-student', outcome: 'present' }],
+      reason: 'Verified the arrival log',
+      approve: true,
+    };
+    const stale = await page.request.put(roll, { data: { ...restore, version: approved.version } });
+    expect(stale.status()).toBe(409);
+    expect(await hours()).toBe(baseline);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const restored = await page.request.put(roll, { data: restore });
+      expect(restored.ok(), await restored.text()).toBe(true);
+    }
+    const final = await (await page.request.get(roll)).json();
+    expect(final.participants).toContainEqual(
+      expect.objectContaining({
+        userId: 'credit-student',
+        outcome: 'present',
+        attendanceId: approvedId,
+      }),
+    );
+    await page.getByLabel('Session to review').selectOption(String(previous.id));
+    await page.getByLabel('Session held').check();
+    await page.getByRole('button', { name: 'Save attendance', exact: true }).click();
+    await expect(page.getByText('2 sessions held')).toBeVisible();
+    await expect(page.getByText('14 people reached')).toBeVisible();
+    await page.getByRole('button', { name: 'All programs' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Season impact' }).getByText('14', { exact: true }),
+    ).toBeVisible();
+    expect(await hours()).toBe(baseline + 2);
+  } finally {
+    await student.close();
+  }
+});
+
+test('outreach mentorship protects the roster and respects a single-session swap after membership ends', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/outreach' });
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const replacement = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(replacement, 'mobile-student', { returnTo: '/api/events' });
+    const incoming = await (await replacement.request.get('/api/auth/get-session')).json();
+    await signIn(student, 'credit-student', { returnTo: '/outreach' });
+    const directory = '/api/outreach/programs';
+    const program = {
+      name: 'FTC mentoring',
+      type: 'mentorship',
+      partnerName: 'River Middle School',
+      firstProgram: 'FTC',
+      teamNumber: '12345',
+      location: 'Workshop',
+    };
+    expect((await student.request.post(directory, { data: program })).status()).toBe(403);
+    const created = await page.request.post(directory, { data: program });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = await created.json();
+    const path = `${directory}/${id}`;
+    const now = Date.now();
+    const day = (n: number) => new Date(now + n * 86_400_000).toISOString().slice(0, 10);
+    const range = { startsOn: day(7), endsOn: day(35) };
+    const roster = { ...range, role: 'regular', userId: 'credit-student' };
+    expect((await student.request.post(`${path}/roster`, { data: roster })).status()).toBe(403);
+    const member = await page.request.post(`${path}/roster`, { data: roster });
+    expect(member.status(), await member.text()).toBe(201);
+    const schedule = {
+      ...range,
+      days: [new Date(range.startsOn).getUTCDay()],
+      intervalWeeks: 2,
+      startsAt: '15:00',
+      endsAt: '17:00',
+      location: program.location,
+      capacity: 1,
+      leadMinutes: 60,
+    };
+    const publish = () => page.request.post(`${path}/schedules`, { data: schedule });
+    const published = await publish();
+    expect(await published.json()).toMatchObject({
+      dates: [day(7), day(21), day(35)],
+      published: 3,
+    });
+    const overlap = await page.request.post(`${path}/schedules`, {
+      data: { ...schedule, capacity: 2 },
+    });
+    expect(overlap.status()).toBe(409);
+    const extra = await page.request.post(`${path}/roster`, {
+      data: { ...roster, userId: 'export' },
+    });
+    expect(extra.status()).toBe(409);
+    const staffView = await (await page.request.get(directory)).json();
+    expect(
+      staffView.memberships.filter((m: { programId: number }) => m.programId === id),
+    ).toMatchObject([{ userId: roster.userId }]);
+    const privateView = await (await student.request.get(directory)).json();
+    expect(privateView).toMatchObject({ marks: [], memberships: [], students: [] });
+    expect(privateView.programs).toContainEqual(
+      expect.objectContaining({ id, teamNumber: '12345' }),
+    );
+    const sessions = async () => {
+      const listing = await (await student.request.get('/api/outreach')).json();
+      return listing.opportunities.filter((event: { programId: number }) => event.programId === id);
+    };
+    const [first, middle, last] = await sessions();
+    await student.reload();
+    const dates = student.getByRole('article').filter({ hasText: program.name });
+    await dates.first().getByRole('button', { name: 'View program' }).click();
+    await expect(student.getByRole('heading', { name: program.name })).toBeVisible();
+    const swapPanels = student.getByRole('region', { name: 'Swap requests' });
+    await expect(swapPanels).toHaveCount(3);
+    const session = swapPanels.nth(1);
+    await session.getByRole('button', { name: 'Request swap' }).click();
+    await session.getByLabel('Replacement').selectOption(incoming.user.id);
+    await session.getByRole('button', { name: 'Send swap request' }).click();
+    await expect(session.getByText(/Waiting for .* to accept/)).toBeVisible();
+    const end = await page.request.post(`${path}/roster/${(await member.json()).id}/end`);
+    expect(end.ok(), await end.text()).toBe(true);
+    const offers = await (await replacement.request.get('/api/outreach')).json();
+    const pending = offers.swaps.find(
+      (offer: { eventId: number; status: string }) =>
+        offer.eventId === middle.id && offer.status === 'pending',
+    );
+    expect(pending).toBeDefined();
+    const assigned = async (eventId: number) => {
+      const registrations = await (
+        await page.request.get(`/api/outreach/${eventId}/participants`)
+      ).json();
+      return registrations
+        .filter((p: { withdrawnAt: string | null }) => !p.withdrawnAt)
+        .map((p: { userId: string }) => p.userId);
+    };
+    expect(await assigned(middle.id)).toEqual([roster.userId]);
+    const accepted = await replacement.request.post(
+      `/api/outreach/${middle.id}/swaps/${pending.id}/accept`,
+    );
+    expect(accepted.ok(), await accepted.text()).toBe(true);
+    const moved = await page.request.post(`${path}/sessions/${first.id}`, {
+      data: { scope: 'one', cancel: false, date: day(8) },
+    });
+    expect(moved.ok(), await moved.text()).toBe(true);
+    const changed = await page.request.post(`${path}/sessions/${middle.id}`, {
+      data: { scope: 'all', cancel: false, location: 'Library' },
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    expect(await (await publish()).json()).toMatchObject({ published: 0 });
+    expect(await sessions()).toMatchObject([
+      {
+        id: first.id,
+        startsAt: expect.stringMatching(`^${day(8)}`),
+        registeredCount: 1,
+        location: program.location,
+      },
+      { id: middle.id, withdrawnAt: expect.any(String), registeredCount: 1, location: 'Library' },
+      { id: last.id, registeredCount: 1, location: 'Library' },
+    ]);
+    expect(await assigned(first.id)).toEqual([roster.userId]);
+    expect(await assigned(middle.id)).toEqual([incoming.user.id]);
+    expect(await assigned(last.id)).toEqual([roster.userId]);
+
+    // Ending the membership only affects newly published dates. Students can still opt in.
+    const additional = await page.request.post(`${path}/schedules`, {
+      data: { ...schedule, startsAt: '18:00', endsAt: '20:00' },
+    });
+    expect(additional.ok(), await additional.text()).toBe(true);
+    await student.reload();
+    await dates.first().getByRole('button', { name: 'View program' }).click();
+    const choices = student.getByRole('main').getByRole('checkbox');
+    await expect(choices).toHaveCount(3);
+    await expect(student.getByRole('tab', { name: 'Roster' })).toHaveCount(0);
+    await expect(student.getByRole('tab', { name: 'Attendance' })).toHaveCount(0);
+    await choices.first().check();
+    await choices.last().check();
+    await student.getByRole('button', { name: 'Sign up for selected dates (2)' }).click();
+    await expect(student.getByText('Registered', { exact: true })).toHaveCount(4);
+    expect(
+      (await sessions()).filter((s: { scheduleId: number }) => s.scheduleId !== first.scheduleId),
+    ).toMatchObject([{ registeredCount: 1 }, { registeredCount: 0 }, { registeredCount: 1 }]);
+    // Rejoining cannot reclaim an accepted swap. A separate offer expires when
+    // its proposed replacement now has a spot of their own on the same date.
+    const rejoin = await page.request.post(`${path}/roster`, {
+      data: { ...roster, startsOn: day(21), endsOn: day(21) },
+    });
+    expect(rejoin.ok(), await rejoin.text()).toBe(true);
+    expect(await assigned(middle.id)).toEqual([incoming.user.id]);
+    const offer = await student.request.post(`/api/outreach/${first.id}/swaps`, {
+      data: { incomingUserId: 'export' },
+    });
+    expect(offer.ok(), await offer.text()).toBe(true);
+    const expanded = await page.request.post(`${path}/sessions/${first.id}`, {
+      data: { scope: 'one', cancel: false, capacity: 2 },
+    });
+    expect(expanded.ok(), await expanded.text()).toBe(true);
+    const cover = await page.request.post(`${path}/roster`, {
+      data: { ...roster, userId: 'export', startsOn: day(8), endsOn: day(8) },
+    });
+    expect(cover.ok(), await cover.text()).toBe(true);
+    const listing = await (await student.request.get('/api/outreach')).json();
+    expect(listing.swaps).toContainEqual(
+      expect.objectContaining({ id: (await offer.json()).id, status: 'expired' }),
+    );
+    expect((await assigned(first.id)).sort()).toEqual(['credit-student', 'export']);
+    const paused = await page.request.put(path, { data: { ...program, status: 'paused' } });
+    expect(paused.ok(), await paused.text()).toBe(true);
+    expect((await publish()).status()).toBe(409);
+  } finally {
+    await Promise.all([student.close(), replacement.close()]);
+  }
+});

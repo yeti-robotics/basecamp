@@ -5,5 +5,6 @@ export * from './enums.js';
 export * from './events.js';
 export * from './outreach.js';
 export * from './procurement.js';
+export * from './programs.js';
 export * from './roster-audit.js';
 export * from './seasons.js';

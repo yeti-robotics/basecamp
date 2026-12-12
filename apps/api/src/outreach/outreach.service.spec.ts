@@ -123,6 +123,13 @@ describe('OutreachService', () => {
     );
   });
 
+  it('prevents standalone edits from bypassing program scheduling rules', async () => {
+    const scheduled = { ...event, outreach_program_id: 1, outreach_schedule_id: 2 };
+    const { service, tx } = setup([season], [staff], [staff], [scheduled], [{ count: 1 }]);
+    await expect(service.save('mentor', input, 4)).rejects.toThrow('outreach program');
+    expect(tx.set).not.toHaveBeenCalled();
+  });
+
   it('rejects a supervisor who is not active staff', async () => {
     const { service, tx } = setup([season], [staff], [student]);
     await expect(service.save('mentor', { ...input, supervisorUserId: 'student' })).rejects.toThrow(

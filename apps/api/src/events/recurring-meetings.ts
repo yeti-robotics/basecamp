@@ -57,7 +57,11 @@ function localTime(date: string, time: string, midnight: Date): Date {
   return new Date(instant);
 }
 
-export function expandMeetingSchedule(input: Partial<MeetingSchedule>, season: DateRange) {
+export function expandMeetingSchedule(
+  input: Partial<MeetingSchedule>,
+  season: DateRange,
+  intervalWeeks: 1 | 2 = 1,
+) {
   if (!Array.isArray(input.periods) || input.periods.length < 1 || input.periods.length > 12) {
     throw new BadRequestException('Add between 1 and 12 schedule periods');
   }
@@ -111,7 +115,10 @@ export function expandMeetingSchedule(input: Partial<MeetingSchedule>, season: D
 
     const priorMeetingCount = meetings.length;
     let hasMatchingDay = false;
-    for (let day = Date.parse(period.startsOn); day <= Date.parse(period.endsOn); day += dayMs) {
+    const firstDay = Date.parse(period.startsOn);
+    for (let day = firstDay; day <= Date.parse(period.endsOn); day += dayMs) {
+      // Count local calendar weeks before applying breaks or resolving times across DST.
+      if (Math.floor((day - firstDay) / (7 * dayMs)) % intervalWeeks !== 0) continue;
       const date = new Date(day);
       const times = period.times.filter((time) => time.days.includes(date.getUTCDay()));
       if (!times.length) continue;
