@@ -189,3 +189,55 @@ it('does not fetch absence details when access to the report is denied', async (
   expect(screen.getByText('This report is available to mentors and Team Admins.')).toBeVisible();
   expect(fetchApi).toHaveBeenCalledOnce();
 });
+
+it('shows the assigned attendance target without rounding a near miss up to a pass', async () => {
+  fetchApi.mockImplementation(async (input) => {
+    if (String(input).endsWith('/overview'))
+      return Response.json({
+        ...overview,
+        requirements: { track: 'member' },
+        progress: {
+          ...overview.progress,
+          completedMeetings: 3,
+          excusedMeetings: 0,
+          remainingSeconds: 1,
+        },
+        eligibility: {
+          eligible: false,
+          calculatedEligible: false,
+          override: null,
+          results: [
+            {
+              metric: 'attendance',
+              audience: 'member',
+              threshold: 75,
+              enabled: true,
+              operator: 'gte',
+              actual: 74.999,
+              met: false,
+            },
+          ],
+        },
+      });
+    if (String(input).endsWith('/absence-requests')) return Response.json(ownRequests);
+    return Response.json({ records: [], hasMore: false });
+  });
+  render(await MyAttendancePage({ searchParams: Promise.resolve({}) }));
+  const summary = screen.getByRole('region', { name: 'Competition eligibility' });
+  expect(summary).toHaveTextContent('Ineligible');
+  expect(screen.getByRole('region', { name: 'Meeting hours' })).toHaveTextContent(
+    '1 second behind',
+  );
+  expect(summary).toHaveTextContent('74.99% attended · 75% required');
+  expect(summary).not.toHaveTextContent('Admin override');
+});
+
+it('keeps a one-second shortfall visible in the behind-schedule report', async () => {
+  fetchApi
+    .mockResolvedValueOnce(
+      Response.json([{ ...learner, earned: 0.75, required: 0.75, behind: 1 / 3600 }]),
+    )
+    .mockResolvedValueOnce(Response.json([]));
+  render(await MemberProgressPage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText('1 second behind')).toBeVisible();
+});

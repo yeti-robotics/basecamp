@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { typographyVariants } from '@/components/ui/typography';
+import { getEligibilityAdminData } from '@/lib/eligibility-admin';
 import { requireMember } from '@/lib/require-member';
 import { getRosterView } from '@/lib/roster';
 import { RosterTable } from './RosterTable';
@@ -43,6 +44,10 @@ export default async function RosterPage({
     );
   }
 
+  const roster =
+    view.canManage && view.season && !view.season.readOnly && !view.selectedSeasonId
+      ? await getEligibilityAdminData('roster', view.season.id)
+      : null;
   const ownMember = view.ownMember
     ? { ...view.ownMember, name: session.user.name, image: session.user.image ?? null }
     : null;
@@ -51,6 +56,16 @@ export default async function RosterPage({
       {...view}
       ownMember={ownMember}
       viewerId={session.user.id}
+      eligibilityByUser={
+        roster
+          ? new Map(
+              roster.members.map((member) => [
+                member.userId,
+                { ...member.eligibility, noMeetings: member.noMeetings },
+              ]),
+            )
+          : null
+      }
       impersonatorId={session.canImpersonate ? session.user.id : undefined}
     />
   );

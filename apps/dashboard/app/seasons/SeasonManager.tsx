@@ -1,6 +1,7 @@
 'use client';
 
 import { CalendarDays, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,9 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { formatDateOnly } from '@/lib/dates';
+import type { Rule } from '@/lib/eligibility';
 import type { Season } from '@/lib/seasons';
+import { CompetitionRequirements } from './CompetitionRequirements';
 
 type SeasonManagerProps = {
   seasons: Season[];
@@ -18,6 +21,7 @@ type SeasonManagerProps = {
   canBootstrap: boolean;
   suggestedDates: { startsOn: string; endsOn: string };
   refresh?: () => void;
+  requirements?: { seasonId: number; rules: Rule[] | null };
 };
 
 export function SeasonManager({
@@ -27,6 +31,7 @@ export function SeasonManager({
   canBootstrap,
   suggestedDates,
   refresh,
+  requirements,
 }: SeasonManagerProps) {
   const router = useRouter();
   const [editor, setEditor] = useState<Season | 'new' | null>(null);
@@ -98,17 +103,34 @@ export function SeasonManager({
                     <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
                     {formatDateOnly(season.startsOn)} – {formatDateOnly(season.endsOn)}
                   </p>
-                  {canManage && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Edit ${season.name}`}
-                      disabled={!!editor}
-                      onClick={() => setEditor(season)}
-                    >
-                      Edit
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {canManage &&
+                      requirements &&
+                      season.id !== requirements.seasonId &&
+                      season.period !== 'past' && (
+                        <Button asChild variant="secondary" size="sm">
+                          <Link href={`/seasons?seasonId=${season.id}#requirements`}>
+                            Requirements
+                          </Link>
+                        </Button>
+                      )}
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Edit ${season.name}`}
+                        disabled={!!editor}
+                        onClick={() => setEditor(season)}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {canManage && season.id === requirements?.seasonId && (
+                <div className="px-5 pb-5">
+                  <CompetitionRequirements seasonId={season.id} rules={requirements.rules} />
                 </div>
               )}
             </div>

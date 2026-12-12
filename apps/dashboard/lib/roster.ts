@@ -19,6 +19,7 @@ export interface RosterMember {
   image: string | null;
   role: 'team_admin' | 'mentor' | 'student_leader' | 'student';
   studentExperience: 'rookie' | 'veteran' | null;
+  leadershipAtStart?: boolean;
   state: 'active' | 'removed';
   suspended?: boolean;
   joinedAt?: string | Date;

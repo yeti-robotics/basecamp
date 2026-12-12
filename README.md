@@ -57,6 +57,12 @@ pnpm db:seed --admin-discord-id '<discord-user-id>'
 
 Open **Roster** to search, filter, and manage the demo members. Use the plain seed command if you already have the access you need. You can rerun it after migrations or when a new season starts. [Seed command details](apps/api/README.md#database-maintenance)
 
+### Manage competition eligibility
+
+Team Admins can open **Seasons** to edit outreach hours and attendance percentages for the current or an upcoming season. Disable a rule to exclude it from eligibility. New seasons copy the previous season’s settings when created. If someone else saves a change while you edit, reload and review their changes before trying again.
+
+Students see their progress on the dashboard. Basecamp checks attendance before rounding hours for display. On the current **Roster**, Team Admins can review a student’s results, record an override with a reason, or restore calculated eligibility. Use **Edit member → Leader at season start** to correct an initial assignment. Leave it unchecked for a midseason promotion. [How eligibility is calculated](CONTEXT.md#competition-eligibility)
+
 ### View as a roster member locally
 
 Sign in with the maintainer’s Discord account so Basecamp creates the user. In your **local** database, approve that account by its Basecamp user ID. The maintainer also needs current Mentor or Team Admin access to open the roster.

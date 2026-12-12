@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, gte, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
-import { attendance, hour_requirements } from '../database/schema/attendance.js';
-import { events } from '../database/schema/events.js';
+import { hour_requirements } from '../database/schema/attendance.js';
 import { season_memberships, seasons } from '../database/schema/seasons.js';
+import { loadOverrides, loadRules } from '../seasons/requirements.js';
 import { getRequirementStatus } from './attendance.repository.js';
-import { calculateMeetingProgress, calculateRecordedHours } from './attendance-progress.js';
-import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
-import { visibleAttendance } from './attendance-records.service.js';
+import { scheduledMeetingEvents } from './attendance-queries.js';
+import { activeMembership, attendanceHistory, evaluateProgress } from './eligibility.js';
 
 type AttendanceRecord = {
   id: number;
@@ -50,48 +49,18 @@ export class AttendanceOverviewService {
         season: null,
         hours: { meeting: 0, outreach: 0, total: 0 },
         requirements: null,
+        eligibility: null,
         progress: null,
         recentActivity: [],
       };
     }
 
     const [records, memberships, meetings] = await Promise.all([
-      db
-        .select({
-          id: attendance.id,
-          category: attendance.category,
-          checkedInAt: attendance.checked_in_at,
-          checkedOutAt: attendance.checked_out_at,
-          eventId: attendance.event_id,
-          status: attendance.status,
-          name: events.name,
-          eventStatus: events.status,
-        })
-        .from(attendance)
-        .leftJoin(events, eq(attendance.event_id, events.id))
-        .where(
-          and(
-            eq(attendance.user_id, userId),
-            visibleAttendance,
-            attendanceThroughDate(season.started_at, now),
-          ),
-        )
-        .orderBy(desc(attendance.checked_in_at), desc(attendance.id)),
+      attendanceHistory(db, [userId], season.started_at, now),
       db
         .select()
         .from(season_memberships)
-        .where(
-          and(
-            eq(season_memberships.user_id, userId),
-            eq(season_memberships.season_id, season.id),
-            eq(season_memberships.state, 'active'),
-            lte(season_memberships.started_at, now),
-            or(isNull(season_memberships.ended_at), gt(season_memberships.ended_at, now)),
-            lte(season_memberships.joined_at, now),
-            or(isNull(season_memberships.removed_at), gt(season_memberships.removed_at, now)),
-          ),
-        )
-        .orderBy(desc(season_memberships.started_at))
+        .where(and(eq(season_memberships.user_id, userId), activeMembership(season.id, now)))
         .limit(1),
       scheduledMeetingEvents(db, season.id),
     ]);
@@ -100,50 +69,47 @@ export class AttendanceOverviewService {
     const isStudent = membership?.role === 'student' || membership?.role === 'student_leader';
     const requirementStatus = isStudent && membership ? getRequirementStatus(membership) : null;
 
-    const requirements = requirementStatus
-      ? await db
-          .select()
-          .from(hour_requirements)
-          .where(
-            and(
-              eq(hour_requirements.season_id, season.id),
-              eq(hour_requirements.status, requirementStatus),
+    const [rules, overrides, meetingTargets] = requirementStatus
+      ? await Promise.all([
+          loadRules(db, season.id),
+          loadOverrides(db, season.id, userId),
+          db
+            .select()
+            .from(hour_requirements)
+            .where(
+              and(
+                eq(hour_requirements.season_id, season.id),
+                eq(hour_requirements.status, requirementStatus),
+                eq(hour_requirements.category, 'meeting'),
+              ),
             ),
-          )
-      : [];
-    const requiredHours = (category: 'meeting' | 'outreach', isLeader: boolean) =>
-      requirements.find((row) => row.category === category && row.is_leader === isLeader)
-        ?.required_hours ?? null;
-    const meetingRequirements = {
-      member: requiredHours('meeting', false),
-      leadership: requiredHours('meeting', true),
-    };
-    // Student Leaders are measured against the leadership meeting target.
-    const track = membership?.role === 'student_leader' ? 'leadership' : 'member';
+        ])
+      : ([[], new Map<string, boolean | null>(), []] as const);
 
-    const hours = calculateRecordedHours(records, season.started_at, now);
-    const progress = calculateMeetingProgress(meetings, records, now);
-
+    const { hours, progress, track, eligibility } = evaluateProgress(
+      membership,
+      records,
+      meetings,
+      season.started_at,
+      now,
+      rules,
+      overrides.get(userId) ?? null,
+    );
     return {
       season: { id: season.id, name: season.name },
       hours,
       requirements: membership
         ? {
-            meeting: isStudent ? meetingRequirements[track] : null,
-            outreach: isStudent
-              ? (requiredHours('outreach', false) ??
-                (requirementStatus === 'rookie'
-                  ? 50
-                  : requirementStatus === 'veteran'
-                    ? 100
-                    : null))
-              : null,
+            meeting:
+              meetingTargets.find((row) => row.is_leader === (track === 'leadership'))
+                ?.required_hours ?? null,
+            outreach:
+              eligibility?.results.find((rule) => rule.metric === 'outreach')?.threshold ?? null,
             track,
           }
         : null,
-      progress: isStudent
-        ? progress
-        : { ...progress, expectedHours: { member: null, leadership: null } },
+      eligibility,
+      progress,
       recentActivity: records.slice(0, 5).map((record) => ({
         id: record.id,
         category: record.category,

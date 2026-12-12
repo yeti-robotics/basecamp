@@ -28,6 +28,7 @@ export interface RosterMember {
   image: string | null;
   role: string;
   studentExperience: string | null;
+  leadershipAtStart: boolean;
   state: string;
   suspended: boolean | null;
   joinedAt: Date;
@@ -42,6 +43,7 @@ interface RosterOptions {
 export interface MembershipCorrection {
   role: SeasonRole;
   studentExperience?: StudentExperience | null;
+  leadershipAtStart?: boolean;
 }
 
 type RosterTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
@@ -201,6 +203,11 @@ export class RosterService {
     now = new Date(),
   ) {
     this.validateCorrection(input);
+    if (input.leadershipAtStart !== undefined) {
+      throw new BadRequestException(
+        'Only the current season allows leadership classification corrections',
+      );
+    }
     const localToday = localDateInTimeZone(now, this.timeZone());
     return this.database.db.transaction(async (tx) => {
       await tx.execute(authorizationLock());
@@ -323,7 +330,13 @@ export class RosterService {
     }
     const [updated] = await tx
       .update(season_memberships)
-      .set({ role: assignment.role, student_experience: assignment.studentExperience })
+      .set({
+        role: assignment.role,
+        student_experience: assignment.studentExperience,
+        ...(input.leadershipAtStart === undefined
+          ? {}
+          : { leadership_at_start: input.leadershipAtStart }),
+      })
       .where(eq(season_memberships.id, membershipId))
       .returning();
     if (before.role === 'team_admin' && assignment.role !== 'team_admin') {
@@ -348,6 +361,15 @@ export class RosterService {
     if (!input || !roles.includes(input.role)) {
       throw new BadRequestException('Choose a valid season role');
     }
+    if (
+      input.leadershipAtStart !== undefined &&
+      (typeof input.leadershipAtStart !== 'boolean' ||
+        (input.role !== 'student' && input.role !== 'student_leader'))
+    ) {
+      throw new BadRequestException(
+        'Starting leadership must be a boolean for a student assignment',
+      );
+    }
     if (input.role === 'student' || input.role === 'student_leader') {
       if (input.studentExperience !== 'rookie' && input.studentExperience !== 'veteran') {
         throw new BadRequestException('Student roles require Rookie or Veteran experience');
@@ -365,6 +387,7 @@ export class RosterService {
     return {
       role: membership.role,
       studentExperience: membership.student_experience,
+      leadershipAtStart: membership.leadership_at_start,
       state: membership.state,
       removedAt: membership.removed_at,
     };
@@ -396,6 +419,7 @@ export class RosterService {
         }),
         role: season_memberships.role,
         studentExperience: season_memberships.student_experience,
+        leadershipAtStart: season_memberships.leadership_at_start,
         state: season_memberships.state,
         suspended: user.banned,
         joinedAt: season_memberships.joined_at,

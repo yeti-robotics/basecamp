@@ -34,7 +34,9 @@ export function formatAttendanceReadError(error: Error): string {
   }
 }
 
-export function formatAttendanceOverview(overview: AttendanceOverview): string {
+export function formatAttendanceOverview(
+  overview: Omit<AttendanceOverview, 'eligibility'>,
+): string {
   if (!overview.season) {
     return 'There is no active season. Contact a Team Admin for assistance.';
   }
@@ -57,24 +59,27 @@ export function formatAttendanceOverview(overview: AttendanceOverview): string {
 
     if (expected === null) {
       lines.push('No meeting-hour requirement is configured for you.');
-    } else if (expected === 0) {
+    } else if (expected === 0 && !progress.remainingSeconds) {
       lines.push('No meeting hours are required yet.');
     } else {
-      const percentage = (hours.meeting / expected) * 100;
-      const remaining = Math.max(0, expected - hours.meeting);
+      const remaining = progress.remainingSeconds;
+      const percentage = expected ? (hours.meeting / expected) * 100 : 100;
+      const displayPercentage = remaining && percentage >= 99.95 ? '<100' : percentage.toFixed(1);
 
       const goalName = requirements.track === 'leadership' ? 'Student Leader' : 'Student';
 
       lines.push(
         `**Expected hours to date:** ${formatHours(expected)}`,
         `**Requirement:** ${goalName}`,
-        `**Progress:** ${percentage.toFixed(1)}%`,
+        `**Progress:** ${displayPercentage}%`,
       );
 
       if (remaining === 0) {
         lines.push('✅ You have met your attendance goal to date.');
+      } else if (remaining < 60) {
+        lines.push(`${remaining} ${remaining === 1 ? 'second' : 'seconds'} remaining`);
       } else {
-        lines.push(`**Hours remaining:** ${formatHours(remaining)}`);
+        lines.push(`**Hours remaining:** ${formatHours(remaining / 3600)}`);
       }
     }
 
@@ -90,7 +95,9 @@ export function formatAttendanceOverview(overview: AttendanceOverview): string {
     lines.push('Meeting progress is not available yet.');
   }
 
-  const hasOpenSession = recentActivity.some((record) => record.checkedOutAt === null);
+  const hasOpenSession = recentActivity.some(
+    (record: AttendanceOverview['recentActivity'][number]) => record.checkedOutAt === null,
+  );
 
   lines.push(
     '',

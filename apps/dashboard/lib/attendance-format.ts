@@ -26,3 +26,9 @@ export function formatDuration(milliseconds: number, zeroUnit = 'min') {
 export function formatAttendanceHours(hours: number) {
   return formatDuration(hours * hourMs, 'h');
 }
+
+export function formatBehind(hours: number, unit: 'h' | 'hrs' = 'h') {
+  const seconds = Math.round(hours * 3600);
+  if (seconds < 60) return `${seconds} ${seconds === 1 ? 'second' : 'seconds'} behind`;
+  return `${unit === 'hrs' ? hours.toFixed(2) : Number(hours.toFixed(2))} ${unit} behind`;
+}

@@ -13,8 +13,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { RosterEligibility } from '@/lib/eligibility';
 import { displayName, memberLabel, secondaryName } from '@/lib/member-name';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { EligibilitySummary, OverrideEditor } from './CompetitionEligibility';
 import { fitViewport } from './fit-viewport';
 import { MemberAvatar } from './MemberAvatar';
 import { roleLabels } from './roster-utils';
@@ -29,10 +31,13 @@ type AssignmentEditorProps = {
   members: RosterMember[];
   season: RosterSeason;
   viewerId?: string;
-  onClose: (savedCount?: number) => void;
+  eligibility?: RosterEligibility;
+  onClose: (savedCount?: number | 'decision') => void;
 };
 
-type Change = Pick<RosterMember, 'role' | 'studentExperience'> & { member: RosterMember };
+type Change = Pick<RosterMember, 'role' | 'studentExperience' | 'leadershipAtStart'> & {
+  member: RosterMember;
+};
 
 function isStudent(role: Role | '') {
   return role === 'student' || role === 'student_leader';
@@ -42,14 +47,18 @@ function changedAssignments(
   members: RosterMember[],
   role: Role | '',
   experience?: Experience,
+  leadershipAtStart?: boolean,
 ): Change[] {
   if (!role) return [];
   return members.flatMap((member) => {
     const studentExperience = isStudent(role)
       ? (experience ?? member.studentExperience ?? 'rookie')
       : null;
-    if (role === member.role && studentExperience === member.studentExperience) return [];
-    return [{ member, role, studentExperience }];
+    const correction =
+      leadershipAtStart !== undefined && leadershipAtStart !== (member.leadershipAtStart ?? false);
+    if (role === member.role && studentExperience === member.studentExperience && !correction)
+      return [];
+    return [{ member, role, studentExperience, ...(correction ? { leadershipAtStart } : {}) }];
   });
 }
 
@@ -114,6 +123,9 @@ function PendingChanges({ changes, bulk }: { changes: Change[]; bulk: boolean })
             <p>
               {roleLabels[member.role]} → {roleLabels[role]}
             </p>
+          )}
+          {first.leadershipAtStart !== undefined && (
+            <p>Attendance target → {first.leadershipAtStart ? 'Leadership' : 'Member'}</p>
           )}
           {member.studentExperience !== studentExperience && (
             <p>
@@ -218,10 +230,18 @@ function SaveErrors({ errors, bulk }: { errors: Failure[]; bulk: boolean }) {
   );
 }
 
-export function AssignmentEditor({ members, season, viewerId, onClose }: AssignmentEditorProps) {
+export function AssignmentEditor({
+  members,
+  season,
+  viewerId,
+  eligibility,
+  onClose,
+}: AssignmentEditorProps) {
   const single = members.length === 1 ? members[0] : undefined;
   const [role, setRole] = useState<Role | ''>(single?.role ?? '');
   const [experience, setExperience] = useState<Experience>(single?.studentExperience ?? 'rookie');
+  const [leadershipAtStart, setLeadershipAtStart] = useState(single?.leadershipAtStart ?? false);
+  const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(new Set<number>());
@@ -229,11 +249,30 @@ export function AssignmentEditor({ members, season, viewerId, onClose }: Assignm
   const returnFocus = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const remaining = members.filter((member) => !saved.has(member.id));
-  const changes = changedAssignments(remaining, role, single ? experience : undefined);
+  const showClassification = single && !season.readOnly && isStudent(role);
+  const changes = changedAssignments(
+    remaining,
+    role,
+    single ? experience : undefined,
+    showClassification ? leadershipAtStart : undefined,
+  );
+  async function saveDecision(eligible: boolean | null, reason: string) {
+    if (!single || saving || changes.length) return;
+    setSaving(true);
+    const message = await saveRosterChange('/api/eligibility/override', 'PUT', {
+      seasonId: season.id,
+      userId: single.userId,
+      eligible,
+      reason,
+    });
+    setSaving(false);
+    if (message) setErrors([{ member: single, message }]);
+    else onClose('decision');
+  }
 
   function close() {
     if (saving) return;
-    if (!changes.length) return onClose(saved.size);
+    if (!changes.length && !decisionDirty) return onClose(saved.size);
     const active = document.activeElement;
     returnFocus.current =
       active instanceof HTMLElement && active.closest('[role="dialog"]') ? active : cancel.current;
@@ -293,7 +332,7 @@ export function AssignmentEditor({ members, season, viewerId, onClose }: Assignm
                   Role
                 </Label>
                 <Select
-                  disabled={saving}
+                  disabled={saving || decisionDirty}
                   value={role}
                   onValueChange={(value) => {
                     setRole(value as Role);
@@ -319,7 +358,7 @@ export function AssignmentEditor({ members, season, viewerId, onClose }: Assignm
                       Experience
                     </Label>
                     <Select
-                      disabled={saving}
+                      disabled={saving || decisionDirty}
                       value={experience}
                       onValueChange={(value) => {
                         setExperience(value as Experience);
@@ -340,7 +379,41 @@ export function AssignmentEditor({ members, season, viewerId, onClose }: Assignm
                     Students keep their experience. Members without experience start as Rookie.
                   </p>
                 ))}
+              {showClassification && (
+                <div className="space-y-1">
+                  <Label className="text-sm font-normal">
+                    <input
+                      type="checkbox"
+                      checked={leadershipAtStart}
+                      disabled={saving || decisionDirty}
+                      onChange={(event) => {
+                        setLeadershipAtStart(event.target.checked);
+                        setErrors([]);
+                      }}
+                      aria-describedby="leadership-help"
+                      className="size-4 accent-primary"
+                    />
+                    Leader at season start
+                  </Label>
+                  <p id="leadership-help" className="text-xs leading-5 text-muted-foreground">
+                    Applies the leadership attendance target. Leave unchecked for midseason
+                    promotions.
+                  </p>
+                </div>
+              )}
             </div>
+            {single && eligibility && !changes.length && (
+              <section className="space-y-3 border-t py-4">
+                <h3 className="font-semibold">Competition eligibility</h3>
+                <EligibilitySummary eligibility={eligibility} />
+                <OverrideEditor
+                  eligibility={eligibility}
+                  saving={saving}
+                  onDirty={setDecisionDirty}
+                  onSave={saveDecision}
+                />
+              </section>
+            )}
             <div aria-live="polite" className="space-y-1">
               {saved.size > 0 && <p>{saved.size} saved. Only remaining members will be updated.</p>}
               {role && <PendingChanges changes={changes} bulk={!single} />}
@@ -367,7 +440,7 @@ export function AssignmentEditor({ members, season, viewerId, onClose }: Assignm
               >
                 <AlertDialog.Title className="font-semibold">Discard changes?</AlertDialog.Title>
                 <AlertDialog.Description className="mt-2 text-sm text-muted-foreground">
-                  You’ll lose any unsaved changes to this season’s assignments.
+                  You’ll lose any unsaved changes for this season.
                 </AlertDialog.Description>
                 <div className="mt-5 flex flex-wrap justify-end gap-2">
                   <AlertDialog.Cancel asChild>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultRules } from '../seasons/requirements.js';
 import {
   calculateMeetingProgress,
   calculateRecordedHours,
@@ -109,9 +110,10 @@ describe('calculateMeetingProgress', () => {
         }),
       ],
       now,
+      defaultRules,
     );
 
-    expect(progress).toEqual({
+    expect(progress).toMatchObject({
       completedMeetings: 3,
       attendedMeetings: 1,
       excusedMeetings: 1,
@@ -123,7 +125,7 @@ describe('calculateMeetingProgress', () => {
   });
 
   it('applies the member and student leader percentages to completed required hours', () => {
-    const progress = calculateMeetingProgress([tuesday, thursday], [], now);
+    const progress = calculateMeetingProgress([tuesday, thursday], [], now, defaultRules);
 
     expect(progress.expectedHours).toEqual({ member: 4.5, leadership: 5.1 });
     expect(progress.missedMeetings).toBe(2);
@@ -140,6 +142,7 @@ describe('calculateMeetingProgress', () => {
       [tuesday, extra, nextTuesday],
       [extraAttendance],
       now,
+      defaultRules,
     );
 
     expect(progress).toMatchObject({
@@ -154,11 +157,11 @@ describe('calculateMeetingProgress', () => {
   });
 
   it('expects nothing before any meetings are scheduled or finished', () => {
-    expect(calculateMeetingProgress([], [], now).expectedHours).toEqual({
+    expect(calculateMeetingProgress([], [], now, defaultRules).expectedHours).toEqual({
       member: 0,
       leadership: 0,
     });
-    expect(calculateMeetingProgress([nextTuesday], [], now)).toMatchObject({
+    expect(calculateMeetingProgress([nextTuesday], [], now, defaultRules)).toMatchObject({
       completedMeetings: 0,
       expectedHours: { member: 0, leadership: 0 },
     });

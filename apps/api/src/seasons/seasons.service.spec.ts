@@ -41,7 +41,9 @@ function makeService(adminAccess = access as unknown as AccessService) {
 
 function transaction(overlapping: unknown[] = [], result = season) {
   const returning = vi.fn().mockResolvedValue([result]);
-  const insertValues = vi.fn().mockReturnValue({ returning });
+  const insertValues = vi
+    .fn()
+    .mockReturnValue({ returning, onConflictDoNothing: () => ({ returning }) });
   const tx = {
     execute: vi.fn().mockResolvedValue(undefined),
     select: vi.fn().mockReturnValue(query(overlapping)),
@@ -86,12 +88,45 @@ describe('SeasonsService', () => {
   });
 
   it('creates an adjacent season and keeps local midnight bounds in the legacy timestamps', async () => {
-    const { tx, returning } = transaction([]);
+    const { insertValues } = transaction([]);
     await expect(
       makeService().create({ startsOn: season.startsOn, endsOn: season.endsOn }, 'admin'),
     ).resolves.toEqual(season);
-    expect(returning).toHaveBeenCalledOnce();
-    expect(tx.insert).toHaveBeenCalledTimes(2);
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        started_at: new Date('2027-05-15T04:00:00Z'),
+        ended_at: new Date('2028-05-15T04:00:00Z'),
+      }),
+    );
+    expect(insertValues).toHaveBeenCalledWith([
+      expect.objectContaining({ audience: 'rookie', threshold: 50 }),
+      expect.objectContaining({ audience: 'veteran', threshold: 100 }),
+      expect.objectContaining({ audience: 'member', threshold: 75 }),
+      expect.objectContaining({ audience: 'leadership', threshold: 85 }),
+    ]);
+  });
+
+  it('copies the preceding season’s adjusted and disabled rules to an independent set', async () => {
+    const { tx, insertValues, returning } = transaction();
+    const rules = [
+      { metric: 'outreach', audience: 'rookie', operator: 'gte', threshold: 56, enabled: true },
+      { metric: 'outreach', audience: 'veteran', operator: 'gte', threshold: 105, enabled: false },
+      { metric: 'attendance', audience: 'member', operator: 'gte', threshold: 70, enabled: true },
+      {
+        metric: 'attendance',
+        audience: 'leadership',
+        operator: 'gte',
+        threshold: 90,
+        enabled: true,
+      },
+    ];
+    tx.select
+      .mockReturnValueOnce(query([]))
+      .mockReturnValueOnce(query([{ id: 3 }]))
+      .mockReturnValueOnce(query(rules));
+    returning.mockResolvedValueOnce([season]).mockResolvedValueOnce([{ id: 12 }]);
+    await makeService().create(season, 'admin');
+    expect(insertValues).toHaveBeenCalledWith(rules.map((rule) => ({ ...rule, set_id: 12 })));
   });
 
   it('allows an authorized first-admin bootstrap to create the season in the same transaction', async () => {
@@ -125,7 +160,6 @@ describe('SeasonsService', () => {
       .mockReturnValueOnce(query([admin]));
 
     await expect(makeService(adminAccess).create(season, 'admin')).resolves.toEqual(season);
-    expect(tx.insert).toHaveBeenCalledTimes(2);
   });
 
   it.each(['create', 'update'] as const)(

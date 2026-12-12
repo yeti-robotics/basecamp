@@ -1,3 +1,4 @@
+import type { Rule } from '../seasons/requirements.js';
 import { EXPIRED_SESSION_THRESHOLD_MS, MS_PER_HOUR } from './attendance.constants.js';
 
 /** A non-cancelled event in the season that counts toward meeting hours. */
@@ -26,15 +27,16 @@ export interface MeetingProgress {
   missedMeetings: number;
   completedMeetingHours: number;
   scheduledMeetingHours: number;
-  expectedHours: { member: number; leadership: number };
+  eligibleMilliseconds: number;
+  expectedHours: { member: number | null; leadership: number | null };
 }
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function hoursBetween(start: Date, end: Date): number {
-  return Math.max(0, (end.getTime() - start.getTime()) / MS_PER_HOUR);
+function meetingDuration(meeting: ProgressMeeting): number {
+  return Math.max(0, meeting.endsAt.getTime() - meeting.startsAt.getTime());
 }
 
 // An open sign-in is treated as lasting until it would expire, so a forgotten sign-out
@@ -82,11 +84,7 @@ export function meetingOutcome(
  * Open sessions remain uncredited until they are signed out or receive the existing
  * forgotten-sign-out credit.
  */
-export function calculateRecordedHours(
-  records: ProgressRecord[],
-  start: Date,
-  end: Date,
-): { meeting: number; outreach: number; total: number } {
+export function calculateRecordedTime(records: ProgressRecord[], start: Date, end: Date) {
   const totalFor = (category: ProgressRecord['category']) => {
     const intervals = records
       .filter(
@@ -114,54 +112,69 @@ export function calculateRecordedHours(
       }
     }
     if (current) milliseconds += current.end - current.start;
-    return round2(milliseconds / MS_PER_HOUR);
+    return milliseconds;
   };
 
   const meeting = totalFor('meeting');
   const outreach = totalFor('outreach');
+  return { meeting, outreach };
+}
+
+export function displayHours(time: ReturnType<typeof calculateRecordedTime>) {
+  const meeting = round2(time.meeting / MS_PER_HOUR);
+  const outreach = round2(time.outreach / MS_PER_HOUR);
   return { meeting, outreach, total: round2(meeting + outreach) };
+}
+
+export function calculateRecordedHours(records: ProgressRecord[], start: Date, end: Date) {
+  return displayHours(calculateRecordedTime(records, start, end));
 }
 
 /**
  * Compares a member's meeting attendance with required meetings completed so far this season.
  * Optional extra meetings add recorded hours but do not change required pace. Excused required
- * meetings are removed before applying the 75% member and 85% student leader targets.
+ * meetings are removed before applying the season's member and student leader targets.
  */
 export function calculateMeetingProgress(
   meetings: ProgressMeeting[],
   records: ProgressRecord[],
   now: Date,
+  rules: readonly Rule[],
 ): MeetingProgress {
   const requiredMeetings = meetings.filter((meeting) => meeting.required);
   const completed = requiredMeetings.filter((meeting) => meeting.endsAt <= now);
-  const scheduledMeetingHours = requiredMeetings.reduce(
-    (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
+  const scheduledTime = requiredMeetings.reduce(
+    (total, meeting) => total + meetingDuration(meeting),
     0,
   );
-  const completedMeetingHours = completed.reduce(
-    (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
-    0,
-  );
+  const completedTime = completed.reduce((total, meeting) => total + meetingDuration(meeting), 0);
   const outcomes = completed.map((meeting) => ({
     status: meetingOutcome(meeting, records),
-    hours: hoursBetween(meeting.startsAt, meeting.endsAt),
+    duration: meetingDuration(meeting),
   }));
-  const excusedHours = outcomes.reduce(
-    (total, outcome) => total + (outcome.status === 'excused' ? outcome.hours : 0),
+  const eligibleMilliseconds = outcomes.reduce(
+    (total, outcome) => total + (outcome.status === 'excused' ? 0 : outcome.duration),
     0,
   );
-  const eligibleHours = completedMeetingHours - excusedHours;
+
+  function expectedHours(audience: 'member' | 'leadership') {
+    const rule = rules.find(
+      (rule) => rule.enabled && rule.metric === 'attendance' && rule.audience === audience,
+    );
+    return rule ? round2((eligibleMilliseconds * rule.threshold) / (100 * MS_PER_HOUR)) : null;
+  }
 
   return {
     completedMeetings: completed.length,
     attendedMeetings: outcomes.filter((outcome) => outcome.status === 'attended').length,
     excusedMeetings: outcomes.filter((outcome) => outcome.status === 'excused').length,
     missedMeetings: outcomes.filter((outcome) => outcome.status === 'missed').length,
-    completedMeetingHours: round2(completedMeetingHours),
-    scheduledMeetingHours: round2(scheduledMeetingHours),
+    completedMeetingHours: round2(completedTime / MS_PER_HOUR),
+    scheduledMeetingHours: round2(scheduledTime / MS_PER_HOUR),
+    eligibleMilliseconds,
     expectedHours: {
-      member: round2(eligibleHours * 0.75),
-      leadership: round2(eligibleHours * 0.85),
+      member: expectedHours('member'),
+      leadership: expectedHours('leadership'),
     },
   };
 }

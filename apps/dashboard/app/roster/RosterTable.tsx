@@ -27,9 +27,11 @@ import {
 import { typographyVariants } from '@/components/ui/typography';
 import { downloadCsv } from '@/lib/csv';
 import { formatDateOnly } from '@/lib/dates';
+import type { RosterEligibility } from '@/lib/eligibility';
 import { displayName, secondaryName } from '@/lib/member-name';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
 import { AssignmentEditor } from './AssignmentEditor';
+import { EligibilityStatus } from './CompetitionEligibility';
 import { MemberActions } from './MemberActions';
 import { MemberAvatar } from './MemberAvatar';
 import { RosterToolbar } from './RosterToolbar';
@@ -42,6 +44,7 @@ import {
 } from './roster-utils';
 
 type RosterTableProps = {
+  eligibilityByUser?: Map<string, RosterEligibility> | null;
   season: RosterSeason | null;
   members: RosterMember[];
   ownMember: RosterMember | null;
@@ -114,6 +117,7 @@ function MemberIdentity({ member }: { member: RosterMember }) {
 
 function MemberRow({
   member,
+  eligibility,
   season,
   canManage,
   impersonatorId,
@@ -126,6 +130,7 @@ function MemberRow({
   onSuccess,
 }: {
   member: RosterMember;
+  eligibility?: RosterEligibility;
   season: RosterSeason;
   canManage: boolean;
   impersonatorId?: string;
@@ -186,6 +191,7 @@ function MemberRow({
             <MemberIdentity member={member} />
           </div>
         )}
+        {eligibility && <EligibilityStatus eligibility={eligibility} />}
       </td>
       <td className="text-right @2xl:text-left">
         <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-1.5 py-1 text-xs whitespace-nowrap @2xl:gap-1.5 @2xl:px-2.5">
@@ -245,11 +251,15 @@ function MemberRow({
 
 function SeasonRoster({
   season,
+  eligibilityByUser,
   members,
   canManage,
   impersonatorId,
   viewerId,
-}: Pick<RosterTableProps, 'members' | 'canManage' | 'impersonatorId' | 'viewerId'> & {
+}: Pick<
+  RosterTableProps,
+  'eligibilityByUser' | 'members' | 'canManage' | 'impersonatorId' | 'viewerId'
+> & {
   season: RosterSeason;
 }) {
   const router = useRouter();
@@ -290,13 +300,15 @@ function SeasonRoster({
     setEditing(targets);
   }
 
-  function closeEditor(saved?: number) {
+  function closeEditor(saved?: number | 'decision') {
     setEditing([]);
     if (saved) {
       toast.success(
-        editing.length === 1
-          ? `Assignment saved for ${displayName(editing[0]!)}.`
-          : `${saved} ${saved === 1 ? 'assignment' : 'assignments'} saved.`,
+        saved === 'decision'
+          ? `Eligibility saved for ${displayName(editing[0]!)}.`
+          : editing.length === 1
+            ? `Assignment saved for ${displayName(editing[0]!)}.`
+            : `${saved} ${saved === 1 ? 'assignment' : 'assignments'} saved.`,
       );
       setChecked(new Set());
       startTransition(() => router.refresh());
@@ -338,6 +350,11 @@ function SeasonRoster({
             : undefined
         }
       />
+      {eligibilityByUser === null && (
+        <Alert className="mb-3">
+          <AlertDescription>Competition eligibility could not be loaded.</AlertDescription>
+        </Alert>
+      )}
       <div className="overflow-hidden rounded-xl border bg-card">
         <table className="w-full table-fixed text-left text-sm">
           <caption className="sr-only">Members of {season.name}</caption>
@@ -386,6 +403,7 @@ function SeasonRoster({
               <MemberRow
                 key={member.id}
                 member={member}
+                eligibility={eligibilityByUser?.get(member.userId)}
                 season={season}
                 canManage={canManage}
                 impersonatorId={impersonatorId}
@@ -459,6 +477,9 @@ function SeasonRoster({
         <AssignmentEditor
           season={season}
           members={editing}
+          eligibility={
+            editing.length === 1 ? eligibilityByUser?.get(editing[0]!.userId) : undefined
+          }
           viewerId={viewerId}
           onClose={closeEditor}
         />
@@ -511,6 +532,7 @@ function SeasonSelector({
 
 export function RosterTable({
   season,
+  eligibilityByUser,
   members,
   ownMember,
   seasons,
@@ -590,6 +612,9 @@ export function RosterTable({
         <SeasonRoster
           key={season.id}
           season={season}
+          eligibilityByUser={
+            canManage && !season.readOnly && !selectedSeasonId ? eligibilityByUser : undefined
+          }
           members={members}
           canManage={canManage}
           impersonatorId={impersonatorId}

@@ -20,8 +20,8 @@ import {
 } from './attendance.repository.js';
 import type { Attendance } from './attendance.schema.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
-import { calculateMeetingProgress, calculateRecordedHours } from './attendance-progress.js';
-import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
+import { calculateRecordedHours } from './attendance-progress.js';
+import { studentProgress } from './eligibility.js';
 
 export type AttendanceLeaderboard = {
   season: { id: number; name: string } | null;
@@ -509,72 +509,13 @@ export class AttendanceService {
       .limit(1);
     if (!season) return [];
 
-    const active = and(
-      eq(season_memberships.state, 'active'),
-      lte(season_memberships.started_at, now),
-      lte(season_memberships.joined_at, now),
-      or(isNull(season_memberships.ended_at), gt(season_memberships.ended_at, now)),
-      or(isNull(season_memberships.removed_at), gt(season_memberships.removed_at, now)),
-    );
-    const [members, meetings] = await Promise.all([
-      db
-        .select({
-          id: user.id,
-          name: user.name,
-          preferredName: user.preferredName,
-          role: season_memberships.role,
-        })
-        .from(season_memberships)
-        .innerJoin(user, eq(user.id, season_memberships.user_id))
-        .where(
-          and(
-            active,
-            eq(season_memberships.season_id, season.id),
-            inArray(season_memberships.role, ['student', 'student_leader']),
-            or(isNull(user.banned), eq(user.banned, false)),
-          ),
-        ),
-      scheduledMeetingEvents(db, season.id),
-    ]);
-    const records = members.length
-      ? await db
-          .select({
-            userId: attendance.user_id,
-            checkedInAt: attendance.checked_in_at,
-            checkedOutAt: attendance.checked_out_at,
-            status: attendance.status,
-            category: attendance.category,
-            eventId: attendance.event_id,
-            eventStatus: events.status,
-          })
-          .from(attendance)
-          .leftJoin(events, eq(events.id, attendance.event_id))
-          .where(
-            and(
-              inArray(
-                attendance.user_id,
-                members.map((member) => member.id),
-              ),
-              eq(attendance.category, 'meeting'),
-              attendanceThroughDate(season.started_at, now),
-            ),
-          )
-      : [];
-    const byUser = new Map<string, typeof records>();
-    for (const record of records) {
-      if (!record.userId) continue;
-      const group = byUser.get(record.userId);
-      if (group) group.push(record);
-      else byUser.set(record.userId, [record]);
-    }
-    return members
-      .map((member) => {
-        const history = byUser.get(member.id) ?? [];
-        const earned = calculateRecordedHours(history, season.started_at, now).meeting;
-        const { expectedHours } = calculateMeetingProgress(meetings, history, now);
+    const students = await studentProgress(db, season, now);
+    return students
+      .map(({ member, hours, progress, track }) => {
+        const earned = hours.meeting;
         const leader = member.role === 'student_leader';
-        const required = leader ? expectedHours.leadership : expectedHours.member;
-        const behind = Math.max(0, Math.round((required - earned) * 100) / 100);
+        const required = progress.expectedHours[track] ?? 0;
+        const behind = progress.remainingSeconds / 3600;
         return {
           id: member.id,
           name: member.preferredName?.trim() || member.name,
