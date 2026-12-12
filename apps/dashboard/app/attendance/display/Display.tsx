@@ -1,11 +1,13 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
 import { CodeDisplay } from './CodeDisplay';
 
 const basePath = '/api/attendance-display';
+const sessionKey = ['attendance-display', 'session'] as const;
+const seedKey = ['attendance-display', 'seed'] as const;
 const expired = 'Display session expired. Enter the password to continue.';
 type DisplaySeed = { secret: string; expiresAt: number };
 type DisplayProps = { authenticated: boolean; initialError?: string };
@@ -29,12 +31,12 @@ async function checkSession({ signal }: { signal: AbortSignal }) {
 
 function ActiveDisplay({ onLock }: { onLock: (message: string) => void }) {
   const seed = useQuery({
-    queryKey: ['attendance-display', 'seed'],
+    queryKey: seedKey,
     queryFn: readSeed,
     staleTime: Infinity,
   });
   const session = useQuery({
-    queryKey: ['attendance-display', 'session'],
+    queryKey: sessionKey,
     queryFn: checkSession,
     enabled: Boolean(seed.data),
     initialData: true,
@@ -75,6 +77,7 @@ export function Display(props: DisplayProps) {
 }
 
 function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
+  const queryClient = useQueryClient();
   const [authenticated, setAuthenticated] = useState(initial);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(initialError);
@@ -91,6 +94,10 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
         credentials: 'include',
       });
       if (!response.ok) throw new Error('Logout failed');
+    },
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: seedKey });
+      queryClient.setQueryData(sessionKey, false);
     },
     onError: () =>
       setError('Basecamp could not end this session. Retry log out before leaving this device.'),
@@ -110,6 +117,8 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
     onSuccess: (status) => {
       switch (status) {
         case 204:
+          queryClient.removeQueries({ queryKey: seedKey });
+          queryClient.setQueryData(sessionKey, true);
           logout.reset();
           setPassword('');
           setAuthenticated(true);

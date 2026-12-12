@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DisplayPasswordDialog } from './DisplayPasswordDialog';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers({ cookie: 'session=test' }) }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -1,41 +1,17 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { Dialog } from 'radix-ui';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
+import { saveDisplayPassword } from './actions';
 
 export function DisplayPasswordDialog({ configured }: { configured: boolean }) {
-  return (
-    <AttendanceQueryProvider>
-      <PasswordDialog configured={configured} />
-    </AttendanceQueryProvider>
-  );
-}
-
-function PasswordDialog({ configured }: { configured: boolean }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(false);
-  const {
-    mutateAsync,
-    reset,
-    isPending: saving,
-  } = useMutation({
-    mutationFn: async (password: string) => {
-      const response = await fetch('/api/settings/attendance/display-password', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      return response.status;
-    },
-  });
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const title = configured ? 'Change password' : 'Set password';
 
@@ -55,19 +31,18 @@ function PasswordDialog({ configured }: { configured: boolean }) {
     }
 
     setError('');
+    setSaving(true);
     try {
-      const status = await mutateAsync(password);
-      if (status !== 204) {
+      if (!(await saveDisplayPassword(password))) {
         setError('Could not save the password. Check your Team Admin access and try again.');
         return;
       }
       setOpen(false);
       toast.success('Display password saved.');
-      router.refresh();
     } catch {
       setError('Could not reach Basecamp. Try again.');
     } finally {
-      reset();
+      setSaving(false);
     }
   }
 
