@@ -1,8 +1,15 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AuthModule, type UserSession } from '@thallesp/nestjs-better-auth';
+import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessService } from '../access/access.service.js';
+import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
+import { MemberContextService } from './member-context.service.js';
 import { RosterController } from './roster.controller.js';
+import { RosterService } from './roster.service.js';
 
-const memberContext = { authenticate: vi.fn() };
+const memberContext = { ensureMembership: vi.fn() };
 const authorization = { accessFor: vi.fn() };
 const roster = {
   currentRoster: vi.fn(),
@@ -16,7 +23,7 @@ const roster = {
   removeCurrentMember: vi.fn(),
   restoreCurrentMember: vi.fn(),
 };
-const request = { headers: { cookie: 'session=test' } } as never;
+const session = { user: { id: 'member-1' }, session: {} } as UserSession;
 const current = {
   season: { id: 3, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' },
   members: [
@@ -37,7 +44,7 @@ function makeController() {
 describe('RosterController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    memberContext.authenticate.mockResolvedValue('member-1');
+    memberContext.ensureMembership.mockResolvedValue('member-1');
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     roster.currentRoster.mockResolvedValue(current);
     roster.listSeasons.mockResolvedValue([]);
@@ -54,7 +61,7 @@ describe('RosterController', () => {
   });
 
   it('allows a Mentor to read the current roster', async () => {
-    await expect(makeController().current(request, 'false')).resolves.toEqual({
+    await expect(makeController().current(session, 'false')).resolves.toEqual({
       ...current,
       canManage: false,
       seasons: [],
@@ -64,11 +71,11 @@ describe('RosterController', () => {
 
   it('allows only a Team Admin to read past rosters', async () => {
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
-    await expect(makeController().season(request, 2)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(makeController().season(session, 2)).rejects.toBeInstanceOf(ForbiddenException);
     authorization.accessFor.mockResolvedValue(
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
-    await expect(makeController().season(request, 2)).resolves.toEqual({
+    await expect(makeController().season(session, 2)).resolves.toEqual({
       season: current.season,
       members: current.members,
     });
@@ -76,14 +83,14 @@ describe('RosterController', () => {
 
   it('prevents Students and Student Leaders from enumerating the roster', async () => {
     authorization.accessFor.mockResolvedValue(new Set([]));
-    await expect(makeController().current(request, 'false')).rejects.toBeInstanceOf(
+    await expect(makeController().current(session, 'false')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
     expect(roster.currentRoster).not.toHaveBeenCalled();
   });
 
   it('lets a member read only their own current assignment', async () => {
-    await expect(makeController().me(request)).resolves.toEqual({
+    await expect(makeController().me(session)).resolves.toEqual({
       id: 5,
       userId: 'member-1',
       role: 'student',
@@ -100,11 +107,11 @@ describe('RosterController', () => {
     roster.profile.mockResolvedValue(profile);
     roster.setPreferredName.mockResolvedValue(profile);
 
-    await expect(makeController().profile(request)).resolves.toEqual(profile);
+    await expect(makeController().profile(session)).resolves.toEqual(profile);
     await expect(
-      makeController().updateProfile(request, { firstName: 'Sam', lastName: 'Rivers' }),
+      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }),
     ).resolves.toEqual(profile);
-    expect(memberContext.authenticate).toHaveBeenCalledWith(request.headers);
+    expect(memberContext.ensureMembership).toHaveBeenCalledWith(session);
     expect(roster.profile).toHaveBeenCalledWith('member-1');
     expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
     expect(authorization.accessFor).not.toHaveBeenCalled();
@@ -114,25 +121,25 @@ describe('RosterController', () => {
     roster.setPreferredName.mockResolvedValue(null);
 
     await expect(
-      makeController().updateProfile(request, { firstName: 'Sam', lastName: 'Rivers' }),
+      makeController().updateProfile(session, { firstName: 'Sam', lastName: 'Rivers' }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('does not include removed members unless a Team Admin explicitly requests them', async () => {
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
-    await expect(makeController().current(request, 'true')).rejects.toBeInstanceOf(
+    await expect(makeController().current(session, 'true')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
     authorization.accessFor.mockResolvedValue(
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
-    await makeController().current(request, 'true');
+    await makeController().current(session, 'true');
     expect(roster.currentRoster).toHaveBeenLastCalledWith(true);
   });
 
   it('returns an empty roster when the current season has no members', async () => {
     roster.currentRoster.mockResolvedValue({ season: current.season, members: [] });
-    await expect(makeController().current(request, 'false')).resolves.toMatchObject({
+    await expect(makeController().current(session, 'false')).resolves.toMatchObject({
       members: [],
     });
   });
@@ -140,7 +147,7 @@ describe('RosterController', () => {
   it('allows only Team Admins to correct current and explicitly selected past assignments', async () => {
     const input = { role: 'student_leader', studentExperience: 'veteran' };
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
-    await expect(makeController().updateCurrent(request, 5, input as never)).rejects.toBeInstanceOf(
+    await expect(makeController().updateCurrent(session, 5, input as never)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
     authorization.accessFor.mockResolvedValue(
@@ -148,10 +155,10 @@ describe('RosterController', () => {
     );
     roster.updateCurrentMember.mockResolvedValue({ id: 5 });
     roster.updateSeasonMember.mockResolvedValue({ id: 5 });
-    await expect(makeController().updateCurrent(request, 5, input as never)).resolves.toEqual({
+    await expect(makeController().updateCurrent(session, 5, input as never)).resolves.toEqual({
       id: 5,
     });
-    await expect(makeController().updateSeason(request, 2, 5, input as never)).resolves.toEqual({
+    await expect(makeController().updateSeason(session, 2, 5, input as never)).resolves.toEqual({
       id: 5,
     });
     expect(roster.updateCurrentMember).toHaveBeenCalledWith(5, input, 'member-1');
@@ -160,13 +167,50 @@ describe('RosterController', () => {
 
   it('requires Team Admin access for season removal and restoration', async () => {
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
-    await expect(makeController().remove(request, 5)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(makeController().remove(session, 5)).rejects.toBeInstanceOf(ForbiddenException);
     authorization.accessFor.mockResolvedValue(
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
     roster.removeCurrentMember.mockResolvedValue({ id: 5, state: 'removed' });
     roster.restoreCurrentMember.mockResolvedValue({ id: 5, state: 'active' });
-    await expect(makeController().remove(request, 5)).resolves.toMatchObject({ state: 'removed' });
-    await expect(makeController().restore(request, 5)).resolves.toMatchObject({ state: 'active' });
+    await expect(makeController().remove(session, 5)).resolves.toMatchObject({ state: 'removed' });
+    await expect(makeController().restore(session, 5)).resolves.toMatchObject({ state: 'active' });
+  });
+
+  it('validates the membership ID before an authenticated request can enroll the actor', async () => {
+    const ensureCurrentMembership = vi.fn();
+    const getSession = vi.fn(async () => session);
+    const auth = { options: {}, api: { getSession } };
+    authorization.accessFor.mockResolvedValue(new Set(['team.manage']));
+    roster.updateCurrentMember.mockResolvedValue({ id: 5 });
+    const fixture = await Test.createTestingModule({
+      imports: [AuthModule.forRoot({ auth, disableControllers: true })],
+      controllers: [RosterController],
+      providers: [
+        MemberContextService,
+        { provide: AccessService, useValue: { isSuspended: async () => false } },
+        { provide: SeasonAuthorizationService, useValue: authorization },
+        { provide: RosterService, useValue: { ...roster, ensureCurrentMembership } },
+      ],
+    }).compile();
+    const app = await fixture.createNestApplication().init();
+    try {
+      const correct = (id: string) =>
+        request(app.getHttpServer()).patch(`/api/roster/members/${id}`).send({ role: 'mentor' });
+      await correct('invalid').expect(400);
+      expect(ensureCurrentMembership).not.toHaveBeenCalled();
+      expect(roster.updateCurrentMember).not.toHaveBeenCalled();
+
+      await correct('5').expect(200, { id: 5 });
+      expect(ensureCurrentMembership).toHaveBeenCalledWith(session.user.id, expect.any(Date));
+      expect(roster.updateCurrentMember).toHaveBeenCalledWith(
+        5,
+        { role: 'mentor' },
+        session.user.id,
+      );
+      expect(getSession).toHaveBeenCalledTimes(2);
+    } finally {
+      await app.close();
+    }
   });
 });

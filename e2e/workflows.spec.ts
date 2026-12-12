@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
 
@@ -41,6 +42,81 @@ async function openMobileNavigation(page: Page) {
   await toggle.click();
   return page.getByRole('dialog', { name: 'Basecamp navigation' });
 }
+
+function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', url: string) {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error('Start the browser suite with pnpm test:e2e.');
+  const signature = createHmac('sha256', secret).update(token).digest('base64');
+  return {
+    name: 'better-auth.session_token',
+    value: encodeURIComponent(`${token}.${signature}`),
+    url,
+  };
+}
+
+test('an existing session enrolls on the dashboard only when viewing as yourself', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    for (const path of ['/api/events', '/api/roster/profile']) {
+      expect((await student.request.get(path)).status()).toBe(401);
+    }
+    await student.context().addCookies([storedSessionCookie('suspended-fixture', baseURL!)]);
+    const suspendedSession = await student.request.get('/api/auth/get-session');
+    expect(await suspendedSession.json()).toMatchObject({ user: { id: 'suspended-session' } });
+    for (const path of ['/api/events', '/api/roster/profile']) {
+      expect((await student.request.get(path)).status()).toBe(401);
+    }
+
+    await signIn(page, 'mentor', { returnTo: '/roster' });
+    const rosterRow = page.getByRole('row', { name: /Rollover Student/ });
+    await expect(rosterRow).toHaveCount(0);
+    await student.context().addCookies([storedSessionCookie('rollover-fixture', baseURL!)]);
+    expect((await student.request.get('/api/events')).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('row', { name: /Fixture Mentor/ })).toBeVisible();
+    await expect(rosterRow).toHaveCount(0);
+
+    const impersonate = await page.request.post('/api/auth/admin/impersonate-user', {
+      headers: { origin: baseURL! },
+      data: { userId: 'rollover-student' },
+    });
+    expect(impersonate.ok()).toBe(true);
+    await page.goto('/');
+    const banner = page.getByRole('region', { name: 'Impersonation' });
+    await expect(banner).toContainText('Viewing as Rollover Student');
+    await expect(page.getByRole('heading', { name: 'Welcome back, Rollover' })).toBeVisible();
+    await banner.getByRole('button', { name: 'Stop impersonating' }).click();
+    await expect(page).toHaveURL('/roster');
+    await expect(page.getByRole('row', { name: /Fixture Mentor/ })).toBeVisible();
+    await expect(rosterRow).toHaveCount(0);
+
+    await student.goto('/');
+    await expect(student.getByRole('heading', { name: 'Welcome back, Rollover' })).toBeVisible();
+    await page.reload();
+    await expect(rosterRow).toHaveCount(1);
+    const first = await student.request.get('/api/roster/me');
+    expect(first.status()).toBe(200);
+    const membership = await first.json();
+    expect(membership).toMatchObject({
+      userId: 'rollover-student',
+      role: 'student',
+      studentExperience: 'rookie',
+      state: 'active',
+    });
+    await student.reload();
+    const repeat = await student.request.get('/api/roster/me');
+    expect(repeat.status()).toBe(200);
+    expect(await repeat.json()).toEqual(membership);
+    await page.reload();
+    await expect(rosterRow).toHaveCount(1);
+  } finally {
+    await student.close();
+  }
+});
 
 test('an approved maintainer can view the dashboard as a student and switch back', async ({
   page,
@@ -529,10 +605,14 @@ test('outreach credit is explicit, idempotent, correctable and counted in season
     const history = await (
       await page.request.get(`/api/attendance/records/${approved.attendanceId}/history`)
     ).json();
-    expect(history).toHaveLength(2);
-    expect(history).toContainEqual(
-      expect.objectContaining({ reason: fixed.reason, action: 'record_updated' }),
-    );
+    expect(history).toEqual([
+      expect.objectContaining({ reason: credit.reason, actorName: 'Fixture Mentor' }),
+      expect.objectContaining({
+        reason: fixed.reason,
+        action: 'record_updated',
+        actorName: 'Fixture Mentor',
+      }),
+    ]);
     const after = await (await student.request.get(overview)).json();
     expect(after.hours.outreach).toBe(2);
     const roster = await (await page.request.get(`/api/outreach/${event.id}/participants`)).json();

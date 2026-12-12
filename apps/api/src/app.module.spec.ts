@@ -89,7 +89,7 @@ describe('AppModule', () => {
       .overrideProvider(BotContextFactory)
       .useValue({ start: vi.fn().mockRejectedValue(new Error('bad Discord token')) })
       .compile();
-    const app = module.createNestApplication();
+    const app = module.createNestApplication({ bodyParser: false });
     await app.init();
     await new Promise<void>((resolve) => setImmediate(resolve));
 

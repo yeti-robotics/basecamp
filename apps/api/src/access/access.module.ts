@@ -5,14 +5,14 @@ import { LinkedDiscordAdmissionModule } from '../auth/linked-discord-admission.m
 import { DatabaseModule } from '../database/database.module.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { AccessController } from './access.controller.js';
+import { ActiveAccountGuard } from './active-account.guard.js';
 import { BootstrapService } from './bootstrap.service.js';
-import { SessionGuard } from './session.guard.js';
 import { TeamAdminGuard } from './team-admin.guard.js';
 
 @Module({
   imports: [ConfigModule, DatabaseModule, AuthModule, LinkedDiscordAdmissionModule],
   controllers: [AccessController],
-  providers: [BootstrapService, SeasonAuthorizationService, SessionGuard, TeamAdminGuard],
-  exports: [BootstrapService, SeasonAuthorizationService, SessionGuard, TeamAdminGuard],
+  providers: [BootstrapService, SeasonAuthorizationService, ActiveAccountGuard, TeamAdminGuard],
+  exports: [BootstrapService, SeasonAuthorizationService, ActiveAccountGuard, TeamAdminGuard],
 })
 export class AccessModule {}
