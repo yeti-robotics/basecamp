@@ -1,27 +1,27 @@
 import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { AccessService } from './access.service.js';
-import { AuthenticatedActorId } from './authenticated-actor.decorator.js';
-import { SessionGuard } from './session.guard.js';
+import { ActiveAccountGuard } from './active-account.guard.js';
 import { TeamAdminGuard } from './team-admin.guard.js';
 
 @Controller('api/access/users')
-@UseGuards(SessionGuard, TeamAdminGuard)
+@UseGuards(ActiveAccountGuard, TeamAdminGuard)
 export class AccessController {
   constructor(private readonly access: AccessService) {}
 
   @Post(':userId/suspend')
   async suspend(
-    @AuthenticatedActorId() actorId: string,
+    @Session() session: UserSession,
     @Param('userId') userId: string,
     @Body() body: { reason?: string },
   ) {
-    await this.access.suspend(actorId, userId, body?.reason);
+    await this.access.suspend(session.user.id, userId, body?.reason);
     return { userId, suspended: true };
   }
 
   @Post(':userId/restore')
-  async restore(@AuthenticatedActorId() actorId: string, @Param('userId') userId: string) {
-    await this.access.restore(actorId, userId);
+  async restore(@Session() session: UserSession, @Param('userId') userId: string) {
+    await this.access.restore(session.user.id, userId);
     return { userId, suspended: false };
   }
 }

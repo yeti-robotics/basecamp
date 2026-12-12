@@ -1,3 +1,4 @@
+import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { describe, expect, it, vi } from 'vitest';
 import { OutreachController } from './outreach.controller.js';
 import type { OpportunityInput, OutreachService } from './outreach.service.js';
@@ -12,18 +13,28 @@ describe('OutreachController', () => {
       withdraw: vi.fn(),
       participants: vi.fn(),
       manageParticipant: vi.fn(),
+      eligibleParticipants: vi.fn(),
+      credit: vi.fn(),
     };
     const controller = new OutreachController(service as unknown as OutreachService);
-    const actorId = 'actor';
+    const session = { user: { id: 'actor' }, session: {} } as UserSession;
     const input = { name: 'Demo' } as OpportunityInput;
-    controller.list(actorId);
-    controller.create(actorId, input);
-    controller.edit(actorId, 3, input);
-    controller.cancel(actorId, 3);
-    controller.register(actorId, 3);
-    controller.withdraw(actorId, 3);
-    controller.participants(actorId, 3);
-    controller.manageParticipant(actorId, 3, 'student', true);
+    const credit = {
+      checkedInAt: '2026-11-10T21:30:00.000Z',
+      checkedOutAt: '2026-11-10T23:00:00.000Z',
+      reason: 'Verified attendance',
+    };
+    controller.list(session);
+    controller.create(session, input);
+    controller.edit(session, 3, input);
+    controller.cancel(session, 3);
+    controller.register(session, 3);
+    controller.withdraw(session, 3);
+    controller.participants(session, 3);
+    controller.manageParticipant(session, 3, 'student', true);
+    controller.eligibleParticipants(session, 3);
+    controller.approve(session, 3, 'student', credit);
+    controller.correct(session, 3, 'student', credit);
     expect(service.list).toHaveBeenCalledWith('actor');
     expect(service.save.mock.calls).toEqual([
       ['actor', input],
@@ -34,9 +45,14 @@ describe('OutreachController', () => {
       service.register,
       service.withdraw,
       service.participants,
+      service.eligibleParticipants,
     ]) {
       expect(operation).toHaveBeenCalledWith('actor', 3);
     }
     expect(service.manageParticipant).toHaveBeenCalledWith('actor', 3, 'student', true);
+    expect(service.credit.mock.calls).toEqual([
+      ['actor', 3, 'student', credit, false],
+      ['actor', 3, 'student', credit, true],
+    ]);
   });
 });

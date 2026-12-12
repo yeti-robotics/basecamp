@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import { IsNotEmpty, IsString } from 'class-validator';
 import type { Request, Response } from 'express';
 import { DisplaySessionService, readCookie } from './display-session.service.js';
@@ -24,6 +25,7 @@ class DisplayLoginDto {
   password!: string;
 }
 
+@AllowAnonymous()
 @Controller('api/attendance-display')
 export class DisplayController {
   constructor(

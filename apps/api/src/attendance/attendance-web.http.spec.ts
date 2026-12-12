@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { AuthModule } from '@thallesp/nestjs-better-auth';
 import { okAsync } from 'neverthrow';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +18,18 @@ describe('web attendance HTTP routes without the bot module', () => {
   let app: Awaited<ReturnType<typeof createApp>>;
 
   async function createApp() {
-    const module = await Test.createTestingModule({ imports: [AttendanceModule] })
+    const auth = {
+      options: {},
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          const cookie = headers.get('cookie');
+          return cookie ? { user: { id: cookie }, session: {} } : null;
+        },
+      },
+    };
+    const module = await Test.createTestingModule({
+      imports: [AttendanceModule, AuthModule.forRoot({ auth, disableControllers: true })],
+    })
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
@@ -28,14 +40,7 @@ describe('web attendance HTTP routes without the bot module', () => {
         }),
       )
       .overrideProvider(AUTH)
-      .useValue({
-        api: {
-          getSession: async ({ headers }: { headers: Headers }) => {
-            const cookie = headers.get('cookie');
-            return cookie ? { user: { id: cookie }, session: {} } : null;
-          },
-        },
-      })
+      .useValue(auth)
       .overrideProvider(DatabaseService)
       .useValue({ db: {} })
       .overrideProvider(AccessService)

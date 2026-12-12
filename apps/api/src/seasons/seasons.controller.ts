@@ -9,13 +9,13 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { AuthenticatedActor, type SessionActor } from '../access/authenticated-actor.decorator.js';
-import { SessionGuard } from '../access/session.guard.js';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
 import { type SeasonInput, SeasonsService } from './seasons.service.js';
 
 @Controller('api/seasons')
-@UseGuards(SessionGuard)
+@UseGuards(ActiveAccountGuard)
 export class SeasonsController {
   constructor(
     private readonly memberContext: MemberContextService,
@@ -24,26 +24,26 @@ export class SeasonsController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  async list(@AuthenticatedActor() actor: SessionActor) {
-    const userId = await this.memberContext.ensureMembership(actor);
+  async list(@Session() session: UserSession) {
+    const userId = await this.memberContext.ensureMembership(session);
     return this.seasons.viewFor(userId);
   }
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
-  async create(@AuthenticatedActor() actor: SessionActor, @Body() input: SeasonInput) {
-    const userId = await this.memberContext.ensureMembership(actor);
+  async create(@Session() session: UserSession, @Body() input: SeasonInput) {
+    const userId = await this.memberContext.ensureMembership(session);
     return this.seasons.create(input, userId);
   }
 
   @Patch(':id')
   @Header('Cache-Control', 'private, no-store')
   async update(
-    @AuthenticatedActor() actor: SessionActor,
+    @Session() session: UserSession,
     @Param('id', ParseIntPipe) id: number,
     @Body() input: SeasonInput,
   ) {
-    const userId = await this.memberContext.ensureMembership(actor);
+    const userId = await this.memberContext.ensureMembership(session);
     return this.seasons.update(id, input, userId);
   }
 }

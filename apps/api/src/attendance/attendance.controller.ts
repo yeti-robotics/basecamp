@@ -14,14 +14,10 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { IsString, Matches } from 'class-validator';
 import type { Request } from 'express';
-import {
-  AuthenticatedActor,
-  AuthenticatedActorId,
-  type SessionActor,
-} from '../access/authenticated-actor.decorator.js';
-import { SessionGuard } from '../access/session.guard.js';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceWebThrottlerGuard } from './attendance-web-throttler.guard.js';
@@ -61,6 +57,7 @@ function requireJson(request: Request): void {
 }
 
 @Controller('api/attendance')
+@UseGuards(ActiveAccountGuard)
 export class AttendanceController {
   constructor(
     private readonly memberContext: MemberContextService,
@@ -68,48 +65,46 @@ export class AttendanceController {
   ) {}
 
   @Get('overview')
-  @UseGuards(SessionGuard)
   @Header('Cache-Control', 'private, no-store')
-  async overview(@AuthenticatedActor() actor: SessionActor) {
-    const userId = await this.memberContext.ensureMembership(actor);
+  async overview(@Session() session: UserSession) {
+    const userId = await this.memberContext.ensureMembership(session);
     return this.attendance.overview(userId);
   }
 
   @Get('session')
-  @UseGuards(SessionGuard)
   @Header('Cache-Control', 'private, no-store')
-  async currentSession(@AuthenticatedActorId() actorId: string) {
-    const result = await this.attendance.currentSessionForWebUser(actorId);
+  async currentSession(@Session() session: UserSession) {
+    const result = await this.attendance.currentSessionForWebUser(session.user.id);
     if (result.isErr()) throw attendanceError(result.error);
     return { checkedInAt: result.value?.checkedInAt ?? null };
   }
 
   @Post('check-in')
-  @UseGuards(SessionGuard, AttendanceWebThrottlerGuard)
+  @UseGuards(AttendanceWebThrottlerGuard)
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
   async checkIn(
-    @AuthenticatedActorId() actorId: string,
+    @Session() session: UserSession,
     @Req() request: Request,
     @Body(codeBody) body: AttendanceCodeDto,
   ) {
     requireJson(request);
-    const result = await this.attendance.signInForWebUser(actorId, body.code);
+    const result = await this.attendance.signInForWebUser(session.user.id, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed in successfully' };
   }
 
   @Post('check-out')
-  @UseGuards(SessionGuard, AttendanceWebThrottlerGuard)
+  @UseGuards(AttendanceWebThrottlerGuard)
   @Throttle({ attendance: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
   async checkOut(
-    @AuthenticatedActorId() actorId: string,
+    @Session() session: UserSession,
     @Req() request: Request,
     @Body(codeBody) body: AttendanceCodeDto,
   ) {
     requireJson(request);
-    const result = await this.attendance.signOutForWebUser(actorId, body.code);
+    const result = await this.attendance.signOutForWebUser(session.user.id, body.code);
     if (result.isErr()) throw attendanceError(result.error);
     return { message: 'Signed out successfully' };
   }

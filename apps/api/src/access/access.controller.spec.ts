@@ -1,24 +1,24 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { AuthModule } from '@thallesp/nestjs-better-auth';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH } from '../auth/auth.module.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { AccessController } from './access.controller.js';
 import { AccessService } from './access.service.js';
 
 describe('AccessController', () => {
   let app: INestApplication;
-  const auth = { api: { getSession: vi.fn() } };
+  const auth = { options: {}, api: { getSession: vi.fn() } };
   const access = { isSuspended: vi.fn(), suspend: vi.fn(), restore: vi.fn() };
   const authorization = { allows: vi.fn() };
   const userPath = '/api/access/users/member-1';
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [AuthModule.forRoot({ auth, disableControllers: true })],
       controllers: [AccessController],
       providers: [
-        { provide: AUTH, useValue: auth },
         { provide: AccessService, useValue: access },
         { provide: SeasonAuthorizationService, useValue: authorization },
       ],

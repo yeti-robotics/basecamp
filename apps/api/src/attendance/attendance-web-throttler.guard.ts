@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { type ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { type AuthenticatedRequest, requireActor } from '../access/session.guard.js';
+import { type AuthenticatedRequest, requireActorId } from '../access/active-account.guard.js';
 
 @Injectable()
 export class AttendanceWebThrottlerGuard extends ThrottlerGuard {
   protected override async getTracker(request: AuthenticatedRequest): Promise<string> {
-    return requireActor(request).userId;
+    return requireActorId(request);
   }
 
   protected override generateKey(_context: ExecutionContext, userId: string, name: string) {

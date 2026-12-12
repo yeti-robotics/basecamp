@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 
@@ -11,7 +12,7 @@ const records = {
   history: vi.fn(),
 };
 
-const actorId = 'mentor-1';
+const session = { user: { id: 'mentor-1' }, session: {} } as UserSession;
 
 const record = {
   id: 7,
@@ -36,7 +37,7 @@ describe('AttendanceRecordsController', () => {
     records.list.mockResolvedValue(result);
 
     await expect(
-      makeController().list(actorId, {
+      makeController().list(session, {
         q: 'ada',
         status: 'excused',
       }),
@@ -59,7 +60,7 @@ describe('AttendanceRecordsController', () => {
 
       records.exportRecords.mockResolvedValue([record]);
 
-      await expect(makeController().exportRecords(actorId, filter)).resolves.toEqual([record]);
+      await expect(makeController().exportRecords(session, filter)).resolves.toEqual([record]);
 
       expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', filter);
 
@@ -70,7 +71,7 @@ describe('AttendanceRecordsController', () => {
     it('supports exporting without filters', async () => {
       records.exportRecords.mockResolvedValue([record]);
 
-      await expect(makeController().exportRecords(actorId, {})).resolves.toEqual([record]);
+      await expect(makeController().exportRecords(session, {})).resolves.toEqual([record]);
 
       expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', {});
     });
@@ -79,20 +80,20 @@ describe('AttendanceRecordsController', () => {
       records.exportRecords.mockResolvedValue([]);
 
       await expect(
-        makeController().exportRecords(actorId, {
+        makeController().exportRecords(session, {
           q: 'Nobody',
         }),
       ).resolves.toEqual([]);
     });
 
     it('propagates service authorization errors', async () => {
-      const studentId = 'student-1';
+      const studentSession = { user: { id: 'student-1' }, session: {} } as UserSession;
 
       records.exportRecords.mockRejectedValue(
         new ForbiddenException('Only active mentors and Team Admins can manage attendance'),
       );
 
-      await expect(makeController().exportRecords(studentId, {})).rejects.toBeInstanceOf(
+      await expect(makeController().exportRecords(studentSession, {})).rejects.toBeInstanceOf(
         ForbiddenException,
       );
 
@@ -104,7 +105,7 @@ describe('AttendanceRecordsController', () => {
         new BadRequestException('Too many records to export. Narrow the date range and try again.'),
       );
 
-      await expect(makeController().exportRecords(actorId, {})).rejects.toThrow(
+      await expect(makeController().exportRecords(session, {})).rejects.toThrow(
         'Too many records to export. Narrow the date range and try again.',
       );
     });
@@ -115,7 +116,7 @@ describe('AttendanceRecordsController', () => {
       );
 
       await expect(
-        makeController().exportRecords(actorId, {
+        makeController().exportRecords(session, {
           from: '2026-11-30T00:00:00.000Z',
           to: '2026-11-01T00:00:00.000Z',
         }),
@@ -137,16 +138,16 @@ describe('AttendanceRecordsController', () => {
     records.update.mockResolvedValue(record);
     records.history.mockResolvedValue([]);
 
-    await expect(makeController().create(actorId, input)).resolves.toEqual(record);
+    await expect(makeController().create(session, input)).resolves.toEqual(record);
 
     await expect(
-      makeController().update(actorId, 7, {
+      makeController().update(session, 7, {
         status: 'excused',
         reason: 'Sick',
       }),
     ).resolves.toEqual(record);
 
-    await expect(makeController().history(actorId, 7)).resolves.toEqual([]);
+    await expect(makeController().history(session, 7)).resolves.toEqual([]);
 
     expect(records.create).toHaveBeenCalledWith('mentor-1', input);
 

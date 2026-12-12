@@ -5,11 +5,14 @@ import {
   ForbiddenException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
+import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MemberContextService } from '../roster/member-context.service.js';
 import { AttendanceController } from './attendance.controller.js';
 import type { AttendanceService } from './attendance.service.js';
+
+const session = { user: { id: 'member-a' }, session: {} } as UserSession;
 
 describe('AttendanceController', () => {
   it('does not query attendance when enrollment fails', async () => {
@@ -19,24 +22,21 @@ describe('AttendanceController', () => {
       { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    await expect(controller.overview({ userId: 'member-a', impersonatedBy: null })).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(controller.overview(session)).rejects.toThrow(ForbiddenException);
     expect(overview).not.toHaveBeenCalled();
   });
 
-  it('passes the authenticated actor to enrollment before querying their attendance', async () => {
-    const actor = { userId: 'member-a', impersonatedBy: null };
+  it('passes the authenticated session to enrollment before querying attendance', async () => {
     const ensureMembership = vi.fn().mockResolvedValue('member-a');
     const overview = vi.fn().mockResolvedValue({ hours: { total: 2.5 } });
     const controller = new AttendanceController(
       { ensureMembership } as unknown as MemberContextService,
       { overview } as unknown as AttendanceService,
     );
-    const result = await controller.overview(actor);
+    const result = await controller.overview(session);
     expect(overview).toHaveBeenCalledWith('member-a');
     expect(result.hours.total).toBe(2.5);
-    expect(ensureMembership).toHaveBeenCalledWith(actor);
+    expect(ensureMembership).toHaveBeenCalledWith(session);
   });
 
   it('passes the actor into web check-in and check-out', async () => {
@@ -53,10 +53,10 @@ describe('AttendanceController', () => {
       is: () => true,
     } as never;
 
-    await expect(controller.checkIn('member-a', request, { code: '0042' })).resolves.toEqual({
+    await expect(controller.checkIn(session, request, { code: '0042' })).resolves.toEqual({
       message: 'Signed in successfully',
     });
-    await expect(controller.checkOut('member-a', request, { code: '0042' })).resolves.toEqual({
+    await expect(controller.checkOut(session, request, { code: '0042' })).resolves.toEqual({
       message: 'Signed out successfully',
     });
     expect(signInForWebUser).toHaveBeenCalledWith('member-a', '0042');
@@ -73,12 +73,12 @@ describe('AttendanceController', () => {
     );
 
     const nonJsonRequest = { is: () => false } as never;
-    await expect(controller.checkIn('member-a', nonJsonRequest, { code: '0042' })).rejects.toThrow(
+    await expect(controller.checkIn(session, nonJsonRequest, { code: '0042' })).rejects.toThrow(
       UnsupportedMediaTypeException,
     );
     expect(signInForWebUser).not.toHaveBeenCalled();
     await expect(
-      controller.checkIn('member-a', { is: () => true } as never, { code: '0042' }),
+      controller.checkIn(session, { is: () => true } as never, { code: '0042' }),
     ).rejects.toThrow('Attendance could not be updated. Try again.');
   });
 
@@ -95,10 +95,10 @@ describe('AttendanceController', () => {
     );
     const request = { is: () => true } as never;
 
-    await expect(controller.checkIn('member-a', request, { code: '9999' })).rejects.toThrow(
+    await expect(controller.checkIn(session, request, { code: '9999' })).rejects.toThrow(
       BadRequestException,
     );
-    await expect(controller.checkIn('member-a', request, { code: '0042' })).rejects.toThrow(
+    await expect(controller.checkIn(session, request, { code: '0042' })).rejects.toThrow(
       ConflictException,
     );
   });

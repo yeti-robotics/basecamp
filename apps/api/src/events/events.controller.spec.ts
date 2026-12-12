@@ -1,8 +1,9 @@
-import type { ExecutionContext, INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { AuthModule, type UserSession } from '@thallesp/nestjs-better-auth';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type AuthenticatedRequest, SessionGuard } from '../access/session.guard.js';
+import { AccessService } from '../access/access.service.js';
 import { EventsController } from './events.controller.js';
 import { EventsService } from './events.service.js';
 
@@ -14,7 +15,7 @@ const events = {
   update: vi.fn(),
   cancel: vi.fn(),
 };
-const actorId = 'user-1';
+const session = { user: { id: 'user-1' }, session: {} } as UserSession;
 
 function makeController() {
   return new EventsController(events as never);
@@ -44,9 +45,9 @@ describe('EventsController', () => {
     events.update.mockResolvedValue(event);
     events.cancel.mockResolvedValue({ ...event, status: 'cancelled' });
 
-    await expect(makeController().create(actorId, input)).resolves.toEqual(event);
-    await expect(makeController().update(actorId, 7, { name: 'Renamed' })).resolves.toEqual(event);
-    await expect(makeController().cancel(actorId, 7)).resolves.toMatchObject({
+    await expect(makeController().create(session, input)).resolves.toEqual(event);
+    await expect(makeController().update(session, 7, { name: 'Renamed' })).resolves.toEqual(event);
+    await expect(makeController().cancel(session, 7)).resolves.toMatchObject({
       status: 'cancelled',
     });
     expect(events.create).toHaveBeenCalledWith(input, 'user-1');
@@ -56,8 +57,8 @@ describe('EventsController', () => {
 
   it('uses the session identity to preview and publish recurring meetings', async () => {
     const schedule = { seasonId: 4 };
-    await makeController().previewRecurring(actorId, schedule);
-    await makeController().publishRecurring(actorId, schedule);
+    await makeController().previewRecurring(session, schedule);
+    await makeController().publishRecurring(session, schedule);
     expect(events.previewRecurring).toHaveBeenCalledWith(schedule, 'user-1');
     expect(events.publishRecurring).toHaveBeenCalledWith(schedule, 'user-1');
   });
@@ -65,43 +66,40 @@ describe('EventsController', () => {
 
 describe('EventsController authentication over HTTP', () => {
   let app: INestApplication;
-  let sessionActorId: string | undefined;
+  const auth = { options: {}, api: { getSession: vi.fn() } };
+  const access = { isSuspended: vi.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [AuthModule.forRoot({ auth, disableControllers: true })],
       controllers: [EventsController],
-      providers: [{ provide: EventsService, useValue: events }],
-    })
-      .overrideGuard(SessionGuard)
-      .useValue({
-        canActivate(context: ExecutionContext) {
-          const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-          if (sessionActorId) request.actor = { userId: sessionActorId, impersonatedBy: null };
-          return true;
-        },
-      })
-      .compile();
+      providers: [
+        { provide: EventsService, useValue: events },
+        { provide: AccessService, useValue: access },
+      ],
+    }).compile();
     app = module.createNestApplication();
     await app.init();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.api.getSession.mockResolvedValue(session);
+    access.isSuspended.mockResolvedValue(false);
   });
 
   afterAll(async () => {
     await app?.close();
   });
 
-  it('returns 401 when the guard supplies no actor', async () => {
-    sessionActorId = undefined;
+  it('returns 401 when the session has no actor identity', async () => {
+    auth.api.getSession.mockResolvedValue({ user: {}, session: {} });
 
     await request(app.getHttpServer()).post('/api/events/7/cancel').expect(401);
     expect(events.cancel).not.toHaveBeenCalled();
   });
 
   it('passes the session actor into the cancellation', async () => {
-    sessionActorId = 'user-1';
     events.cancel.mockResolvedValue({ ...event, status: 'cancelled' });
 
     await request(app.getHttpServer())

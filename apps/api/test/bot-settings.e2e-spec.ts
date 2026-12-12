@@ -72,7 +72,11 @@ describe('Bot settings API (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AUTH)
-      .useValue({ api: { getSession: async () => (session ? { ...session, session: {} } : null) } })
+      .useValue({
+        options: {},
+        api: { getSession: async () => (session ? { ...session, session: {} } : null) },
+        handler: async () => new Response(null, { status: 404 }),
+      })
       .overrideProvider(AccessService)
       .useValue({ isSuspended: vi.fn(async () => suspended) })
       .overrideProvider(SeasonAuthorizationService)
@@ -102,7 +106,7 @@ describe('Bot settings API (e2e)', () => {
         }),
       )
       .compile();
-    app = module.createNestApplication();
+    app = module.createNestApplication({ bodyParser: false });
     app.useGlobalPipes(
       new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
     );

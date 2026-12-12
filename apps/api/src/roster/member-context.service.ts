@@ -1,15 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type { SessionActor } from '../access/authenticated-actor.decorator.js';
+import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { RosterService } from './roster.service.js';
 
 @Injectable()
 export class MemberContextService {
   constructor(private readonly roster: RosterService) {}
 
-  async ensureMembership({ userId, impersonatedBy }: SessionActor): Promise<string> {
-    if (!impersonatedBy) {
-      await this.roster.ensureCurrentMembership(userId, new Date());
+  async ensureMembership({ user, session }: UserSession): Promise<string> {
+    if (!('impersonatedBy' in session && session.impersonatedBy)) {
+      await this.roster.ensureCurrentMembership(user.id, new Date());
     }
-    return userId;
+    return user.id;
   }
 }
