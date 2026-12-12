@@ -8,32 +8,28 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useHydrated } from '@/hooks/use-hydrated';
 import {
+  chronologicalEvents,
   formatOutreachDate,
+  groupOpportunities,
+  hasOpening,
+  isRegistered,
   type OutreachOpportunity,
   type OutreachView,
-  outreachBody,
-  outreachRequest,
+  writeOutreach,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
 import { SwapRequests } from './SwapRequests';
 
-const easternTime = { timeZone: 'America/New_York' };
-const eventDay = new Intl.DateTimeFormat('en-US', { ...easternTime, day: 'numeric' });
-const eventMonth = new Intl.DateTimeFormat('en-US', { ...easternTime, month: 'short' });
-const eventDate = new Intl.DateTimeFormat('en-US', { ...easternTime, dateStyle: 'full' });
-const eventTime = new Intl.DateTimeFormat('en-US', { ...easternTime, timeStyle: 'short' });
-
-function isRegistered(event: OutreachOpportunity) {
-  return event.registeredAt !== null && event.withdrawnAt === null;
-}
-
-function hasOpening(event: OutreachOpportunity, now: number) {
-  return event.registeredCount < event.capacity && Date.parse(event.registrationClosesAt) > now;
-}
+const eventDayByZone = dateFormatterByZone('en-US', { day: 'numeric' });
+const eventMonthByZone = dateFormatterByZone('en-US', { month: 'short' });
+const eventDateByZone = dateFormatterByZone('en-US', { dateStyle: 'full' });
+const eventTimeByZone = dateFormatterByZone('en-US', { timeStyle: 'short' });
 
 export function OutreachDashboard({
   view,
@@ -52,8 +48,7 @@ export function OutreachDashboard({
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
   const { pending, run, error } = useOutreachAction();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useHydrated();
   useEffect(() => {
     if (!form) return;
     if (window.matchMedia?.('(pointer: coarse)').matches) {
@@ -63,14 +58,12 @@ export function OutreachDashboard({
     }
   }, [form]);
   const currentTime = Date.parse(now);
-  const chronological = [...view.opportunities].sort(
-    (first, second) => Date.parse(first.startsAt) - Date.parse(second.startsAt),
-  );
-  const upcoming = chronological.filter(
-    (event) => event.status === 'scheduled' && Date.parse(event.startsAt) > currentTime,
-  );
-  const upcomingIds = new Set(upcoming.map(({ id }) => id));
-  const history = chronological.filter((event) => !upcomingIds.has(event.id)).reverse();
+  const {
+    upcoming,
+    past: history,
+    upcomingIds,
+    swapsByEvent,
+  } = groupOpportunities(chronologicalEvents(view.opportunities), view.swaps, currentTime);
   const student = view.canRegister && !view.canManage;
   const incomingIds = new Set(
     view.swaps
@@ -95,7 +88,7 @@ export function OutreachDashboard({
 
   function mutate(event: OutreachOpportunity, action: 'register' | 'cancel') {
     run(async () => {
-      await outreachRequest(`/${event.id}/${action}`, outreachBody('POST'));
+      await writeOutreach(`/${event.id}/${action}`);
       router.refresh();
       return { events: [event.id] };
     });
@@ -152,7 +145,11 @@ export function OutreachDashboard({
                     <p className="mt-1 text-muted-foreground">
                       Register by{' '}
                       <time dateTime={event.registrationClosesAt}>
-                        {formatOutreachDate(event.registrationClosesAt)} ET
+                        {formatOutreachDate(
+                          event.registrationClosesAt,
+                          event.timeZone ?? TEAM_TIME_ZONE,
+                        )}{' '}
+                        {event.timeZone ?? zoneLabel}
                       </time>
                     </p>
                   </>
@@ -204,7 +201,7 @@ export function OutreachDashboard({
             canRequest={canSwap && registered}
             canRespond={canSwap}
             ready={ready}
-            swaps={view.swaps.filter((swap) => swap.eventId === event.id)}
+            swaps={swapsByEvent.get(event.id) ?? []}
             onChanged={() => router.refresh()}
           />
           {view.canManage && panel === event.id && (
@@ -498,6 +495,11 @@ function OpportunityDetails({
   ready: boolean;
   onProgram?: (id: number) => void;
 }) {
+  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const eventDay = eventDayByZone(timeZone);
+  const eventMonth = eventMonthByZone(timeZone);
+  const eventDate = eventDateByZone(timeZone);
+  const eventTime = eventTimeByZone(timeZone);
   const start = new Date(event.startsAt);
   const end = new Date(event.endsAt);
   const date = eventDate.format(start);
@@ -552,8 +554,8 @@ function OpportunityDetails({
             {date} · {eventTime.format(start)} –{' '}
             {date === eventDate.format(end)
               ? eventTime.format(end)
-              : formatOutreachDate(event.endsAt)}{' '}
-            ET
+              : formatOutreachDate(event.endsAt, event.timeZone ?? TEAM_TIME_ZONE)}{' '}
+            {event.timeZone ?? zoneLabel}
           </p>
           <p>Supervising mentor: {event.supervisor ?? 'Unassigned'}</p>
         </div>

@@ -1,21 +1,18 @@
-import type { OutreachView } from '@/lib/outreach';
-import type { ProgramsView } from '@/lib/programs';
+import type { OutreachOpportunity } from '@/lib/outreach';
+import { activeVolunteers, approvedHours, type Mark, type Program } from '@/lib/programs';
 
 type Props = {
   data: {
     programs: Pick<
-      ProgramsView['programs'][number],
+      Program,
       'id' | 'type' | 'partnerName' | 'firstProgram' | 'teamNumber' | 'peopleReached'
     >[];
-    marks: Pick<
-      ProgramsView['marks'][number],
-      'eventId' | 'userId' | 'outcome' | 'creditedHours'
-    >[];
+    marks: Pick<Mark, 'eventId' | 'userId' | 'outcome' | 'creditedHours'>[];
   };
   view: {
     seasonId: number | null;
     opportunities: Pick<
-      OutreachView['opportunities'][number],
+      OutreachOpportunity,
       'id' | 'seasonId' | 'programId' | 'status' | 'heldAt'
     >[];
   };
@@ -25,6 +22,7 @@ export function ProgramTotals({ data, view }: Props) {
   const sessions = view.opportunities.filter(
     (s) => s.seasonId === view.seasonId && s.programId != null && s.status === 'scheduled',
   );
+  if (!sessions.length) return null;
   const held = sessions.filter((s) => s.heldAt);
   const delivered = new Set(held.map((s) => s.programId));
   const schools = new Set<string>();
@@ -38,8 +36,6 @@ export function ProgramTotals({ data, view }: Props) {
   }
   const ids = new Set(sessions.map((s) => s.id));
   const marks = data.marks.filter((m) => ids.has(m.eventId));
-  const volunteers = new Set(marks.filter((m) => m.outcome === 'present').map((m) => m.userId));
-  const hours = marks.reduce((total, m) => total + m.creditedHours, 0);
   const counts = data.programs.flatMap((p) =>
     delivered.has(p.id) && p.peopleReached != null ? [p.peopleReached] : [],
   );
@@ -48,10 +44,9 @@ export function ProgramTotals({ data, view }: Props) {
     ['Schools served', schools.size],
     ['FLL / FTC teams', teams.size],
     ['People reached', counts.length ? counts.reduce((total, n) => total + n, 0) : '—'],
-    ['Unique volunteers', volunteers.size],
-    ['Approved hours', Number(hours.toFixed(2))],
+    ['Unique volunteers', activeVolunteers(marks)],
+    ['Approved hours', approvedHours(marks)],
   ];
-  if (!sessions.length) return null;
   return (
     <section aria-label="Season impact" className="space-y-3 rounded-xl border bg-card p-4">
       <h3 className="font-semibold">Program impact this season</h3>

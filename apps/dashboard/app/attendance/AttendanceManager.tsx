@@ -15,7 +15,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu, Tooltip } from 'radix-ui';
-import { Fragment, type ReactNode, Suspense, use, useState, useSyncExternalStore } from 'react';
+import { Fragment, type ReactNode, Suspense, use, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useHydrated } from '@/hooks/use-hydrated';
 import type { AttendanceEditorOptions } from '@/lib/attendance-editor';
 import { createAttendanceCsv } from '@/lib/attendance-export';
 import { durationParts } from '@/lib/attendance-format';
@@ -49,11 +50,12 @@ import type {
   AttendanceStatus,
 } from '@/lib/attendance-records';
 import { downloadCsv } from '@/lib/csv';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { useViewerKey } from '@/lib/queries';
 import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
 import { AttendanceDateRange } from './AttendanceDateRange';
 
 type EditorOptions = Promise<AttendanceEditorOptions | null>;
@@ -256,10 +258,10 @@ function useRecordEditor(
     const original = formFor(record);
     const body: Record<string, unknown> = {};
     if (form.checkedInAt !== original.checkedInAt) {
-      body.checkedInAt = new Date(form.checkedInAt).toISOString();
+      body.checkedInAt = teamTimeToIso(form.checkedInAt);
     }
     if (form.checkedOutAt !== original.checkedOutAt) {
-      body.checkedOutAt = new Date(form.checkedOutAt).toISOString();
+      body.checkedOutAt = teamTimeToIso(form.checkedOutAt);
     }
     if (form.category !== original.category) body.category = form.category;
     if (form.eventId !== original.eventId)
@@ -280,25 +282,29 @@ function useRecordEditor(
       return;
     }
     let body: Record<string, unknown>;
-    if (editing) {
-      body = changes(editing, form);
-      if (Object.keys(body).length === 0) {
-        setError('Change at least one field before saving.');
-        return;
+    try {
+      if (editing) {
+        body = changes(editing, form);
+        if (Object.keys(body).length === 0) {
+          setError('Change at least one field before saving.');
+          return;
+        }
+        body.reason = form.reason;
+      } else {
+        body = {
+          userId: form.userId,
+          eventId: form.eventId ? Number(form.eventId) : null,
+          checkedInAt: teamTimeToIso(form.checkedInAt),
+          checkedOutAt: teamTimeToIso(form.checkedOutAt),
+          category: form.category,
+          status: form.status,
+          reason: form.reason,
+        };
       }
-      body.reason = form.reason;
-    } else {
-      body = {
-        userId: form.userId,
-        eventId: form.eventId ? Number(form.eventId) : null,
-        checkedInAt: new Date(form.checkedInAt).toISOString(),
-        checkedOutAt: new Date(form.checkedOutAt).toISOString(),
-        category: form.category,
-        status: form.status,
-        reason: form.reason,
-      };
+    } catch {
+      setError(`Choose a valid start and end time in ${zoneName}.`);
+      return;
     }
-
     save.mutate(body);
   }
 
@@ -363,8 +369,8 @@ function RecordEditor({
         </CardTitle>
         <CardDescription>
           {editing
-            ? 'Times are entered in your local time. The reason is saved to the record history.'
-            : 'Use this for a missed sign-in or an excused absence. Excused time counts toward hours. Your reason is saved in the record history.'}
+            ? `Enter times in ${zoneName}. The reason is saved to the record history.`
+            : `Enter times in ${zoneName}. Excused time counts toward hours. Your reason is saved in the record history.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="border-t pt-5">
@@ -512,23 +518,23 @@ const recordDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 const compactDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 const recordTime = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   minute: '2-digit',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 const historyDate = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 
 function HistoryPanel({
@@ -827,8 +833,6 @@ function RecordsTable({ records, truncated, ...actions }: TableProps) {
     </section>
   );
 }
-const subscribe = () => () => {};
-
 export function AttendanceManager({
   records,
   truncated,
@@ -880,11 +884,7 @@ export function AttendanceManager({
   }
 
   // The server-rendered button is visible before the download handler is attached.
-  const ready = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
+  const ready = useHydrated();
   const download = useMutation({
     retry: false,
     networkMode: 'always',

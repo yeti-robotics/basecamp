@@ -1,6 +1,3 @@
-/** Calendar boundary for forgotten attendance sign-outs. */
-export const SIGNIN_TIME_ZONE = 'America/New_York';
-
 /** Minimum gap (6 hours) required before a cross-day sign-in auto-credits a forgotten sign-out */
 export const STALE_SIGNIN_MIN_HOURS_MS = 1000 * 60 * 60 * 6;
 

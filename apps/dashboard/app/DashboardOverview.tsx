@@ -21,6 +21,7 @@ import {
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { AttendanceError } from './AttendanceError';
 import { CompetitionEligibility } from './CompetitionEligibility';
 
@@ -33,7 +34,7 @@ type DashboardOverviewProps = {
 const activityDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
 });
 
 function ProgressRow({

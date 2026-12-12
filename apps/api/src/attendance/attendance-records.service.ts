@@ -4,6 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type {
+  AttendanceRecord,
+  AttendanceRecordFilter,
+  AttendanceRecordList,
+  AttendanceRecordSnapshot,
+  MeetingHistory,
+} from '@repo/contracts/attendance';
 import { and, asc, desc, eq, gte, ilike, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -15,8 +23,9 @@ import {
   events,
   user,
 } from '../database/schema/index.js';
+import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
-import { SIGNIN_TIME_ZONE, STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
+import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
 // `normal` is reserved for rows created by signing in.
@@ -27,13 +36,7 @@ export const RECORD_EXPORT_LIMIT = 10_000;
 const REASON_MAX_LENGTH = 500;
 const SEARCH_MAX_LENGTH = 100;
 
-export interface AttendanceRecordFilter {
-  q?: string;
-  from?: string;
-  to?: string;
-  status?: string;
-  session?: string;
-}
+export type { AttendanceRecordFilter } from '@repo/contracts/attendance';
 
 export interface AttendanceRecordInput {
   userId: string;
@@ -51,32 +54,21 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 
 type AttendanceRow = typeof attendance.$inferSelect;
 
-type Snapshot = {
-  userId: string | null;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  category: AttendanceCategory;
-  eventId: number | null;
-  status: AttendanceStatus;
-};
-
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
 export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
 
-type SessionState = 'active' | 'missing' | null;
-
 // Match AttendanceService.isStaleSession before applying either result limit.
-// Drizzle stores these timestamps as UTC without time zone.
-const sessionState = sql<SessionState>`case
-  when ${attendance.checked_out_at} is not null then null
-  when ${attendance.checked_in_at} < (now() at time zone 'UTC') - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
-    and (${attendance.checked_in_at} at time zone 'UTC' at time zone ${SIGNIN_TIME_ZONE})::date
-      <> (now() at time zone ${SIGNIN_TIME_ZONE})::date then 'missing'
-  else 'active'
-end`;
+function sessionState(zone: string) {
+  return sql<AttendanceRecord['session']>`case
+    when ${attendance.checked_out_at} is not null then null
+    when ${attendance.checked_in_at} < now() - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
+      and (${attendance.checked_in_at} at time zone ${zone})::date
+        <> (now() at time zone ${zone})::date then 'missing'
+    else 'active'
+  end`;
+}
 
 const recordColumns = {
-  session: sessionState,
   id: attendance.id,
   userId: attendance.user_id,
   memberName: user.name,
@@ -90,20 +82,7 @@ const recordColumns = {
   edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
 };
 
-type RecordRow = {
-  session: SessionState;
-  id: number;
-  userId: string | null;
-  memberName: string | null;
-  memberImage: string | null;
-  eventId: number | null;
-  eventName: string | null;
-  category: AttendanceCategory;
-  status: AttendanceStatus;
-  checkedInAt: Date;
-  checkedOutAt: Date | null;
-  edited: boolean;
-};
+type RecordRow = Omit<AttendanceRecord<Date>, 'hours'>;
 
 function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
   if (!checkedOutAt) return 0;
@@ -111,7 +90,7 @@ function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
   return Math.max(0, Math.round(hours * 100) / 100);
 }
 
-function toRecord(row: RecordRow) {
+function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
@@ -119,7 +98,7 @@ function toRecord(row: RecordRow) {
   };
 }
 
-export function snapshot(row: AttendanceRow): Snapshot {
+export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
   return {
     userId: row.user_id,
     checkedInAt: row.checked_in_at.toISOString(),
@@ -132,12 +111,20 @@ export function snapshot(row: AttendanceRow): Snapshot {
 
 @Injectable()
 export class AttendanceRecordsService {
+  private readonly columns: typeof recordColumns & { session: ReturnType<typeof sessionState> };
+
   constructor(
     private readonly database: DatabaseService,
     private readonly authorization: SeasonAuthorizationService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.columns = {
+      ...recordColumns,
+      session: sessionState(config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC'),
+    };
+  }
 
-  async own(userId: string, page: number, category?: string) {
+  async own(userId: string, page: number, category?: string): Promise<MeetingHistory<Date>> {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
       throw new BadRequestException('Choose a valid history page');
     }
@@ -197,11 +184,15 @@ export class AttendanceRecordsService {
   }
 
   // Both paths share the same authorization, validation, filtering, and ordering.
-  private async queryRecords(actorId: string, filter: AttendanceRecordFilter, limit: number) {
+  private async queryRecords(
+    actorId: string,
+    filter: AttendanceRecordFilter,
+    limit: number,
+  ): Promise<AttendanceRecordList<Date>> {
     await this.requireAttendanceManager(actorId);
     const search = this.optionalSearch(filter.q);
-    const from = filter.from ? this.timestamp(filter.from, 'From') : undefined;
-    const to = filter.to ? this.timestamp(filter.to, 'To') : undefined;
+    const from = filter.from ? parseInstant(filter.from, 'From') : undefined;
+    const to = filter.to ? parseInstant(filter.to, 'To') : undefined;
     if (from && to && to < from) throw new BadRequestException('To must be on or after From');
     const status = filter.status ? this.status(filter.status, true) : undefined;
     const session = filter.session;
@@ -210,7 +201,7 @@ export class AttendanceRecordsService {
     }
 
     const rows = await this.database.db
-      .select(recordColumns)
+      .select(this.columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -221,7 +212,7 @@ export class AttendanceRecordsService {
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
-          session ? eq(sessionState, session) : undefined,
+          session ? eq(this.columns.session, session) : undefined,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
@@ -239,8 +230,8 @@ export class AttendanceRecordsService {
       throw new BadRequestException('Attendance details are required');
     }
     const userId = this.requiredText(input.userId, 'Member');
-    const checkedInAt = this.timestamp(input.checkedInAt, 'Start time');
-    const checkedOutAt = this.timestamp(input.checkedOutAt, 'End time');
+    const checkedInAt = parseInstant(input.checkedInAt, 'Start time');
+    const checkedOutAt = parseInstant(input.checkedOutAt, 'End time');
     this.requireOrder(checkedInAt, checkedOutAt);
     const category = this.category(input.category);
     const eventId = this.optionalEventId(input.eventId);
@@ -297,10 +288,10 @@ export class AttendanceRecordsService {
 
       const changes: Partial<typeof attendance.$inferInsert> = {};
       if (input.checkedInAt !== undefined) {
-        changes.checked_in_at = this.timestamp(input.checkedInAt, 'Start time');
+        changes.checked_in_at = parseInstant(input.checkedInAt, 'Start time');
       }
       if (input.checkedOutAt !== undefined) {
-        changes.checked_out_at = this.timestamp(input.checkedOutAt, 'End time');
+        changes.checked_out_at = parseInstant(input.checkedOutAt, 'End time');
       }
       this.requireOrder(
         changes.checked_in_at ?? before.checked_in_at,
@@ -369,7 +360,7 @@ export class AttendanceRecordsService {
 
   private async findById(id: number) {
     const [row] = await this.database.db
-      .select(recordColumns)
+      .select(this.columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -448,14 +439,5 @@ export class AttendanceRecordsService {
       throw new BadRequestException(`${field} is required`);
     }
     return value.trim();
-  }
-
-  private timestamp(value: unknown, field: string): Date {
-    if (typeof value !== 'string') throw new BadRequestException(`${field} is required`);
-    const timestamp = new Date(value);
-    if (Number.isNaN(timestamp.getTime())) {
-      throw new BadRequestException(`${field} must be a valid timestamp`);
-    }
-    return timestamp;
   }
 }

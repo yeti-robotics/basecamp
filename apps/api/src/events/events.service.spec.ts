@@ -37,7 +37,7 @@ const database = {
   transaction: vi.fn(),
   execute: vi.fn(),
 };
-const authorization = { allows: vi.fn() };
+const authorization = { timeZone: () => 'America/New_York', allows: vi.fn() };
 
 const input = {
   seasonId: 4,
@@ -214,6 +214,7 @@ describe('EventsService', () => {
     it.each([
       ['missing details', null, 'Event details are required'],
       ['an invalid season', { ...input, seasonId: 0 }, 'Choose a valid season'],
+      ['an out-of-range season', { ...input, seasonId: 2_147_483_648 }, 'Choose a valid season'],
       ['a blank name', { ...input, name: '   ' }, 'Name is required'],
       ['a blank location', { ...input, location: '' }, 'Location is required'],
       ['a non-text description', { ...input, description: 5 }, 'Description must be text'],
@@ -262,6 +263,7 @@ describe('EventsService', () => {
         name: 'Weekly build meeting',
         description: 'Drivetrain assembly',
         location: 'Robotics lab',
+        time_zone: null,
         starts_at: new Date(input.startsAt),
         ends_at: new Date(input.endsAt),
         event_type: 'meeting',
@@ -334,6 +336,7 @@ describe('EventsService', () => {
 
     it.each([
       ['event type', { eventType: 'party' }, 'Choose a valid event type'],
+      ['null event type', { eventType: null }, 'Choose a valid event type'],
       ['hour category', { hourCategory: 'bonus' }, 'Choose a valid hour contribution'],
     ])('rejects an unknown %s', async (_field, body, message) => {
       database.select.mockReturnValueOnce(selectQuery([storedEvent]));
@@ -426,4 +429,16 @@ describe('EventsService', () => {
       });
     });
   });
+});
+
+it('accepts a venue override and rejects unknown zones and ambiguous API timestamps', () => {
+  const service = makeService();
+  expect(service.normalizeCreate(input).timeZone).toBeNull();
+  expect(service.normalizeCreate({ ...input, timeZone: 'America/Chicago' }).timeZone).toBe(
+    'America/Chicago',
+  );
+  expect(() => service.normalizeCreate({ ...input, timeZone: 'Invalid/Zone' })).toThrow('IANA');
+  expect(() => service.normalizeCreate({ ...input, startsAt: '2026-11-10T21:30' })).toThrow(
+    'UTC offset',
+  );
 });

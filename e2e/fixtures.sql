@@ -1,4 +1,5 @@
 BEGIN;
+SET LOCAL TIME ZONE 'UTC';
 INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
 VALUES (CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
 
@@ -74,9 +75,9 @@ FROM outreach_programs p CROSS JOIN seasons s CROSS JOIN (VALUES ('credit-studen
 WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO outreach_schedules (program_id, season_id, starts_on, ends_on, days_of_week,
-                               local_start_time, local_end_time, location, capacity, created_by)
+                               local_start_time, local_end_time, timezone, location, capacity, created_by)
 SELECT p.id, s.id, CURRENT_DATE - 10, CURRENT_DATE - 3, ARRAY[extract(dow FROM CURRENT_DATE - 3)::int],
-       '15:00', '17:00', p.default_location, 2, 'mentor'
+       '15:00', '17:00', 'America/New_York', p.default_location, 2, 'mentor'
 FROM outreach_programs p CROSS JOIN seasons s WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category,
@@ -86,7 +87,7 @@ SELECT schedule.season_id, p.name, schedule.location, slot.start_at, slot.start_
        'outreach', 'outreach', schedule.capacity, slot.start_at, 'mentor', p.id, schedule.id, slot.start_at
 FROM outreach_schedules schedule JOIN outreach_programs p ON p.id = schedule.program_id
 CROSS JOIN LATERAL (VALUES (schedule.starts_on), (schedule.ends_on)) dates(day)
-CROSS JOIN LATERAL (SELECT (dates.day + time '15:00') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC') slot(start_at)
+CROSS JOIN LATERAL (SELECT (dates.day + time '15:00') AT TIME ZONE schedule.timezone) slot(start_at)
 WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO outreach_registrations (event_id, user_id, registered_at, membership_id, registration_source)

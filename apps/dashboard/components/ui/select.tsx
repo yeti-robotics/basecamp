@@ -6,7 +6,6 @@ import { Select as SelectPrimitive } from 'radix-ui';
 import type * as React from 'react';
 
 const Select = SelectPrimitive.Root;
-const SelectGroup = SelectPrimitive.Group;
 const SelectValue = SelectPrimitive.Value;
 
 function SelectTrigger({
@@ -84,4 +83,4 @@ function SelectItem({
   );
 }
 
-export { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue };
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };

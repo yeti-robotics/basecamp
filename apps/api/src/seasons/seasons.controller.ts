@@ -9,10 +9,11 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import type { SeasonInput } from '@repo/contracts/forms';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { MemberContextService } from '../roster/member-context.service.js';
-import { type SeasonInput, SeasonsService } from './seasons.service.js';
+import { SeasonsService } from './seasons.service.js';
 
 @Controller('api/seasons')
 @UseGuards(ActiveAccountGuard)

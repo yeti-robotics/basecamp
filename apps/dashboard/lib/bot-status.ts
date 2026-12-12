@@ -1,9 +1,7 @@
-export type BotStatus = {
-  desiredEnabled: boolean;
-  tokenConfigured: boolean;
-  connection: 'off' | 'connecting' | 'connected' | 'failed';
-  statusMessage: string;
-};
+import type { BotStatus as ApiBotStatus } from '@repo/contracts/bot';
+
+// Expose only the fields required by the dashboard.
+export type BotStatus = Omit<ApiBotStatus, 'message'>;
 
 export function safeBotStatus(value: unknown): BotStatus | null {
   if (typeof value !== 'object' || value === null) return null;

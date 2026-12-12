@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { format } from 'date-fns';
 import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { teamTimeToIso } from '@/lib/dates';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { renderDashboard } from '@/src/render-dashboard';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
@@ -78,7 +79,9 @@ function enterDateTime(label: string, time: string) {
 }
 
 function todayAt(time: string) {
-  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
+  return teamTimeToIso(
+    `${new Intl.DateTimeFormat('sv-SE', { timeZone: TEAM_TIME_ZONE }).format(new Date())}T${time}`,
+  );
 }
 
 beforeEach(() => {
@@ -165,6 +168,7 @@ it('creates an event in the current season through the same-origin API and refre
     name: 'Saturday build',
     description: null,
     location: 'Robotics lab',
+    timeZone: null,
     startsAt: todayAt('09:00'),
     endsAt: todayAt('13:00'),
     eventType: 'extra_meeting',

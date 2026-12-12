@@ -1,10 +1,10 @@
 import { useForm, useStore } from '@tanstack/react-form';
-import { useState } from 'react';
+import { type ComponentProps, useId, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
-import { type OutreachPerson, outreachBody, outreachRequest } from '@/lib/outreach';
+import { type OutreachPerson, writeOutreach } from '@/lib/outreach';
 import type { Membership, Program, ProgramsView } from '@/lib/programs';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useOutreachAction } from './queries';
@@ -25,6 +25,19 @@ export function useProgramAction() {
       </Alert>
     ),
   };
+}
+
+export function ProgramInput({
+  label,
+  ...input
+}: ComponentProps<typeof Input> & { label: string; name: string }) {
+  const id = useId();
+  return (
+    <label className={fieldStyle} htmlFor={id}>
+      {label}
+      <Input {...input} id={id} />
+    </label>
+  );
 }
 
 export function PersonSelect({
@@ -81,16 +94,17 @@ export function ProgramForm({
     onSubmit: ({ value }) => {
       const mentorship = value.type === 'mentorship';
       void run(async () => {
-        const result = await outreachRequest<{ id: number }>(
+        const result = await writeOutreach<{ id: number }>(
           program ? `/programs/${program.id}` : '/programs',
-          outreachBody(program ? 'PUT' : 'POST', {
+          program ? 'PUT' : 'POST',
+          {
             ...value,
             status: program ? value.status : undefined,
             peopleReached: value.peopleReached ? Number(value.peopleReached) : null,
             leadUserId: value.leadUserId || null,
             firstProgram: (mentorship && value.firstProgram) || null,
             teamNumber: (mentorship && value.teamNumber) || null,
-          }),
+          },
         );
         await saved(program?.id ?? result.id);
       });
@@ -101,12 +115,9 @@ export function ProgramForm({
     <form className={panelStyle} onSubmit={submitForm(form)}>
       <h2 className="text-lg font-semibold">{program ? 'Edit program' : 'New program'}</h2>
       <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
-        <label htmlFor="program-name" className={fieldStyle}>
-          Program name
-          <form.Field name="name">
-            {(input) => <Input id="program-name" {...stringField(input)} required />}
-          </form.Field>
-        </label>
+        <form.Field name="name">
+          {(input) => <ProgramInput label="Program name" {...stringField(input)} required />}
+        </form.Field>
         <form.Field
           name="type"
           listeners={{
@@ -129,19 +140,16 @@ export function ProgramForm({
             </label>
           )}
         </form.Field>
-        <label htmlFor="program-partnerName" className={fieldStyle}>
-          Partner
-          <form.Field name="partnerName">
-            {(input) => (
-              <Input
-                id="program-partnerName"
-                {...stringField(input)}
-                placeholder="School or organization"
-                required
-              />
-            )}
-          </form.Field>
-        </label>
+        <form.Field name="partnerName">
+          {(input) => (
+            <ProgramInput
+              label="Partner"
+              {...stringField(input)}
+              placeholder="School or organization"
+              required
+            />
+          )}
+        </form.Field>
         <label htmlFor="program-reach" className={fieldStyle}>
           People reached
           <form.Field name="peopleReached">
@@ -160,12 +168,9 @@ export function ProgramForm({
             Count each person once across the entire program. Leave blank if unknown.
           </span>
         </label>
-        <label htmlFor="program-location" className={fieldStyle}>
-          Location
-          <form.Field name="location">
-            {(input) => <Input id="program-location" {...stringField(input)} required />}
-          </form.Field>
-        </label>
+        <form.Field name="location">
+          {(input) => <ProgramInput label="Location" {...stringField(input)} required />}
+        </form.Field>
         {type === 'mentorship' && (
           <>
             <form.Field name="firstProgram">
@@ -180,12 +185,9 @@ export function ProgramForm({
                 </label>
               )}
             </form.Field>
-            <label htmlFor="program-teamNumber" className={fieldStyle}>
-              Team number
-              <form.Field name="teamNumber">
-                {(input) => <Input id="program-teamNumber" {...stringField(input)} />}
-              </form.Field>
-            </label>
+            <form.Field name="teamNumber">
+              {(input) => <ProgramInput label="Team number" {...stringField(input)} />}
+            </form.Field>
           </>
         )}
         <form.Field name="leadUserId">
@@ -278,7 +280,7 @@ export function Roster({
     },
     onSubmit: ({ value, formApi }) => {
       void run(async () => {
-        await outreachRequest(path, outreachBody('POST', value));
+        await writeOutreach(path, 'POST', value);
         formApi.reset();
         await refresh();
       });
@@ -315,36 +317,30 @@ export function Roster({
                 </label>
               )}
             </form.Field>
-            <label htmlFor="program-startsOn" className={fieldStyle}>
-              Starts on
-              <form.Field name="startsOn">
-                {(input) => (
-                  <Input
-                    id="program-startsOn"
-                    type="date"
-                    {...stringField(input)}
-                    min={data.season?.startsOn}
-                    max={data.season?.endsOn}
-                    required
-                  />
-                )}
-              </form.Field>
-            </label>
-            <label htmlFor="program-endsOn" className={fieldStyle}>
-              Ends on
-              <form.Field name="endsOn">
-                {(input) => (
-                  <Input
-                    id="program-endsOn"
-                    type="date"
-                    {...stringField(input)}
-                    min={today}
-                    max={data.season?.endsOn}
-                    required
-                  />
-                )}
-              </form.Field>
-            </label>
+            <form.Field name="startsOn">
+              {(input) => (
+                <ProgramInput
+                  label="Starts on"
+                  type="date"
+                  {...stringField(input)}
+                  min={data.season?.startsOn}
+                  max={data.season?.endsOn}
+                  required
+                />
+              )}
+            </form.Field>
+            <form.Field name="endsOn">
+              {(input) => (
+                <ProgramInput
+                  label="Ends on"
+                  type="date"
+                  {...stringField(input)}
+                  min={today}
+                  max={data.season?.endsOn}
+                  required
+                />
+              )}
+            </form.Field>
           </fieldset>
           <Button type="submit" disabled={pending}>
             Add to roster
@@ -365,10 +361,10 @@ export function Roster({
                 <p className="font-semibold">{member.name}</p>
                 <p className="text-muted-foreground">
                   {member.role === 'regular' ? 'Regular volunteer' : 'Substitute'} ·{' '}
-                  {member.startsOn} – {member.endsOn}
+                  {member.startsOn} – {member.endsOn ?? 'Ongoing'}
                 </p>
               </div>
-              {member.endedAt || member.endsOn < today ? (
+              {member.endedAt || (member.endsOn && member.endsOn < today) ? (
                 <span>Ended</span>
               ) : (
                 <Button variant="outline" disabled={pending} onClick={() => setEnding(member)}>
@@ -387,7 +383,7 @@ export function Roster({
           onClose={() => setEnding(null)}
           onConfirm={() => {
             void run(async () => {
-              await outreachRequest(`${path}/${ending.id}/end`, outreachBody('POST'));
+              await writeOutreach(`${path}/${ending.id}/end`);
               await refresh();
             });
           }}

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { format } from 'date-fns';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { teamTimeToIso } from '@/lib/dates';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { renderDashboard } from '@/src/render-dashboard';
 import type { AttendanceRecord } from '../../lib/attendance-records';
 import { downloadCsv } from '../../lib/csv';
@@ -133,7 +134,9 @@ function enterDateTime(label: string, time: string) {
 }
 
 function todayAt(time: string) {
-  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
+  return teamTimeToIso(
+    `${new Intl.DateTimeFormat('sv-SE', { timeZone: TEAM_TIME_ZONE }).format(new Date())}T${time}`,
+  );
 }
 
 beforeEach(() => {

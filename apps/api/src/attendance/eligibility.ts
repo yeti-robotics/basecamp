@@ -1,3 +1,4 @@
+import type { Eligibility } from '@repo/contracts/attendance';
 import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { AppDatabase } from '../database/database.service.js';
 import { attendance, events, season_memberships, seasons, user } from '../database/schema/index.js';
@@ -10,20 +11,17 @@ import {
   type ProgressMeeting,
   type ProgressRecord,
 } from './attendance-progress.js';
-import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
+import {
+  attendanceThroughDate,
+  groupByUser,
+  scheduledMeetingEvents,
+} from './attendance-queries.js';
 import { visibleAttendance } from './attendance-records.service.js';
 
 type Member = Pick<
   typeof season_memberships.$inferSelect,
   'role' | 'student_experience' | 'leadership_at_start'
 >;
-
-export type Eligibility = {
-  eligible: boolean;
-  calculatedEligible: boolean;
-  override: boolean | null;
-  results: (Rule & { actual: number; met: boolean })[];
-};
 
 const operators = {
   gte: (actual: number, threshold: number) => actual >= threshold,
@@ -151,13 +149,7 @@ export async function studentProgress(
     season.started_at,
     now,
   );
-  const byUser = new Map<string, ProgressRecord[]>();
-  for (const record of records) {
-    if (!record.userId) continue;
-    const group = byUser.get(record.userId);
-    if (group) group.push(record);
-    else byUser.set(record.userId, [record]);
-  }
+  const byUser = groupByUser(records);
   return members.map((member) => ({
     member,
     ...evaluateProgress(

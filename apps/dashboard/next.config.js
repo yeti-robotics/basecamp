@@ -1,7 +1,23 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+
+// Local checkouts share the API's team zone. Only the public zone enters the bundle.
+function teamTimeZone() {
+  if (process.env.BASECAMP_TIME_ZONE) return process.env.BASECAMP_TIME_ZONE.trim();
+  for (const file of ['.env.local', '.env']) {
+    const path = new URL(`../api/${file}`, import.meta.url);
+    if (!existsSync(path)) continue;
+    const zone = parseEnv(readFileSync(path, 'utf8')).BASECAMP_TIME_ZONE;
+    if (zone) return zone.trim();
+  }
+  return 'America/New_York';
+}
+
 const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  env: { BASECAMP_TIME_ZONE: teamTimeZone() },
   distDir: process.env.BASECAMP_NEXT_DIST_DIR ?? '.next',
   async headers() {
     return [
@@ -14,71 +30,23 @@ const nextConfig = {
   },
   async rewrites() {
     return [
-      {
-        source: '/api/auth/:path*',
-        destination: `${apiInternalUrl}/api/auth/:path*`,
-      },
-      {
-        source: '/api/attendance-display/:path*',
-        destination: `${apiInternalUrl}/api/attendance-display/:path*`,
-      },
-      {
-        source: '/api/attendance/records/:path*',
-        destination: `${apiInternalUrl}/api/attendance/records/:path*`,
-      },
-      {
-        source: '/api/attendance/absence-requests/:path*',
-        destination: `${apiInternalUrl}/api/attendance/absence-requests/:path*`,
-      },
-      {
-        source: '/api/attendance/session',
-        destination: `${apiInternalUrl}/api/attendance/session`,
-      },
-      {
-        source: '/api/attendance/check-in',
-        destination: `${apiInternalUrl}/api/attendance/check-in`,
-      },
-      {
-        source: '/api/attendance/check-out',
-        destination: `${apiInternalUrl}/api/attendance/check-out`,
-      },
-      {
-        source: '/api/outreach/:path*',
-        destination: `${apiInternalUrl}/api/outreach/:path*`,
-      },
-      {
-        source: '/api/events/:path*',
-        destination: `${apiInternalUrl}/api/events/:path*`,
-      },
-      {
-        source: '/api/eligibility/:path*',
-        destination: `${apiInternalUrl}/api/eligibility/:path*`,
-      },
-      {
-        source: '/api/seasons/:path*',
-        destination: `${apiInternalUrl}/api/seasons/:path*`,
-      },
-      {
-        source: '/api/roster/:path*',
-        destination: `${apiInternalUrl}/api/roster/:path*`,
-      },
-      {
-        source: '/api/access/:path*',
-        destination: `${apiInternalUrl}/api/access/:path*`,
-      },
-      {
-        source: '/api/settings/attendance/:path*',
-        destination: `${apiInternalUrl}/api/settings/attendance/:path*`,
-      },
-      {
-        source: '/api/settings/bot',
-        destination: `${apiInternalUrl}/api/settings/bot`,
-      },
-      {
-        source: '/api/settings/bot/:path*',
-        destination: `${apiInternalUrl}/api/settings/bot/:path*`,
-      },
-    ];
+      '/api/auth/:path*',
+      '/api/attendance-display/:path*',
+      '/api/attendance/records/:path*',
+      '/api/attendance/absence-requests/:path*',
+      '/api/attendance/session',
+      '/api/attendance/check-in',
+      '/api/attendance/check-out',
+      '/api/outreach/:path*',
+      '/api/events/:path*',
+      '/api/eligibility/:path*',
+      '/api/seasons/:path*',
+      '/api/roster/:path*',
+      '/api/access/:path*',
+      '/api/settings/attendance/:path*',
+      '/api/settings/bot',
+      '/api/settings/bot/:path*',
+    ].map((source) => ({ source, destination: apiInternalUrl + source }));
   },
 };
 

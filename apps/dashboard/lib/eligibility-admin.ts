@@ -1,4 +1,4 @@
-import { apiFetch } from './api-server';
+import { readOptional } from './api-server';
 import type { Eligibility, Rule } from './eligibility';
 
 type AdminData = {
@@ -11,12 +11,8 @@ export async function getEligibilityAdminData<K extends keyof AdminData>(
   seasonId: number,
 ): Promise<AdminData[K] | null> {
   const query = resource === 'rules' ? `?seasonId=${seasonId}` : '';
-  try {
-    const response = await apiFetch(`/api/eligibility/${resource}${query}`);
-    if (!response.ok) return null;
-    const data = (await response.json()) as AdminData[K] & { seasonId: number };
-    return data.seasonId === seasonId ? data : null;
-  } catch {
-    return null;
-  }
+  const data = await readOptional<AdminData[K] & { seasonId: number }>(
+    `/api/eligibility/${resource}${query}`,
+  );
+  return data?.seasonId === seasonId ? data : null;
 }

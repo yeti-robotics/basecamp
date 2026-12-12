@@ -1,4 +1,4 @@
-type SessionState = { checkedInAt: string | null };
+import type { AttendanceSession } from '@repo/contracts/attendance';
 
 export function failureMessage(status: number): string {
   switch (status) {
@@ -18,7 +18,7 @@ export function failureMessage(status: number): string {
 }
 
 export type SessionResult =
-  | { session: SessionState; error: null }
+  | { session: AttendanceSession; error: null }
   | { session: null; error: string };
 export type SessionSnapshot = { data: SessionResult; updatedAt: number };
 export const unavailableSession: SessionResult = {

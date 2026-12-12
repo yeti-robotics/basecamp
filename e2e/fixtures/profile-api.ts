@@ -118,6 +118,11 @@ createServer(async (request, response) => {
         if (!firstName?.trim() || !lastName?.trim()) {
           return json(400, { message: 'Enter both your first and last name.' });
         }
+        if (request.headers['x-basecamp-onboarding'] === '1')
+          response.setHeader(
+            'Set-Cookie',
+            'basecamp-welcome=1; Path=/; Max-Age=60; HttpOnly; SameSite=Lax',
+          );
         profile = { firstName, lastName, preferredName: `${firstName} ${lastName}` };
       }
       return json(200, { name: user.name, ...profile });

@@ -1,58 +1,30 @@
+import type {
+  CurrentRoster,
+  MemberProfile,
+  OwnMembership,
+  RosterMember,
+} from '@repo/contracts/roster';
+import { cache } from 'react';
 import { apiFetch } from './api-server';
 
-export interface RosterSeason {
-  id: number;
-  name: string;
-  startsOn: string;
-  endsOn: string;
-  readOnly?: boolean;
-}
+export type { MemberProfile, RosterMember, RosterSeason } from '@repo/contracts/roster';
 
-export interface RosterMember {
-  id: number;
-  userId: string;
-  name: string;
-  preferredName?: string | null;
-  linkedProviders?: string[];
-  image: string | null;
-  role: 'team_admin' | 'mentor' | 'student_leader' | 'student';
-  studentExperience: 'rookie' | 'veteran' | null;
-  leadershipAtStart?: boolean;
-  state: 'active' | 'removed';
-  suspended?: boolean;
-  joinedAt?: string | Date;
-  removedAt?: string | Date | null;
-}
-
-export interface RosterView {
-  season: RosterSeason | null;
-  members: RosterMember[];
-  canManage: boolean;
-  seasons: RosterSeason[];
-  ownMember: RosterMember | null;
+export interface RosterView extends CurrentRoster {
+  ownMember: OwnMembership | null;
   selectedSeasonId?: number;
 }
 
-export interface MemberProfile {
-  firstName?: string | null;
-  lastName?: string | null;
-  name: string;
-  preferredName: string | null;
+async function loadSelf<T>(path: 'profile' | 'me', label: string): Promise<T | null> {
+  const response = await apiFetch(`/api/roster/${path}`);
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error(`Could not load ${label} (${response.status})`);
+  return response.json();
 }
 
-export async function getMemberProfile(): Promise<MemberProfile | null> {
-  const response = await apiFetch('/api/roster/profile');
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error(`Could not load member profile (${response.status})`);
-  return (await response.json()) as MemberProfile | null;
-}
-
-export async function getOwnRosterMembership(): Promise<RosterMember | null> {
-  const response = await apiFetch('/api/roster/me');
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error(`Could not load roster membership (${response.status})`);
-  return (await response.json()) as RosterMember | null;
-}
+export const getMemberProfile = cache(() => loadSelf<MemberProfile>('profile', 'member profile'));
+export const getOwnRosterMembership = cache(() =>
+  loadSelf<OwnMembership>('me', 'roster membership'),
+);
 
 export async function getActiveRosterMembers(): Promise<RosterMember[] | null> {
   try {
@@ -67,7 +39,8 @@ export async function getActiveRosterMembers(): Promise<RosterMember[] | null> {
 
 export async function getRosterView(selectedSeasonId?: number): Promise<RosterView | null> {
   try {
-    const response = await apiFetch('/api/roster/current');
+    const query = selectedSeasonId ? '' : '?includeRemoved=ifAllowed';
+    const response = await apiFetch(`/api/roster/current${query}`);
     if (response.status === 403) {
       return {
         season: null,
@@ -78,13 +51,7 @@ export async function getRosterView(selectedSeasonId?: number): Promise<RosterVi
       };
     }
     if (!response.ok) return null;
-    let current = (await response.json()) as Omit<RosterView, 'ownMember'>;
-    if (current.canManage && !selectedSeasonId) {
-      const withRemoved = await apiFetch('/api/roster/current?includeRemoved=true');
-      if (withRemoved.ok) {
-        current = (await withRemoved.json()) as Omit<RosterView, 'ownMember'>;
-      }
-    }
+    const current = (await response.json()) as CurrentRoster;
     if (selectedSeasonId && current.canManage) {
       const historical = await apiFetch(
         `/api/roster/seasons/${selectedSeasonId}?includeRemoved=true`,

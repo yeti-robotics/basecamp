@@ -1,12 +1,13 @@
 'use client';
 
+import type { EventInput } from '@repo/contracts/events';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, MapPin, Pencil, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,24 +31,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import type { TeamEvent } from '@/lib/events';
 import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
+import { eventLabels, hourLabels } from './events/calendar-utils';
+import { EventTimeZone } from './events/EventTimeZone';
 import { OpportunityForm } from './outreach/OpportunityForm';
 
-type EventForm = {
+const eventDateByZone = dateFormatterByZone('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const eventTimeByZone = dateFormatterByZone('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+type EventForm = Omit<EventInput, 'seasonId' | 'description'> & {
+  timeZone: string;
   seasonId: string;
-  name: string;
   description: string;
-  location: string;
-  startsAt: string;
-  endsAt: string;
-  eventType: TeamEvent['eventType'];
-  hourCategory: TeamEvent['hourCategory'];
 };
 
 const emptyForm = (seasonId: string): EventForm => ({
@@ -55,55 +65,79 @@ const emptyForm = (seasonId: string): EventForm => ({
   name: '',
   description: '',
   location: '',
+  timeZone: TEAM_TIME_ZONE,
   startsAt: '',
   endsAt: '',
   eventType: 'meeting',
   hourCategory: 'meeting',
 });
 
-const eventTypeLabels: Record<TeamEvent['eventType'], string> = {
-  meeting: 'Meeting',
-  extra_meeting: 'Extra meeting',
-  outreach: 'Outreach',
-  other: 'Other',
-};
+async function writeEvent(path: string, request: RequestInit, action: 'saved' | 'cancelled') {
+  const message = `The event could not be ${action}.`;
+  const response = await fetch(path, request).catch(() => {
+    throw new Error(`${message} Check your connection and try again.`);
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(typeof result?.message === 'string' ? result.message : message);
+  }
+}
 
-const hourCategoryLabels: Record<TeamEvent['hourCategory'], string> = {
-  meeting: 'Meeting hours',
-  outreach: 'Outreach hours',
-  none: 'No hours',
-};
-
-const eventDate = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  timeZone: 'America/New_York',
-});
-const eventTime = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'America/New_York',
-});
+function EventSelect<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  placeholder,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: [string, string][];
+  placeholder?: string;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} required onValueChange={(key) => onChange(key as T)}>
+        <SelectTrigger id={id}>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(([key, name]) => (
+            <SelectItem key={key} value={key}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 function EventCard({
   event,
   canManage,
-  isPast,
+  upcoming,
   pending,
   onEdit,
   onCancel,
 }: {
   event: TeamEvent;
   canManage: boolean;
-  isPast: boolean;
+  upcoming: boolean;
   pending: boolean;
   onEdit: () => void;
   onCancel: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const eventDate = eventDateByZone(timeZone);
+  const eventTime = eventTimeByZone(timeZone);
+
   const startsAt = new Date(event.startsAt);
   const endsAt = new Date(event.endsAt);
 
@@ -116,7 +150,7 @@ function EventCard({
             <CardDescription className="mt-1">{event.seasonName}</CardDescription>
           </div>
           <div className="flex gap-2">
-            <Badge variant="outline">{eventTypeLabels[event.eventType]}</Badge>
+            <Badge variant="outline">{eventLabels[event.eventType]}</Badge>
             {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
           </div>
         </div>
@@ -128,11 +162,16 @@ function EventCard({
               {eventDate.format(startsAt)} · {eventTime.format(startsAt)}
             </time>
             {' – '}
-            <time dateTime={event.endsAt}>{eventTime.format(endsAt)}</time>
+            <time dateTime={event.endsAt}>
+              {eventDate.format(startsAt) !== eventDate.format(endsAt) &&
+                `${eventDate.format(endsAt)} · `}
+              {eventTime.format(endsAt)}
+            </time>{' '}
+            {event.timeZone ?? zoneLabel}
           </p>
           <p className="text-muted-foreground">{event.location}</p>
           {event.description && <p className="text-muted-foreground">{event.description}</p>}
-          <p className="text-xs text-muted-foreground">{hourCategoryLabels[event.hourCategory]}</p>
+          <p className="text-xs text-muted-foreground">{hourLabels[event.hourCategory]}</p>
         </div>
         {event.managedOutreach && (
           <Link href="/outreach" className="text-sm font-medium text-primary underline">
@@ -144,7 +183,7 @@ function EventCard({
             <Button variant="outline" size="sm" disabled={pending} onClick={onEdit}>
               <Pencil aria-hidden="true" /> Edit
             </Button>
-            {event.status !== 'cancelled' && !isPast && (
+            {upcoming && (
               <Button
                 variant="outline"
                 size="sm"
@@ -170,6 +209,22 @@ function EventCard({
       </CardContent>
     </Card>
   );
+}
+
+function groupEvents(events: TeamEvent[], listHidden: boolean, now: string) {
+  const upcoming: TeamEvent[] = [];
+  const previous: TeamEvent[] = [];
+  if (!listHidden) {
+    const currentTime = Date.parse(now);
+    for (const event of events) {
+      if (event.status === 'scheduled' && Date.parse(event.startsAt) >= currentTime)
+        upcoming.push(event);
+      else previous.push(event);
+    }
+    upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    previous.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  }
+  return { upcoming, previous };
 }
 
 export function EventsList({
@@ -218,19 +273,13 @@ export function EventsList({
       save.mutate(value);
     },
   });
+  const timeZone = useStore(form.store, (state) => state.values.timeZone);
   const eventType = useStore(form.store, (state) => state.values.eventType);
   const creatingOutreach = editingId === null && eventType === 'outreach';
-  const currentTime = new Date(now).getTime();
-  const upcoming = events
-    .filter(
-      (event) => event.status === 'scheduled' && new Date(event.startsAt).getTime() >= currentTime,
-    )
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const previous = events
-    .filter(
-      (event) => event.status === 'cancelled' || new Date(event.startsAt).getTime() < currentTime,
-    )
-    .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  const { upcoming, previous } = useMemo(
+    () => groupEvents(events, listHidden, now),
+    [events, listHidden, now],
+  );
 
   function startCreate() {
     const currentSeasonId =
@@ -249,8 +298,9 @@ export function EventsList({
         name: event.name,
         description: event.description ?? '',
         location: event.location,
-        startsAt: toLocalDateTimeInput(event.startsAt),
-        endsAt: toLocalDateTimeInput(event.endsAt),
+        timeZone: event.timeZone ?? TEAM_TIME_ZONE,
+        startsAt: toLocalDateTimeInput(event.startsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
+        endsAt: toLocalDateTimeInput(event.endsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
         eventType: event.eventType,
         hourCategory: event.hourCategory,
       },
@@ -268,54 +318,42 @@ export function EventsList({
 
   async function persistEvent(draft: EventForm) {
     setError('');
-    const response = await fetch(editingId === null ? '/api/events' : `/api/events/${editingId}`, {
-      method: editingId === null ? 'POST' : 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...draft,
-        seasonId: Number(draft.seasonId),
-        description: draft.description.trim() || null,
-        startsAt: new Date(draft.startsAt).toISOString(),
-        endsAt: new Date(draft.endsAt).toISOString(),
-      }),
-    }).catch(() => {
-      throw new Error('The event could not be saved. Check your connection and try again.');
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(
-        typeof result?.message === 'string' ? result.message : 'The event could not be saved.',
-      );
-    }
+    const original = events.find((event) => event.id === editingId);
+    await writeEvent(
+      editingId === null ? '/api/events' : `/api/events/${editingId}`,
+      {
+        method: editingId === null ? 'POST' : 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...draft,
+          timeZone: draft.timeZone === TEAM_TIME_ZONE ? null : draft.timeZone,
+          seasonId: Number(draft.seasonId),
+          description: draft.description.trim() || null,
+          startsAt: teamTimeToIso(draft.startsAt, draft.timeZone, original?.startsAt),
+          endsAt: teamTimeToIso(draft.endsAt, draft.timeZone, original?.endsAt),
+        } satisfies EventInput),
+      },
+      'saved',
+    );
   }
 
-  function cancelEvent(event: TeamEvent) {
-    if (!pending) cancel.mutate(event);
-  }
-
-  async function cancelScheduledEvent(event: TeamEvent) {
+  async function cancelScheduledEvent(id: number) {
     setError('');
-    const response = await fetch(`/api/events/${event.id}/cancel`, { method: 'POST' }).catch(() => {
-      throw new Error('The event could not be cancelled. Check your connection and try again.');
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(
-        typeof result?.message === 'string' ? result.message : 'The event could not be cancelled.',
-      );
-    }
+    await writeEvent(`/api/events/${id}/cancel`, { method: 'POST' }, 'cancelled');
   }
 
-  function renderEvents(items: TeamEvent[]) {
+  function renderEvents(items: TeamEvent[], isUpcoming: boolean) {
     return items.map((event) => (
       <EventCard
         key={event.id}
         event={event}
         canManage={canManage}
-        isPast={new Date(event.startsAt).getTime() < currentTime}
+        upcoming={isUpcoming}
         pending={pending}
         onEdit={() => startEdit(event)}
-        onCancel={() => void cancelEvent(event)}
+        onCancel={() => {
+          if (!pending) cancel.mutate(event.id);
+        }}
       />
     ));
   }
@@ -390,9 +428,7 @@ export function EventsList({
             <Card>
               <CardHeader>
                 <CardTitle>{editingId === null ? 'Add an event' : 'Edit event'}</CardTitle>
-                <CardDescription>
-                  Times are entered in your local time and displayed in Eastern time.
-                </CardDescription>
+                <CardDescription>Enter times in {timeZone}.</CardDescription>
               </CardHeader>
               <CardContent className="border-t pt-5">
                 <form className="grid gap-4 sm:grid-cols-2" onSubmit={submitForm(form)}>
@@ -402,77 +438,40 @@ export function EventsList({
                       {(field) => <Input id="event-name" required {...stringField(field)} />}
                     </form.Field>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="event-season">Season</Label>
-                    <form.Field name="seasonId">
-                      {(field) => (
-                        <Select
-                          value={field.state.value}
-                          required
-                          onValueChange={field.handleChange}
-                        >
-                          <SelectTrigger id="event-season">
-                            <SelectValue placeholder="Select a season" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {seasons.map((season) => (
-                              <SelectItem key={season.id} value={String(season.id)}>
-                                {season.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
-                    </form.Field>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="event-type">Type</Label>
-                    <form.Field name="eventType">
-                      {(field) => (
-                        <Select
-                          value={field.state.value}
-                          onValueChange={(value) =>
-                            field.handleChange(value as TeamEvent['eventType'])
-                          }
-                        >
-                          <SelectTrigger id="event-type">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(eventTypeLabels).map(([value, label]) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
-                    </form.Field>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="event-hour-category">Hour contribution</Label>
-                    <form.Field name="hourCategory">
-                      {(field) => (
-                        <Select
-                          value={field.state.value}
-                          onValueChange={(value) =>
-                            field.handleChange(value as TeamEvent['hourCategory'])
-                          }
-                        >
-                          <SelectTrigger id="event-hour-category">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(hourCategoryLabels).map(([value, label]) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
-                    </form.Field>
-                  </div>
+                  <form.Field name="seasonId">
+                    {(field) => (
+                      <EventSelect
+                        id="event-season"
+                        label="Season"
+                        value={field.state.value}
+                        placeholder="Select a season"
+                        options={seasons.map(({ id, name }) => [String(id), name])}
+                        onChange={(value) => field.handleChange(value)}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="eventType">
+                    {(field) => (
+                      <EventSelect
+                        id="event-type"
+                        label="Type"
+                        value={field.state.value}
+                        options={Object.entries(eventLabels)}
+                        onChange={(value) => field.handleChange(value)}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="hourCategory">
+                    {(field) => (
+                      <EventSelect
+                        id="event-hour-category"
+                        label="Hour contribution"
+                        value={field.state.value}
+                        options={Object.entries(hourLabels)}
+                        onChange={(value) => field.handleChange(value)}
+                      />
+                    )}
+                  </form.Field>
                   <div className="space-y-2">
                     <Label htmlFor="event-location">Location</Label>
                     <InputGroup>
@@ -486,10 +485,17 @@ export function EventsList({
                       </form.Field>
                     </InputGroup>
                   </div>
+                  <div className="sm:col-span-2">
+                    <EventTimeZone
+                      value={timeZone}
+                      onChange={(zone) => form.setFieldValue('timeZone', zone)}
+                    />
+                  </div>
                   <div className="space-y-2">
                     <form.Field name="startsAt">
                       {(field) => (
                         <DateTimePicker
+                          timeZone={timeZone}
                           id="event-starts-at"
                           label="Start"
                           required={true}
@@ -503,6 +509,7 @@ export function EventsList({
                     <form.Field name="endsAt">
                       {(field) => (
                         <DateTimePicker
+                          timeZone={timeZone}
                           id="event-ends-at"
                           label="End"
                           required={true}
@@ -549,38 +556,42 @@ export function EventsList({
         </Alert>
       )}
       {children}
-      <div className="max-w-3xl space-y-8" hidden={listHidden}>
-        {events.length === 0 ? (
-          <Empty className="min-h-64">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarDays aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>No events scheduled</EmptyTitle>
-              <EmptyDescription>Team events will appear here when they are added.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <>
-            {upcoming.length > 0 && (
-              <section aria-labelledby="upcoming-events-heading" className="space-y-3">
-                <h2 id="upcoming-events-heading" className="text-lg font-medium">
-                  Upcoming events
-                </h2>
-                {renderEvents(upcoming)}
-              </section>
-            )}
-            {previous.length > 0 && (
-              <section aria-labelledby="previous-events-heading" className="space-y-3">
-                <h2 id="previous-events-heading" className="text-lg font-medium">
-                  Past and cancelled events
-                </h2>
-                {renderEvents(previous)}
-              </section>
-            )}
-          </>
-        )}
-      </div>
+      {!listHidden && (
+        <div className="max-w-3xl space-y-8">
+          {events.length === 0 ? (
+            <Empty className="min-h-64">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <CalendarDays aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>No events scheduled</EmptyTitle>
+                <EmptyDescription>
+                  Team events will appear here when they are added.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <>
+              {upcoming.length > 0 && (
+                <section aria-labelledby="upcoming-events-heading" className="space-y-3">
+                  <h2 id="upcoming-events-heading" className="text-lg font-medium">
+                    Upcoming events
+                  </h2>
+                  {renderEvents(upcoming, true)}
+                </section>
+              )}
+              {previous.length > 0 && (
+                <section aria-labelledby="previous-events-heading" className="space-y-3">
+                  <h2 id="previous-events-heading" className="text-lg font-medium">
+                    Past and cancelled events
+                  </h2>
+                  {renderEvents(previous, false)}
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </>
   );
 }

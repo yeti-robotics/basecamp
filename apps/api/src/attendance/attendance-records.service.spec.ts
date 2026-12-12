@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AttendanceRecordsService,
@@ -82,7 +83,11 @@ const input = {
 };
 
 function makeService() {
-  return new AttendanceRecordsService({ db: database } as never, authorization as never);
+  return new AttendanceRecordsService(
+    { db: database } as never,
+    authorization as never,
+    new ConfigService({ BASECAMP_TIME_ZONE: 'America/New_York' }),
+  );
 }
 
 describe('AttendanceRecordsService', () => {

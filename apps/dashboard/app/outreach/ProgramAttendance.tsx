@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
 import { missingAttendance, type ProgramsView } from '@/lib/programs';
+import { zoneLabel } from '@/lib/team-time-zone';
 import { ProgramReport } from './ProgramReport';
 import { RollCall } from './RollCall';
 
@@ -60,7 +61,7 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
             >
               {started.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {formatOutreachDate(s.startsAt)} ET · {s.name}
+                  {formatOutreachDate(s.startsAt)} {zoneLabel} · {s.name}
                   {pendingIds.has(s.id) ? ' · Attendance needed' : ''}
                 </option>
               ))}
@@ -97,7 +98,9 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
           <ul className="mt-3 divide-y">
             {upcoming.map((s) => (
               <li key={s.id} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>{formatOutreachDate(s.startsAt)} ET</span>
+                <span>
+                  {formatOutreachDate(s.startsAt)} {zoneLabel}
+                </span>
                 <span className="tabular-nums">
                   {s.registeredCount} of {s.capacity} registered ·{' '}
                   {s.supervisor ?? 'No supervisor assigned'}

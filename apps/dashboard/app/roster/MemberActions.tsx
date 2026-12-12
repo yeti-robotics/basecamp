@@ -199,12 +199,11 @@ function AccessConfirmation({
   const {
     mutate: confirm,
     isPending: pending,
-    data: error,
+    error,
   } = useServerMutation({
     mutationFn: (reason: string) =>
       saveRosterChange(action.path, 'POST', action.destructive ? { reason } : undefined),
-    onSuccess(failure) {
-      if (failure) return;
+    onSuccess() {
       client.clear();
       onClose();
       onSuccess();
@@ -249,7 +248,7 @@ function AccessConfirmation({
           )}
           {error && (
             <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>{error.message}</AlertDescription>
             </Alert>
           )}
           <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">

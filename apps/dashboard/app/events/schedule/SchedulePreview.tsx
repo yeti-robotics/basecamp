@@ -1,5 +1,6 @@
 'use client';
 
+import type { MeetingPreview, PublishResult, ScheduleBreak } from '@repo/contracts/events';
 import {
   ArrowRight,
   CalendarDays,
@@ -10,25 +11,13 @@ import {
   Repeat2,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
 
-type Meeting = {
-  date: string;
-  startsAt: string;
-  endsAt: string;
-  period: number;
-  alreadyScheduled: boolean;
-};
+export type { MeetingPreview } from '@repo/contracts/events';
 
-type ScheduleBreak = { name: string; startsOn: string; endsOn: string };
-
-export type MeetingPreview = {
-  name: string;
-  location: string;
-  meetings: Meeting[];
-  breaks: ScheduleBreak[];
-};
+type Meeting = MeetingPreview['meetings'][number];
 
 type TimelineEntry =
   | { date: string; kind: 'meeting'; meeting: Meeting }
@@ -36,7 +25,7 @@ type TimelineEntry =
 
 const buttonStyle = 'min-h-11 motion-reduce:transition-none';
 const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
+  timeZone: TEAM_TIME_ZONE,
   hour: 'numeric',
   minute: '2-digit',
 });
@@ -132,6 +121,15 @@ function CalendarLink({ firstMeeting }: { firstMeeting?: Meeting }) {
   );
 }
 
+function useScheduleHeading() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  return heading;
+}
+
 export function SchedulePreview({
   preview,
   pending,
@@ -145,12 +143,8 @@ export function SchedulePreview({
   onPublish: () => void;
   onEdit: () => void;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, []);
-  const { months, periods, scheduled } = groupSchedule(preview);
+  const heading = useScheduleHeading();
+  const { months, periods, scheduled } = useMemo(() => groupSchedule(preview), [preview]);
   const pendingCount = preview.meetings.length - scheduled;
   const expandAllMonths = preview.meetings.length <= 20;
 
@@ -204,7 +198,7 @@ export function SchedulePreview({
           <h2 id="schedule-timeline" className="text-lg font-semibold">
             Schedule by month
           </h2>
-          <p className="text-sm text-muted-foreground">Eastern time</p>
+          <p className="text-sm text-muted-foreground">{zoneName}</p>
         </div>
         {Array.from(months, ([key, group], index) => {
           const breakCount = group.entries.length - group.meetingCount;
@@ -320,16 +314,8 @@ export function SchedulePublished({
   published,
   alreadyScheduled,
   preview,
-}: {
-  published: number;
-  alreadyScheduled: number;
-  preview: MeetingPreview;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, []);
+}: PublishResult & { preview: MeetingPreview }) {
+  const heading = useScheduleHeading();
 
   return (
     <section
