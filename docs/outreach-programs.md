@@ -13,6 +13,8 @@ Use **Outreach → Programs** for a school club or a team YETI mentors. Keep usi
 
 Students can select several dates and see whether each signup succeeded. For an existing commitment, use **Request swap** and choose a replacement. The original volunteer stays on the roll until the named replacement accepts. A swap transfers only that session. Requests close when the session starts, even if ordinary signup closed earlier.
 
+For a program that requires training, uncheck **Allow volunteer swaps** in **New program** or **Edit program**. This applies to every session in the program. Pending offers expire and the original commitments stay on the roster. Open spots are still available through regular signup.
+
 Ending roster membership stops automatic enrollment in newly published sessions. Existing signups remain commitments. Pause or archive a program to stop adding schedules and volunteers. Cancel any published sessions that will no longer happen.
 
 ## Take attendance
@@ -30,6 +32,6 @@ After the session ends, confirm actual times and choose **Save and approve hours
 
 ## Deployment and verification
 
-Apply Drizzle migrations in order through `0019_outreach_programs` before deploying the API and dashboard together. Existing credited registrations are backfilled as present. Other registrations remain unmarked. Published sessions are ordinary event records, so no background scheduler is required.
+Apply Drizzle migrations in order through `0020_outreach_program_swap_policy` before deploying the API and dashboard together. Existing credited registrations are backfilled as present. Other registrations remain unmarked. Published sessions are ordinary event records, so no background scheduler is required.
 
 Run `pnpm test:e2e -g 'outreach'` from the repository root for the integrated [Chromium workflows](browser-tests.md).
