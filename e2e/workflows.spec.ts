@@ -820,11 +820,10 @@ test('a student requests an absence and a Team Admin approves it from Member pro
   await openDashboardPage(student, 'My attendance');
   await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
   await expect(student.getByText('14 h 27 min required to date')).toBeVisible();
-  await expect(student.getByText('Progress optional build', { exact: true })).toBeVisible();
-  await expect(
-    student.getByRole('region', { name: 'Attendance history' }).getByRole('heading', { level: 3 }),
-  ).toHaveCount(2);
-  await expect(student.getByText('Completed outreach demo', { exact: true })).toHaveCount(0);
+  const history = student.getByRole('region', { name: 'Attendance history' });
+  await expect(history.getByText('Progress optional build', { exact: true })).toBeVisible();
+  await expect(history.getByRole('heading', { level: 3 })).toHaveCount(2);
+  await expect(history.getByText('Completed outreach demo', { exact: true })).toHaveCount(0);
 
   const meeting = student.getByLabel('Meeting', { exact: true });
   await expect(meeting).toBeHidden();
