@@ -125,6 +125,14 @@ describe('outreach program directory', () => {
     );
     expect(tx.insert).not.toHaveBeenCalled();
   });
+
+  it('expires pending offers when swaps are switched off', async () => {
+    const { service, tx } = setup([{ ...program, allow_swaps: true }]);
+    await service.save('staff', { ...program, allowSwaps: false }, 5);
+    expect(tx.set).toHaveBeenCalledWith(expect.objectContaining({ allow_swaps: false }));
+    expect(tx.update).toHaveBeenCalledWith(outreachSwaps);
+    expect(tx.set).toHaveBeenCalledWith({ status: 'expired', resolved_at: now });
+  });
 });
 
 describe('publishing recurring outreach', () => {
