@@ -95,6 +95,7 @@ export function OutreachDashboard({
     const future = upcomingIds.has(event.id);
     const editable = view.canManage && future && event.seasonId === view.seasonId;
     const canRegister = view.canRegister && future && event.seasonId === view.seasonId;
+    const canSwap = canRegister && event.programAllowsSwaps !== false;
     const open = Date.parse(event.registrationClosesAt) > currentTime;
     return (
       <li key={event.id} className="p-4 sm:p-5">
@@ -210,8 +211,8 @@ export function OutreachDashboard({
           </div>
           <SwapRequests
             eventId={event.id}
-            canRequest={canRegister && registered}
-            canRespond={canRegister}
+            canRequest={canSwap && registered}
+            canRespond={canSwap}
             ready={ready}
             swaps={view.swaps.filter((swap) => swap.eventId === event.id)}
             onChanged={() => router.refresh()}

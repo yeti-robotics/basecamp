@@ -214,6 +214,20 @@ describe('OutreachService', () => {
     expect(cancelled.tx.insert).not.toHaveBeenCalled();
   });
 
+  it('rejects accepting a pending offer for a program with swaps disabled', async () => {
+    const { service, tx } = setup(
+      [{ outgoing_user_id: 'sender', incoming_user_id: 'replacement', status: 'pending' }],
+      [{ ...event, outreach_program_id: 2 }],
+      [season],
+      [{ allowSwaps: false }],
+    );
+    await expect(service.resolveSwap('replacement', 4, 1, 'accept')).rejects.toThrow(
+      'Volunteer swaps are disabled for this program.',
+    );
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
   it('shows an expired request to its replacement after the opportunity starts', async () => {
     const { service } = setup(
       [season],

@@ -10,6 +10,7 @@ export type Program = {
   firstProgram: 'FLL' | 'FTC' | null;
   teamNumber: string | null;
   leadUserId: string | null;
+  allowSwaps: boolean;
   location: string;
   status: 'active' | 'paused' | 'archived';
 };

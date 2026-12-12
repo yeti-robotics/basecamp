@@ -54,6 +54,7 @@ const program = z.object({
   leadUserId: label.nullish(),
   firstProgram: z.enum(['FLL', 'FTC']).nullish(),
   teamNumber: z.string().trim().max(50).nullish(),
+  allowSwaps: z.boolean().optional(),
   status: z.enum(['active', 'paused', 'archived']).default('active'),
 });
 const range = z.object({ startsOn: z.iso.date(), endsOn: z.iso.date() });
@@ -122,6 +123,7 @@ export class ProgramsService {
         teamNumber: programs.team_number,
         location: programs.default_location,
         leadUserId: programs.lead_user_id,
+        allowSwaps: programs.allow_swaps,
         status: programs.status,
       })
       .from(programs)
@@ -201,6 +203,7 @@ export class ProgramsService {
         lead_user_id: data.leadUserId ?? null,
         first_program: data.firstProgram ?? null,
         team_number: data.teamNumber || null,
+        allow_swaps: data.allowSwaps,
       };
       if (id === undefined) {
         const [created] = await tx
@@ -209,11 +212,34 @@ export class ProgramsService {
           .returning({ id: programs.id });
         return created;
       }
-      await this.find(tx, id);
+      const existing = await this.find(tx, id);
       await tx
         .update(programs)
         .set({ ...fields, updated_at: now })
         .where(eq(programs.id, id));
+      if (existing.allow_swaps && data.allowSwaps === false) {
+        await tx
+          .update(outreachSwaps)
+          .set({ status: 'expired', resolved_at: now })
+          .where(
+            and(
+              eq(outreachSwaps.status, 'pending'),
+              inArray(
+                outreachSwaps.event_id,
+                tx
+                  .select({ id: events.id })
+                  .from(events)
+                  .where(
+                    and(
+                      eq(events.outreach_program_id, id),
+                      eq(events.status, 'scheduled'),
+                      gt(events.starts_at, now),
+                    ),
+                  ),
+              ),
+            ),
+          );
+      }
       return { id };
     });
   }

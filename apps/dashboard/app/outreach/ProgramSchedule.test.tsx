@@ -15,6 +15,7 @@ const program: Program = {
   firstProgram: null,
   teamNumber: null,
   leadUserId: 'mentor',
+  allowSwaps: true,
   location: 'Library',
   status: 'active',
 };
@@ -216,9 +217,13 @@ it('creates a mentorship with one reach total and retains input on failure', asy
   change(/FIRST program/, 'FTC');
   change('Team number', '123');
   change(/People reached/, '18');
+  const allowSwaps = screen.getByRole('checkbox', { name: 'Allow volunteer swaps' });
+  expect(allowSwaps).toBeChecked();
+  fireEvent.click(allowSwaps);
   click('Save program');
   expect(await screen.findByText('Choose a different name')).toBeVisible();
   expect(refresh).not.toHaveBeenCalled();
+  expect(allowSwaps).not.toBeChecked();
   change('Program name', 'FTC mentorship');
   click('Save program');
   await waitFor(() => expect(refresh).toHaveBeenCalledWith(9));
@@ -229,7 +234,23 @@ it('creates a mentorship with one reach total and retains input on failure', asy
     teamNumber: '123',
     peopleReached: 18,
     leadUserId: null,
+    allowSwaps: false,
   });
+});
+
+it('explains the swap restriction while keeping available dates open for signup', () => {
+  const upcoming = session(8, '2026-03-09');
+  render(
+    <ProgramSchedule
+      {...schedule}
+      program={{ ...program, allowSwaps: false }}
+      view={{ ...view, canManage: false, canRegister: true }}
+      sessions={[{ ...upcoming, registeredAt: now }, { ...session(9, '2026-03-16') }]}
+    />,
+  );
+  expect(screen.getByText('Volunteer swaps are disabled for this program.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Request swap' })).toBeNull();
+  expect(screen.getByRole('checkbox')).toBeEnabled();
 });
 
 it('distinguishes unknown reach from zero when editing a program', async () => {
