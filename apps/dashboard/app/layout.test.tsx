@@ -26,10 +26,12 @@ beforeEach(() => {
     user,
     session: { id: 'session', expiresAt: '2027-01-01' },
   });
+  jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  jest.restoreAllMocks();
 });
 
 it.each([
@@ -72,11 +74,26 @@ it.each([
     access: { canView: true, canManageAttendance: false, canManage: false, canBootstrap: true },
     links: [...baseLinks, 'Roster', 'Seasons'],
   },
-])('shows only the authorized links for a $role', async ({ membership, access, links }) => {
+  {
+    role: 'member with their own roster record during a season outage',
+    membership: { role: 'mentor', state: 'active' },
+    failureStatus: 503,
+    links: [...baseLinks, 'Roster'],
+  },
+  {
+    role: 'member whose season request was unauthenticated',
+    membership: null,
+    failureStatus: 401,
+    links: baseLinks,
+  },
+])('shows only the authorized links for a $role', async (scenario) => {
+  const { membership, access, failureStatus, links } = scenario;
   fetchApi.mockImplementation((url: string) => {
     switch (new URL(url).pathname) {
       case '/api/seasons':
-        return access ? { ok: true, json: async () => access } : { ok: false, status: 403 };
+        return access
+          ? { ok: true, json: async () => access }
+          : { ok: false, status: failureStatus ?? 403 };
       case '/api/roster/me':
         return { ok: true, json: async () => membership };
       default:
