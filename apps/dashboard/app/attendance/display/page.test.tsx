@@ -2,6 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Display } from './Display';
 
+const { setCookie, deleteCookie } = vi.hoisted(() => ({
+  setCookie: vi.fn(),
+  deleteCookie: vi.fn(),
+}));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ set: setCookie, delete: deleteCookie }),
+  headers: async () => new Headers(),
+}));
+
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
 describe('facility display page', () => {
@@ -38,13 +47,19 @@ describe('facility display page', () => {
     vi.spyOn(Date, 'now').mockReturnValue(270_000);
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, status: 204 })
+      .mockResolvedValueOnce({
+        status: 204,
+        headers: {
+          getSetCookie: () => [
+            'attendance_display=test-token; HttpOnly; Secure; Path=/; Max-Age=43200',
+          ],
+        },
+      })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({ secret: seed, expiresAt: 43_470_000 }),
-      })
-      .mockResolvedValueOnce({ ok: true, status: 204 });
+      });
     globalThis.fetch = fetchMock as typeof fetch;
 
     render(<Display authenticated={false} />);
@@ -55,23 +70,22 @@ describe('facility display page', () => {
     expect(await screen.findByText('0489')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      '/api/attendance-display/login',
+      expect.stringMatching(/attendance-display\/login$/),
       expect.objectContaining({
         method: 'POST',
-        credentials: 'include',
+        body: JSON.stringify({ password: 'mentor-configured-password' }),
       }),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('button', { name: 'Unlock display' })).toBeInTheDocument();
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/attendance-display/logout',
-      expect.objectContaining({
-        method: 'POST',
-        credentials: 'include',
-      }),
+    expect(setCookie).toHaveBeenCalledWith(
+      'attendance_display',
+      'test-token',
+      expect.objectContaining({ httpOnly: true, secure: true, maxAge: 43200 }),
     );
+    expect(deleteCookie).toHaveBeenCalledWith('attendance_display');
   });
 
   it('clears the code when a refocused monitor has been revoked', async () => {
@@ -96,19 +110,18 @@ describe('facility display page', () => {
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
   });
 
-  it('keeps logout retryable when the API does not clear the session', async () => {
+  it('keeps logout retryable when the server does not clear the session', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(270_000);
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ secret: seed, expiresAt: 43_470_000 }),
-      })
-      .mockResolvedValueOnce({ ok: false, status: 503 })
-      .mockResolvedValueOnce({ ok: true, status: 204 });
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ secret: seed, expiresAt: 43_470_000 }),
+    });
     globalThis.fetch = fetchMock as typeof fetch;
 
+    deleteCookie.mockImplementationOnce(() => {
+      throw new Error('Cookie failure');
+    });
     render(<Display authenticated={true} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
@@ -117,6 +130,8 @@ describe('facility display page', () => {
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry log out' }));
     expect(await screen.findByRole('button', { name: 'Unlock display' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument(),
+    );
   });
 });

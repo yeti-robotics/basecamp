@@ -9,7 +9,6 @@ export function AttendanceQueryProvider({ children }: { children: ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: { retry: false, gcTime: 0 },
-          mutations: { retry: false, gcTime: 0, networkMode: 'always' },
         },
       }),
   );

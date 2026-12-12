@@ -1,8 +1,9 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
+import { loginDisplay, logoutDisplay } from './actions';
 import { CodeDisplay } from './CodeDisplay';
 
 const basePath = '/api/attendance-display';
@@ -77,7 +78,8 @@ export function Display(props: DisplayProps) {
 }
 
 function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
-  const queryClient = useQueryClient();
+  const [pending, startTransition] = useTransition();
+  const [logoutFailed, setLogoutFailed] = useState(false);
   const [authenticated, setAuthenticated] = useState(initial);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(initialError);
@@ -86,60 +88,49 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
     setError(message);
   }, []);
 
-  const logout = useMutation({
-    onMutate: () => lock(''),
-    mutationFn: async () => {
-      const response = await fetch(`${basePath}/logout`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!response.ok) throw new Error('Logout failed');
-    },
-    onSuccess: () => {
-      queryClient.removeQueries({ queryKey: seedKey });
-      queryClient.setQueryData(sessionKey, false);
-    },
-    onError: () =>
-      setError('Basecamp could not end this session. Retry log out before leaving this device.'),
-  });
-
-  const login = useMutation({
-    onMutate: () => setError(''),
-    mutationFn: async () => {
-      const response = await fetch(`${basePath}/login`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      return response.status;
-    },
-    onSuccess: (status) => {
-      switch (status) {
-        case 204:
-          queryClient.removeQueries({ queryKey: seedKey });
-          queryClient.setQueryData(sessionKey, true);
-          logout.reset();
-          setPassword('');
-          setAuthenticated(true);
-          break;
-        case 409:
-          setError(
-            'Ask a Team Admin to set a display password in Administration → Attendance settings.',
-          );
-          break;
-        case 401:
-          setError('Incorrect display password.');
-          break;
-        case 429:
-          setError('Too many attempts. Wait a few minutes and try again.');
-          break;
-        default:
-          setError('Could not load the display. Try again.');
+  function logout() {
+    lock('');
+    startTransition(async () => {
+      try {
+        await logoutDisplay();
+        setLogoutFailed(false);
+      } catch {
+        setLogoutFailed(true);
+        setError('Basecamp could not end this session. Retry log out before leaving this device.');
       }
-    },
-    onError: () => setError('Could not reach Basecamp. Try again.'),
-  });
+    });
+  }
+
+  function login() {
+    setError('');
+    startTransition(async () => {
+      try {
+        const status = await loginDisplay(password);
+        switch (status) {
+          case 204:
+            setLogoutFailed(false);
+            setPassword('');
+            setAuthenticated(true);
+            break;
+          case 409:
+            setError(
+              'Ask a Team Admin to set a display password in Administration → Attendance settings.',
+            );
+            break;
+          case 401:
+            setError('Incorrect display password.');
+            break;
+          case 429:
+            setError('Too many attempts. Wait a few minutes and try again.');
+            break;
+          default:
+            setError('Could not load the display. Try again.');
+        }
+      } catch {
+        setError('Could not reach Basecamp. Try again.');
+      }
+    });
+  }
 
   return (
     <main className="relative flex min-h-svh flex-col overflow-hidden bg-[#08151c] text-white">
@@ -159,7 +150,8 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
         {authenticated && (
           <button
             type="button"
-            onClick={() => logout.mutate()}
+            onClick={logout}
+            disabled={pending}
             className="rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-white/75 hover:border-white/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
           >
             Log out
@@ -183,7 +175,7 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  login.mutate();
+                  login();
                 }}
                 className="mt-8 space-y-5"
               >
@@ -211,16 +203,17 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
                 )}
                 <button
                   type="submit"
-                  disabled={login.isPending || logout.isPending}
+                  disabled={pending}
                   className="w-full rounded-xl bg-cyan-300 px-4 py-3 font-semibold text-[#09202a] hover:bg-cyan-200 disabled:opacity-60"
                 >
-                  {login.isPending ? 'Unlocking…' : 'Unlock display'}
+                  {pending ? 'Unlocking…' : 'Unlock display'}
                 </button>
               </form>
-              {logout.isError && (
+              {logoutFailed && (
                 <button
                   type="button"
-                  onClick={() => logout.mutate()}
+                  onClick={logout}
+                  disabled={pending}
                   className="mt-5 w-full rounded-xl border border-white/25 px-4 py-3 font-medium text-white hover:border-white/60"
                 >
                   Retry log out

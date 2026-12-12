@@ -483,6 +483,10 @@ test('a Team Admin rotates the display password and locks an active attendance m
     await password.fill('second-display-password');
     await unlock.click();
     await expect(code).toBeVisible();
+    await display.getByRole('button', { name: 'Log out' }).click();
+    await expect(unlock).toBeEnabled();
+    await display.reload();
+    await expect(password).toBeVisible();
   } finally {
     await display.context().close();
   }
