@@ -1,4 +1,5 @@
 import { headers } from 'next/headers';
+import { cache } from 'react';
 
 const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
 
@@ -24,7 +25,7 @@ type SeasonResult =
   | { status: 'ok'; view: SeasonView }
   | { status: 'unauthenticated' | 'forbidden' | 'unavailable' };
 
-export async function getSeasons(): Promise<SeasonResult> {
+async function loadSeasons(): Promise<SeasonResult> {
   const requestHeaders = await headers();
   const cookie = requestHeaders.get('cookie');
   if (!cookie) return { status: 'unauthenticated' };
@@ -43,3 +44,5 @@ export async function getSeasons(): Promise<SeasonResult> {
     return { status: 'unavailable' };
   }
 }
+
+export const getSeasons = cache(loadSeasons);

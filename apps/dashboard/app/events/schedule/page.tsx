@@ -2,7 +2,7 @@ import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { requireMember } from '@/lib/require-member';
-import { getSeasons } from '@/lib/season-render';
+import { getSeasons } from '@/lib/seasons';
 import { getTeamDateKey } from '../calendar-utils';
 import { MeetingScheduleForm } from './MeetingScheduleForm';
 

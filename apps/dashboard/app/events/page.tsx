@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { getEvents } from '@/lib/events';
 import { requireMember } from '@/lib/require-member';
-import { getSeasons } from '@/lib/season-render';
+import { getSeasons } from '@/lib/seasons';
 import { EventsView } from './EventsView';
 
 function parseCalendarDate(value: string | string[] | undefined) {

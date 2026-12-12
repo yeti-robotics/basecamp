@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { requireMember } from '@/lib/require-member';
-import { getSeasons } from '@/lib/season-render';
+import { getSeasons } from '@/lib/seasons';
 import { SeasonManager } from './SeasonManager';
 
 export default async function SeasonsPage() {
