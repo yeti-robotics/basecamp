@@ -8,7 +8,8 @@ import { MeetingScheduleForm } from './MeetingScheduleForm';
 
 export default async function SchedulePage() {
   await requireMember();
-  const view = await getSeasons();
+  const result = await getSeasons();
+  const view = result.status === 'ok' ? result.view : null;
   return (
     <main
       id="main-content"
