@@ -49,8 +49,6 @@ export function OutreachDashboard({
     if (form) formContainer.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
   }, [form]);
   const currentTime = Date.parse(now);
-  const required = overview?.requirements?.outreach;
-  const credited = overview?.hours.outreach;
   const chronological = [...view.opportunities].sort(
     (first, second) => Date.parse(first.startsAt) - Date.parse(second.startsAt),
   );
@@ -95,60 +93,11 @@ export function OutreachDashboard({
     const editable = view.canManage && future && event.seasonId === view.seasonId;
     const canRegister = view.canRegister && future && event.seasonId === view.seasonId;
     const open = Date.parse(event.registrationClosesAt) > currentTime;
-    const start = new Date(event.startsAt);
-    const end = new Date(event.endsAt);
-    const date = eventDate.format(start);
     return (
       <li key={event.id} className="p-4 sm:p-5">
         <article aria-labelledby={`opportunity-${event.id}`}>
           <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 lg:grid-cols-[3.25rem_minmax(0,1fr)_11.5rem_12rem] lg:gap-x-6">
-            <time
-              dateTime={event.startsAt}
-              className="flex flex-col items-center rounded-lg border bg-muted/40 px-1 py-2 text-center leading-none"
-            >
-              <span className="sr-only">{date}</span>
-              <span
-                aria-hidden="true"
-                className="text-xs font-medium uppercase text-muted-foreground"
-              >
-                {eventMonth.format(start)}
-              </span>
-              <span aria-hidden="true" className="mt-1 text-xl font-semibold tabular-nums">
-                {eventDay.format(start)}
-              </span>
-            </time>
-            <div className="min-w-0 space-y-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2
-                  id={`opportunity-${event.id}`}
-                  className="break-words text-lg font-semibold leading-snug"
-                >
-                  {event.name}
-                </h2>
-                {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
-                {registered && <Badge variant="secondary">Registered</Badge>}
-                {event.withdrawnAt && <Badge variant="outline">Withdrawn</Badge>}
-              </div>
-              <div className="space-y-1 text-sm text-muted-foreground">
-                <p className="flex items-start gap-1.5 break-words">
-                  <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0">
-                    {event.location} · {event.seasonName}
-                  </span>
-                </p>
-                <p>
-                  {date} · {eventTime.format(start)} –{' '}
-                  {date === eventDate.format(end)
-                    ? eventTime.format(end)
-                    : formatOutreachDate(event.endsAt)}{' '}
-                  ET
-                </p>
-                <p>Supervising mentor: {event.supervisor ?? 'Unassigned'}</p>
-              </div>
-              {event.description && (
-                <p className="whitespace-pre-wrap break-words text-sm">{event.description}</p>
-              )}
-            </div>
+            <OpportunityDetails event={event} registered={registered} />
             {(future || registered) && (
               <div className="col-start-2 min-w-0 text-sm lg:col-start-3">
                 {future ? (
@@ -342,35 +291,101 @@ export function OutreachDashboard({
             </Tabs.Content>
           ))}
         </Tabs.Root>
-        {view.canRegister && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Season outreach progress</CardTitle>
-              <CardDescription>{overview?.season?.name ?? 'Current season'}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {credited === undefined ? (
-                <p>Progress could not be loaded.</p>
-              ) : (
-                <>
-                  <p>
-                    {required
-                      ? `${credited} of ${required} hours credited`
-                      : `${credited} hours credited`}
-                  </p>
-                  {required && (
-                    <Progress
-                      value={Math.min(100, (credited / required) * 100)}
-                      aria-label="Season outreach progress"
-                      aria-valuetext={`${credited} of ${required} hours`}
-                    />
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
+        {view.canRegister && <SeasonProgress overview={overview} />}
+      </div>
+    </>
+  );
+}
+
+function OpportunityDetails({
+  event,
+  registered,
+}: {
+  event: OutreachOpportunity;
+  registered: boolean;
+}) {
+  const start = new Date(event.startsAt);
+  const end = new Date(event.endsAt);
+  const date = eventDate.format(start);
+  return (
+    <>
+      <time
+        dateTime={event.startsAt}
+        className="flex flex-col items-center rounded-lg border bg-muted/40 px-1 py-2 text-center leading-none"
+      >
+        <span className="sr-only">{date}</span>
+        <span aria-hidden="true" className="text-xs font-medium uppercase text-muted-foreground">
+          {eventMonth.format(start)}
+        </span>
+        <span aria-hidden="true" className="mt-1 text-xl font-semibold tabular-nums">
+          {eventDay.format(start)}
+        </span>
+      </time>
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2
+            id={`opportunity-${event.id}`}
+            className="break-words text-lg font-semibold leading-snug"
+          >
+            {event.name}
+          </h2>
+          {event.status === 'cancelled' && <Badge variant="destructive">Cancelled</Badge>}
+          {registered && <Badge variant="secondary">Registered</Badge>}
+          {event.withdrawnAt && <Badge variant="outline">Withdrawn</Badge>}
+        </div>
+        <div className="space-y-1 text-sm text-muted-foreground">
+          <p className="flex items-start gap-1.5 break-words">
+            <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0">
+              {event.location} · {event.seasonName}
+            </span>
+          </p>
+          <p>
+            {date} · {eventTime.format(start)} –{' '}
+            {date === eventDate.format(end)
+              ? eventTime.format(end)
+              : formatOutreachDate(event.endsAt)}{' '}
+            ET
+          </p>
+          <p>Supervising mentor: {event.supervisor ?? 'Unassigned'}</p>
+        </div>
+        {event.description && (
+          <p className="whitespace-pre-wrap break-words text-sm">{event.description}</p>
         )}
       </div>
     </>
+  );
+}
+
+function SeasonProgress({ overview }: { overview: AttendanceOverview | null }) {
+  const required = overview?.requirements?.outreach;
+  const credited = overview?.hours.outreach;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Season outreach progress</CardTitle>
+        <CardDescription>{overview?.season?.name ?? 'Current season'}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {credited === undefined ? (
+          <p>Progress could not be loaded.</p>
+        ) : (
+          <>
+            <p>
+              {required
+                ? `${credited} of ${required} hours credited`
+                : `${credited} hours credited`}
+            </p>
+            {required && (
+              <Progress
+                value={Math.min(100, (credited / required) * 100)}
+                aria-label="Season outreach progress"
+                aria-valuetext={`${credited} of ${required} hours`}
+              />
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
