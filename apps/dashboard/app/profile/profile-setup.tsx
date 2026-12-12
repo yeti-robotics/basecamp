@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
+import { useHydrated } from '@/lib/use-hydrated';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
@@ -44,7 +45,7 @@ function NameActions({
 
 function NameForm({ firstName, lastName, editing }: NameProps) {
   const [dirty, setDirty] = useState(false);
-  const [ready, setReady] = useState(false);
+  const ready = useHydrated();
   const [error, setError] = useState('');
   const { mutate, isPending: pending } = useServerMutation({
     mutationFn: persist,
@@ -62,7 +63,6 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   const readOnly = !ready || pending;
 
   // The server-rendered form can appear before React attaches its submit handler.
-  useEffect(() => setReady(true), []);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

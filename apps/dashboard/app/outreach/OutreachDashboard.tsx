@@ -16,6 +16,7 @@ import {
   outreachRequest,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
+import { useHydrated } from '@/lib/use-hydrated';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
@@ -52,8 +53,7 @@ export function OutreachDashboard({
   const [activeTab, setActiveTab] = useState('upcoming');
   const formContainer = useRef<HTMLDivElement>(null);
   const { pending, run, error } = useOutreachAction();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useHydrated();
   useEffect(() => {
     if (!form) return;
     if (window.matchMedia?.('(pointer: coarse)').matches) {
