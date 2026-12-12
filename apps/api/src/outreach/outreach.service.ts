@@ -28,6 +28,7 @@ import { type AppDatabase, DatabaseService } from '../database/database.service.
 import {
   attendance,
   events,
+  outreachPrograms,
   outreachRegistrations,
   outreachSwaps,
   season_memberships,
@@ -72,6 +73,7 @@ export class OutreachService {
       .select({
         id: events.id,
         programId: events.outreach_program_id,
+        programAllowsSwaps: outreachPrograms.allow_swaps,
         scheduleId: events.outreach_schedule_id,
         isScheduleOverride: events.is_schedule_override,
         heldAt: events.held_at,
@@ -96,6 +98,7 @@ export class OutreachService {
       })
       .from(events)
       .innerJoin(seasons, eq(events.season_id, seasons.id))
+      .leftJoin(outreachPrograms, eq(events.outreach_program_id, outreachPrograms.id))
       .leftJoin(user, eq(events.supervisor_user_id, user.id))
       .leftJoin(
         outreachRegistrations,
@@ -427,6 +430,15 @@ export class OutreachService {
       throw new ConflictException(
         'Swaps are available until an opportunity starts in the current season',
       );
+    }
+    if (event.outreach_program_id) {
+      const [program] = await tx
+        .select({ allowSwaps: outreachPrograms.allow_swaps })
+        .from(outreachPrograms)
+        .where(eq(outreachPrograms.id, event.outreach_program_id));
+      if (program?.allowSwaps === false) {
+        throw new ConflictException('Volunteer swaps are disabled for this program.');
+      }
     }
     return event;
   }

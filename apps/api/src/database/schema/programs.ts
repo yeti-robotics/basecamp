@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   integer,
@@ -33,6 +34,7 @@ export const outreachPrograms = pgTable(
     team_number: text('team_number'),
     default_location: text('default_location').notNull(),
     lead_user_id: text('lead_user_id').references(() => user.id),
+    allow_swaps: boolean('allow_swaps').default(true).notNull(),
     status: text('status').default('active').notNull(),
     updated_at: timestamp('updated_at').defaultNow().notNull(),
     ...auditFields(),

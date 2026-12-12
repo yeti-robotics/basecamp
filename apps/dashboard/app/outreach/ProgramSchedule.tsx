@@ -461,6 +461,7 @@ export function ProgramSchedule(props: ScheduleProps) {
     const future = session.status === 'scheduled' && Date.parse(session.startsAt) > currentTime;
     const registered = session.registeredAt !== null && !session.withdrawnAt;
     const canRegister = view.canRegister && future && session.seasonId === view.seasonId;
+    const canSwap = canRegister && program.allowSwaps;
     const available =
       future &&
       session.capacity > session.registeredCount &&
@@ -528,8 +529,8 @@ export function ProgramSchedule(props: ScheduleProps) {
         </div>
         <SwapRequests
           eventId={session.id}
-          canRequest={canRegister && registered}
-          canRespond={canRegister}
+          canRequest={canSwap && registered}
+          canRespond={canSwap}
           ready={!pending}
           swaps={view.swaps.filter((swap) => swap.eventId === session.id)}
           onChanged={() => {
@@ -559,7 +560,12 @@ export function ProgramSchedule(props: ScheduleProps) {
           </Button>
         )}
       </div>
-      {view.canRegister && upcoming.length > 0 && (
+      {!program.allowSwaps && (
+        <p className="text-sm text-muted-foreground">
+          Volunteer swaps are disabled for this program.
+        </p>
+      )}
+      {view.canRegister && program.allowSwaps && upcoming.length > 0 && (
         <p className="text-sm text-muted-foreground">
           Choose the dates you can commit to. If your plans change, request a swap. You keep your
           spot until a replacement accepts.
