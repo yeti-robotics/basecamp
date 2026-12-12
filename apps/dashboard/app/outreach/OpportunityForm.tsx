@@ -16,11 +16,13 @@ import {
 
 export function OpportunityForm({
   opportunity,
+  defaults,
   supervisors,
   onSaved,
   onClose,
 }: {
   opportunity: OutreachOpportunity | null;
+  defaults?: Partial<Record<'name' | 'location' | 'description' | 'startsAt' | 'endsAt', string>>;
   supervisors: OutreachPerson[];
   onSaved: () => void;
   onClose: () => void;
@@ -68,14 +70,19 @@ export function OpportunityForm({
         <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
           <label htmlFor="outreach-name" className="grid gap-2 text-sm font-medium">
             Name
-            <Input id="outreach-name" name="name" defaultValue={opportunity?.name} required />
+            <Input
+              id="outreach-name"
+              name="name"
+              defaultValue={opportunity?.name ?? defaults?.name}
+              required
+            />
           </label>
           <label htmlFor="outreach-location" className="grid gap-2 text-sm font-medium">
             Location
             <Input
               id="outreach-location"
               name="location"
-              defaultValue={opportunity?.location}
+              defaultValue={opportunity?.location ?? defaults?.location}
               required
             />
           </label>
@@ -84,7 +91,7 @@ export function OpportunityForm({
             <textarea
               className="min-h-20 rounded-lg border border-input bg-transparent px-3 py-2"
               name="description"
-              defaultValue={opportunity?.description ?? ''}
+              defaultValue={opportunity?.description ?? defaults?.description ?? ''}
             />
           </label>
           {(
@@ -104,7 +111,13 @@ export function OpportunityForm({
                 name={field}
                 id={`outreach-${field}`}
                 type="datetime-local"
-                defaultValue={opportunity ? toLocalDateTimeInput(opportunity[field]) : ''}
+                defaultValue={
+                  opportunity
+                    ? toLocalDateTimeInput(opportunity[field])
+                    : field === 'registrationClosesAt'
+                      ? ''
+                      : (defaults?.[field] ?? '')
+                }
                 required
               />
             </label>
