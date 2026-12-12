@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useEffect, useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
@@ -43,7 +45,6 @@ function NameActions({
 }
 
 function NameForm({ firstName, lastName, editing }: NameProps) {
-  const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const { mutate, isPending: pending } = useServerMutation({
@@ -64,19 +65,20 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   // The server-rendered form can appear before React attaches its submit handler.
   useEffect(() => setReady(true), []);
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    const firstName = String(data.get('firstName') ?? '').trim();
-    const lastName = String(data.get('lastName') ?? '').trim();
-    if (!firstName || !lastName) {
-      setError('Enter both your first and last name.');
-      return;
-    }
-    setError('');
-    mutate({ firstName, lastName });
-  }
+  const form = useForm({
+    defaultValues: { firstName, lastName },
+    onSubmit: ({ value }) => {
+      if (pending) return;
+      const firstName = value.firstName.trim();
+      const lastName = value.lastName.trim();
+      if (!firstName || !lastName) {
+        setError('Enter both your first and last name.');
+        return;
+      }
+      setError('');
+      mutate({ firstName, lastName });
+    },
+  });
 
   async function persist({ firstName, lastName }: { firstName: string; lastName: string }) {
     const response = await fetch('/api/roster/profile', {
@@ -101,53 +103,57 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   return (
     <form
       className="grid gap-4"
-      onSubmit={submit}
-      onReset={() => {
-        setDirty(false);
+      onSubmitCapture={(event) => {
+        // Browser autofill can update the visible name without firing a change event.
+        const data = new FormData(event.currentTarget);
+        for (const name of ['firstName', 'lastName'] as const) {
+          const value = data.get(name);
+          if (typeof value === 'string' && value !== form.getFieldValue(name)) {
+            form.setFieldValue(name, value);
+          }
+        }
+      }}
+      onSubmit={submitForm(form)}
+      onReset={(event) => {
+        event.preventDefault();
+        form.reset();
         setError('');
       }}
-      onInput={(event) => {
-        if (!editing) return;
-        const data = new FormData(event.currentTarget);
-        setDirty(
-          String(data.get('firstName')).trim() !== firstName ||
-            String(data.get('lastName')).trim() !== lastName,
-        );
-        setError('');
+      onInput={() => {
+        if (editing) setError('');
       }}
     >
       <div className={editing ? 'grid gap-4 sm:grid-cols-2' : 'contents'}>
-        <Label className="grid gap-2">
-          First name
-          <Input
-            className={inputHeight}
-            autoComplete="given-name"
-            name="firstName"
-            maxLength={78}
-            required
-            defaultValue={firstName}
-            readOnly={readOnly}
-          />
-        </Label>
-        <Label className="grid gap-2">
-          Last name
-          <Input
-            className={inputHeight}
-            autoComplete="family-name"
-            name="lastName"
-            maxLength={78}
-            required
-            defaultValue={lastName}
-            readOnly={readOnly}
-          />
-        </Label>
+        {(['firstName', 'lastName'] as const).map((name) => (
+          <form.Field key={name} name={name}>
+            {(field) => (
+              <Label className="grid gap-2">
+                {name === 'firstName' ? 'First name' : 'Last name'}
+                <Input
+                  {...stringField(field)}
+                  className={inputHeight}
+                  autoComplete={name === 'firstName' ? 'given-name' : 'family-name'}
+                  maxLength={78}
+                  required
+                  readOnly={readOnly}
+                />
+              </Label>
+            )}
+          </form.Field>
+        ))}
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />
+      <form.Subscribe
+        selector={({ values }) =>
+          values.firstName.trim() !== firstName || values.lastName.trim() !== lastName
+        }
+      >
+        {(dirty) => <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />}
+      </form.Subscribe>
     </form>
   );
 }

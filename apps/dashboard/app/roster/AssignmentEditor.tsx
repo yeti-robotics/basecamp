@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { AlertDialog, Dialog } from 'radix-ui';
@@ -348,7 +349,11 @@ export function AssignmentEditor({
   onClose,
 }: AssignmentEditorProps) {
   const single = members.length === 1 ? members[0] : undefined;
-  const [draft, setDraft] = useState(() => initialDraft(single));
+  const form = useForm({
+    defaultValues: { assignment: initialDraft(single) },
+    onSubmit: save,
+  });
+  const draft = useStore(form.store, (state) => state.values.assignment);
   const { role, experience, leadershipAtStart } = draft;
   const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -435,7 +440,7 @@ export function AssignmentEditor({
               single={!!single}
               disabled={saving || decisionDirty}
               onChange={(value) => {
-                setDraft(value);
+                form.setFieldValue('assignment', value);
                 setErrors([]);
               }}
             />
@@ -461,7 +466,11 @@ export function AssignmentEditor({
             <Button ref={cancel} size="lg" variant="outline" disabled={saving} onClick={close}>
               Cancel
             </Button>
-            <Button size="lg" disabled={saving || !changes.length} onClick={save}>
+            <Button
+              size="lg"
+              disabled={saving || !changes.length}
+              onClick={() => void form.handleSubmit()}
+            >
               {saving ? 'Saving…' : single ? 'Save assignment' : 'Save assignments'}
             </Button>
           </footer>

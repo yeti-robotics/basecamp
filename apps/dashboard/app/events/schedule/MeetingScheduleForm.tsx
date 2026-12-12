@@ -1,11 +1,13 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
 import { Check, ChevronRight, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Season } from '@/lib/seasons';
+import { stringField } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
@@ -18,6 +20,14 @@ type Period = Range & {
   times: WeeklyTime[];
 };
 type Break = Range & { id: number; name: string };
+
+type Schedule = {
+  season: Season;
+  name: string;
+  location: string;
+  periods: Period[];
+  breaks: Break[];
+};
 
 const days = [
   [1, 'Monday', 'Mon'],
@@ -266,20 +276,14 @@ export function MeetingScheduleForm({
   preferredSeasonId: number | null;
   today: string;
 }) {
-  const [season, setSeason] = useState(
-    () => seasons.find((item) => item.id === preferredSeasonId) ?? seasons[0]!,
-  );
-  const [name, setName] = useState('Team meeting');
-  const [location, setLocation] = useState('');
+  const initialSeason = seasons.find((item) => item.id === preferredSeasonId) ?? seasons[0]!;
   const nextId = useRef(2);
   function suggestedStart(item: Season) {
     return today >= item.startsOn && today <= item.endsOn ? today : item.startsOn;
   }
-  const [periods, setPeriods] = useState<Period[]>([blankPeriod(0, suggestedStart(season), 1)]);
   const [removedPeriod, setRemovedPeriod] = useState<{ period: Period; index: number } | null>(
     null,
   );
-  const [breaks, setBreaks] = useState<Break[]>([]);
   const [preview, setPreview] = useState<MeetingPreview | null>(null);
   const [published, setPublished] = useState<{
     published: number;
@@ -295,8 +299,24 @@ export function MeetingScheduleForm({
     },
     onError: (error) => showError(error.message),
   });
+  const formRef = useRef<HTMLFormElement>(null);
+  const defaultValues: Schedule = {
+    season: initialSeason,
+    name: 'Team meeting',
+    location: '',
+    periods: [blankPeriod(0, suggestedStart(initialSeason), 1)],
+    breaks: [],
+  };
+  const form = useForm({
+    defaultValues,
+    onSubmit: ({ value }) => {
+      submit({ mode: 'preview', schedule: value });
+    },
+  });
   const [attempted, setAttempted] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
+  const season = useStore(form.store, (state) => state.values.season);
+  const periods = useStore(form.store, (state) => state.values.periods);
+  const breaks = useStore(form.store, (state) => state.values.breaks);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLDivElement>(null);
   const setupHeading = useRef<HTMLHeadingElement>(null);
@@ -307,7 +327,9 @@ export function MeetingScheduleForm({
   }
 
   function updatePeriod(period: Period) {
-    setPeriods((current) => current.map((item) => (item.id === period.id ? period : item)));
+    form.setFieldValue('periods', (current) =>
+      current.map((item) => (item.id === period.id ? period : item)),
+    );
   }
 
   function focusById(id: string) {
@@ -322,7 +344,7 @@ export function MeetingScheduleForm({
         ? new Date(Date.parse(priorEnd) + 86_400_000).toISOString().slice(0, 10)
         : '';
     const newPeriod = blankPeriod(id, nextDate, nextId.current++);
-    setPeriods([
+    form.setFieldValue('periods', [
       ...periods.map((period) => ({ ...period, collapsed: isCompletePeriod(period, season) })),
       newPeriod,
     ]);
@@ -331,7 +353,7 @@ export function MeetingScheduleForm({
   }
 
   function removePeriod(period: Period, index: number) {
-    setPeriods((current) => current.filter((item) => item.id !== period.id));
+    form.setFieldValue('periods', (current) => current.filter((item) => item.id !== period.id));
     const populated =
       period.startsOn !== period.initialStartsOn ||
       period.endsOn !== '' ||
@@ -348,12 +370,19 @@ export function MeetingScheduleForm({
     if (!removedPeriod) return;
     const { period } = removedPeriod;
     const restored = { ...period, collapsed: period.collapsed && isCompletePeriod(period, season) };
-    setPeriods((current) => [...current, restored].sort((a, b) => a.id - b.id));
+    form.setFieldValue('periods', (current) => [...current, restored].sort((a, b) => a.id - b.id));
     setRemovedPeriod(null);
     focusById(`schedule-period-${restored.id}`);
   }
 
-  async function submitSchedule(mode: 'preview' | 'publish') {
+  async function submitSchedule({
+    mode,
+    schedule,
+  }: {
+    mode: 'preview' | 'publish';
+    schedule: Schedule;
+  }) {
+    const { season, name, location, periods, breaks } = schedule;
     setError('');
     const response = await fetch(
       mode === 'preview' ? '/api/events/recurring/preview' : '/api/events/recurring',
@@ -388,8 +417,7 @@ export function MeetingScheduleForm({
     return mode === 'preview' ? { preview: result } : { published: result };
   }
 
-  function previewSchedule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function previewSchedule() {
     if (pending) return;
     setAttempted(true);
     if (
@@ -398,11 +426,11 @@ export function MeetingScheduleForm({
       )
     ) {
       requestAnimationFrame(() =>
-        form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
       );
       return;
     }
-    void submit('preview');
+    void form.handleSubmit();
   }
 
   if (published && preview) return <SchedulePublished {...published} preview={preview} />;
@@ -421,7 +449,7 @@ export function MeetingScheduleForm({
         preview={preview}
         pending={pending}
         feedback={feedback}
-        onPublish={() => void submit('publish')}
+        onPublish={() => submit({ mode: 'publish', schedule: form.state.values })}
         onEdit={() => {
           setError('');
           setPreview(null);
@@ -435,7 +463,14 @@ export function MeetingScheduleForm({
   }
 
   return (
-    <form ref={form} onSubmit={previewSchedule} className="space-y-8">
+    <form
+      ref={formRef}
+      onSubmit={(event) => {
+        event.preventDefault();
+        previewSchedule();
+      }}
+      className="space-y-8"
+    >
       <header className="space-y-2">
         <h1 ref={setupHeading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
           Schedule recurring meetings
@@ -452,23 +487,29 @@ export function MeetingScheduleForm({
           <div className="grid gap-4 lg:grid-cols-3">
             <label htmlFor="schedule-name" className={fieldStyle}>
               Meeting name
-              <Input
-                id="schedule-name"
-                className={inputStyle}
-                required
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
+              <form.Field name="name">
+                {(field) => (
+                  <Input
+                    id="schedule-name"
+                    className={inputStyle}
+                    required
+                    {...stringField(field)}
+                  />
+                )}
+              </form.Field>
             </label>
             <label htmlFor="schedule-location" className={fieldStyle}>
               Location
-              <Input
-                id="schedule-location"
-                className={inputStyle}
-                required
-                value={location}
-                onChange={(event) => setLocation(event.target.value)}
-              />
+              <form.Field name="location">
+                {(field) => (
+                  <Input
+                    id="schedule-location"
+                    className={inputStyle}
+                    required
+                    {...stringField(field)}
+                  />
+                )}
+              </form.Field>
             </label>
             <label className={fieldStyle}>
               Season
@@ -478,7 +519,7 @@ export function MeetingScheduleForm({
                 onChange={(event) => {
                   const selected = seasons.find((item) => item.id === Number(event.target.value));
                   if (!selected) return;
-                  setSeason(selected);
+                  form.setFieldValue('season', selected);
                   if (
                     periods.length === 1 &&
                     periods[0]?.startsOn === suggestedStart(season) &&
@@ -487,7 +528,7 @@ export function MeetingScheduleForm({
                     const startsOn = suggestedStart(selected);
                     updatePeriod({ ...periods[0], startsOn, initialStartsOn: startsOn });
                   } else {
-                    setPeriods((current) =>
+                    form.setFieldValue('periods', (current) =>
                       current.map((period) =>
                         period.collapsed && !isCompletePeriod(period, selected)
                           ? { ...period, collapsed: false }
@@ -687,7 +728,7 @@ export function MeetingScheduleForm({
                 <h3 className="font-medium">Break {index + 1}</h3>
                 <RemoveButton
                   label={`Remove break ${index + 1}`}
-                  onClick={() => setBreaks(breaks.filter((entry) => entry.id !== item.id))}
+                  onClick={() => void form.removeFieldValue('breaks', index)}
                 />
               </div>
               <label htmlFor={`break-name-${item.id}`} className={fieldStyle}>
@@ -700,11 +741,7 @@ export function MeetingScheduleForm({
                   placeholder="Winter break"
                   value={item.name}
                   onChange={(event) =>
-                    setBreaks(
-                      breaks.map((entry) =>
-                        entry.id === item.id ? { ...entry, name: event.target.value } : entry,
-                      ),
-                    )
+                    form.setFieldValue(`breaks[${index}].name`, event.target.value)
                   }
                 />
               </label>
@@ -712,11 +749,7 @@ export function MeetingScheduleForm({
                 range={item}
                 season={season}
                 singleDayAllowed
-                onChange={(range) =>
-                  setBreaks(
-                    breaks.map((entry) => (entry.id === item.id ? { ...entry, ...range } : entry)),
-                  )
-                }
+                onChange={(range) => form.setFieldValue(`breaks[${index}]`, { ...item, ...range })}
               />
             </fieldset>
           ))}
@@ -727,7 +760,7 @@ export function MeetingScheduleForm({
               className={buttonStyle}
               onClick={() => {
                 const id = nextId.current++;
-                setBreaks([...breaks, { id, name: '', startsOn: '', endsOn: '' }]);
+                form.pushFieldValue('breaks', { id, name: '', startsOn: '', endsOn: '' });
                 focusById(`schedule-break-${id}`);
               }}
             >
