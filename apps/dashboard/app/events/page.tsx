@@ -4,11 +4,24 @@ import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
 import { EventsView } from './EventsView';
 
-export default async function EventsPage() {
+function parseCalendarDate(value: string | string[] | undefined) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+  // The calendar's numeric Date constructors interpret years 0 through 99 as 1900 through 1999.
+  if (date.getUTCFullYear() >= 100 && date.toISOString().slice(0, 10) === value) return value;
+}
+
+export default async function EventsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string | string[] }>;
+}) {
   await requireMember();
 
   const now = new Date().toISOString();
-  const [events, seasonView] = await Promise.all([getEvents(), getSeasons()]);
+  const [events, seasonView, params] = await Promise.all([getEvents(), getSeasons(), searchParams]);
+  const initialDate = parseCalendarDate(params.date);
 
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -22,8 +35,10 @@ export default async function EventsPage() {
         </header>
         {events ? (
           <EventsView
+            key={initialDate}
             events={events}
             now={now}
+            initialDate={initialDate}
             canManage={seasonView?.canManage ?? false}
             seasons={seasonView?.seasons ?? []}
           />

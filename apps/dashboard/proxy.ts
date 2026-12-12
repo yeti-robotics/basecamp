@@ -27,7 +27,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/',
-    '/events',
+    '/events/:path*',
     '/outreach',
     '/attendance',
     '/seasons',
