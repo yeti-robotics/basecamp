@@ -21,5 +21,5 @@ export async function authenticateDisplay(password: string) {
     .map((value) => parseSetCookie(value))
     .find((cookie) => cookie.name === 'attendance_display');
   if (!session?.value) throw new Error('Missing display session');
-  return session;
+  return { ...session, value: session.value };
 }
