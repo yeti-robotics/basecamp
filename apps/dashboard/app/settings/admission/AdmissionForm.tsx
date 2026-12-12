@@ -77,7 +77,7 @@ export function AdmissionForm({ settings }: { settings: AdmissionSettings }) {
   const busy = refreshing || change.isPending;
   const changed = policy !== settings.policy;
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Who can sign in?</CardTitle>

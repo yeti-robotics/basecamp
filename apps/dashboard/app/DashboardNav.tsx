@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Bot,
   CalendarDays,
   CalendarRange,
   ChevronRight,
@@ -10,7 +11,6 @@ import {
   LayoutDashboard,
   MonitorCog,
   Search,
-  Settings,
   ShieldCheck,
   UserRound,
   Users,
@@ -118,7 +118,7 @@ const sections: readonly NavSection[] = [
         keywords: ['display', 'password', 'monitor'],
         icon: MonitorCog,
       },
-      { href: '/settings/bot', label: 'Discord bot', icon: Settings },
+      { href: '/settings/bot', label: 'Discord bot', icon: Bot },
     ],
   },
 ];
