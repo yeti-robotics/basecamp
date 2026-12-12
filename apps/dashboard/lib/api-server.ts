@@ -16,3 +16,25 @@ export function fetchWithCookie(path: string, cookie: string, init: RequestInit)
   const origin = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
   return fetch(origin + path, { ...init, headers: requestHeaders, cache: 'no-store' });
 }
+
+type ApiJsonResult<T> =
+  | { kind: 'success'; status: number; data: T }
+  | { kind: 'http'; status: number }
+  | { kind: 'network'; error: unknown }
+  | { kind: 'decode'; status: number; error: unknown };
+
+export async function apiReadJson<T>(path: string): Promise<ApiJsonResult<T>> {
+  let response: Response;
+  try {
+    response = await apiFetch(path);
+  } catch (error) {
+    return { kind: 'network', error };
+  }
+  if (!response.ok) return { kind: 'http', status: response.status };
+
+  try {
+    return { kind: 'success', status: response.status, data: (await response.json()) as T };
+  } catch (error) {
+    return { kind: 'decode', status: response.status, error };
+  }
+}

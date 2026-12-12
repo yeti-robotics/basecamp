@@ -1,13 +1,13 @@
 import 'server-only';
-import { apiFetch } from './api-server';
+import { apiFetch, apiReadJson } from './api-server';
 import type { OutreachView } from './outreach';
 import type { ProgramsView } from './programs';
 
 export type OutreachResult<T> = { data: T } | { error: 'forbidden' | 'unavailable' };
 
-async function load<T>(path: string): Promise<OutreachResult<T>> {
+export async function getPrograms(): Promise<OutreachResult<ProgramsView>> {
   try {
-    const response = await apiFetch(path);
+    const response = await apiFetch('/api/outreach/programs');
     if (response.status === 401 || response.status === 403) return { error: 'forbidden' };
     if (response.ok) {
       const data = await response.json();
@@ -19,10 +19,11 @@ async function load<T>(path: string): Promise<OutreachResult<T>> {
   return { error: 'unavailable' };
 }
 
-export function getOutreach() {
-  return load<OutreachView>('/api/outreach');
-}
-
-export function getPrograms() {
-  return load<ProgramsView>('/api/outreach/programs');
+export async function getOutreach(): Promise<OutreachResult<OutreachView>> {
+  const result = await apiReadJson<OutreachView | null>('/api/outreach');
+  if (result.kind === 'http' && (result.status === 401 || result.status === 403)) {
+    return { error: 'forbidden' };
+  }
+  if (result.kind === 'success' && result.data !== null) return { data: result.data };
+  return { error: 'unavailable' };
 }

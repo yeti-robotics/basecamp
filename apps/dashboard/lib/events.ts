@@ -1,4 +1,4 @@
-import { apiFetch } from './api-server';
+import { apiReadJson } from './api-server';
 
 export interface TeamEvent {
   id: number;
@@ -16,12 +16,8 @@ export interface TeamEvent {
 }
 
 export async function getEvents(): Promise<TeamEvent[] | null> {
-  try {
-    const response = await apiFetch('/api/events');
-    if (!response.ok) return null;
-    return (await response.json()) as TeamEvent[];
-  } catch (error) {
-    console.error('Failed to load events:', error);
-    return null;
-  }
+  const result = await apiReadJson<TeamEvent[]>('/api/events');
+  if (result.kind === 'success') return result.data;
+  if ('error' in result) console.error('Failed to load events:', result.error);
+  return null;
 }

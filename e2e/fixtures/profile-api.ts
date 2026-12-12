@@ -85,6 +85,10 @@ createServer(async (request, response) => {
           seasonId: null,
         });
     }
+    if (path === '/api/attendance/overview' && cookies.includes('malformed-overview=true')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      return response.end('{');
+    }
     if (path in streamingData) return json(200, streamingData[path]);
     return json(403, null);
   }
