@@ -16,6 +16,7 @@ import {
   user,
 } from '../database/schema/index.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
+import { SIGNIN_TIME_ZONE, STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
 // `normal` is reserved for rows created by signing in.
@@ -31,6 +32,7 @@ export interface AttendanceRecordFilter {
   from?: string;
   to?: string;
   status?: string;
+  session?: string;
 }
 
 export interface AttendanceRecordInput {
@@ -61,7 +63,20 @@ type Snapshot = {
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
 export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
 
+type SessionState = 'active' | 'missing' | null;
+
+// Match AttendanceService.isStaleSession before applying either result limit.
+// Drizzle stores these timestamps as UTC without time zone.
+const sessionState = sql<SessionState>`case
+  when ${attendance.checked_out_at} is not null then null
+  when ${attendance.checked_in_at} < (now() at time zone 'UTC') - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
+    and (${attendance.checked_in_at} at time zone 'UTC' at time zone ${SIGNIN_TIME_ZONE})::date
+      <> (now() at time zone ${SIGNIN_TIME_ZONE})::date then 'missing'
+  else 'active'
+end`;
+
 const recordColumns = {
+  session: sessionState,
   id: attendance.id,
   userId: attendance.user_id,
   memberName: user.name,
@@ -76,6 +91,7 @@ const recordColumns = {
 };
 
 type RecordRow = {
+  session: SessionState;
   id: number;
   userId: string | null;
   memberName: string | null;
@@ -188,6 +204,10 @@ export class AttendanceRecordsService {
     const to = filter.to ? this.timestamp(filter.to, 'To') : undefined;
     if (from && to && to < from) throw new BadRequestException('To must be on or after From');
     const status = filter.status ? this.status(filter.status, true) : undefined;
+    const session = filter.session;
+    if (session !== undefined && session !== 'active' && session !== 'missing') {
+      throw new BadRequestException('Choose a valid session');
+    }
 
     const rows = await this.database.db
       .select(recordColumns)
@@ -201,6 +221,7 @@ export class AttendanceRecordsService {
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
+          session ? eq(sessionState, session) : undefined,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id))

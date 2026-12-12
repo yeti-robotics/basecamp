@@ -25,6 +25,14 @@ INSERT INTO season_memberships (season_id, user_id, role, student_experience)
 SELECT seasons.id, students.id, 'student', 'rookie' FROM seasons
 CROSS JOIN (VALUES ('export'), ('edit')) AS students(id);
 
+-- Separate users without roster memberships keep these open sessions isolated.
+INSERT INTO "user" (id, name, preferred_name, email) VALUES
+  ('active-session', 'Sam Active', 'Sam Active', 'active-session@example.invalid'),
+  ('stale-session', 'Alex Overdue', 'Alex Overdue', 'stale-session@example.invalid');
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
+  ('active-session', now() - interval '5 minutes', NULL, 'meeting'),
+  ('stale-session', now() - interval '2 days', NULL, 'meeting');
+
 -- 201 matches make the oldest row exportable but absent from the 200-row table.
 INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category)
 SELECT 'export', start_at, start_at + interval '1 hour', 'meeting'

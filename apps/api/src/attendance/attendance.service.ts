@@ -12,7 +12,11 @@ import { season_memberships, seasons } from '../database/schema/seasons.js';
 import { RosterService } from '../roster/roster.service.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
-import { FORGOT_SIGNOUT_CREDIT_MS, STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
+import {
+  FORGOT_SIGNOUT_CREDIT_MS,
+  SIGNIN_TIME_ZONE,
+  STALE_SIGNIN_MIN_HOURS_MS,
+} from './attendance.constants.js';
 import {
   AttendanceRepository,
   type AttendanceTransaction,
@@ -345,7 +349,7 @@ export class AttendanceService {
     const toEasternYMD = fromThrowable(
       (date: Date) => {
         const parts = new Intl.DateTimeFormat('en-US', {
-          timeZone: 'America/New_York',
+          timeZone: SIGNIN_TIME_ZONE,
           year: 'numeric',
           month: '2-digit',
           day: '2-digit',

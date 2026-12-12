@@ -12,6 +12,7 @@ export interface AttendanceRecord {
   eventName: string | null;
   category: 'meeting' | 'outreach';
   status: AttendanceStatus;
+  session: 'active' | 'missing' | null;
   checkedInAt: string;
   checkedOutAt: string | null;
   hours: number;
@@ -53,6 +54,7 @@ export interface AttendanceRecordSearch {
   from?: string;
   to?: string;
   status?: string;
+  session?: string;
 }
 
 export type AttendanceRecordsResult = AttendanceRecordList | 'forbidden' | null;
@@ -103,6 +105,9 @@ export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
   if (to) query.set('to', to.toISOString());
   if (search.status === 'normal' || search.status === 'manual' || search.status === 'excused') {
     query.set('status', search.status);
+  }
+  if (search.session === 'active' || search.session === 'missing') {
+    query.set('session', search.session);
   }
   return query;
 }

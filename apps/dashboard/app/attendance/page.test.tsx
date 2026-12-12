@@ -107,7 +107,7 @@ it('loads records for the search filters and offers active members to add', asyn
     status: undefined,
   });
   expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
-  expect(screen.getByText('2.25')).toBeInTheDocument();
+  expect(screen.getByText('2h 15m')).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
   const memberOptions = screen.getAllByRole('option').map((option) => option.textContent);
