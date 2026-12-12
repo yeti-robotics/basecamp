@@ -28,7 +28,7 @@ export class RosterController {
   @Get('current')
   @Header('Cache-Control', 'private, no-store')
   async current(@Req() request: Request, @Query('includeRemoved') includeRemoved?: string) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     const access = await this.authorization.accessFor(userId);
     if (!access.has('roster.view'))
       throw new ForbiddenException('Roster access is limited to Team Admins and Mentors');
@@ -50,7 +50,7 @@ export class RosterController {
     @Param('seasonId', ParseIntPipe) seasonId: number,
     @Query('includeRemoved') includeRemoved?: string,
   ) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     const access = await this.authorization.accessFor(userId);
     if (!access.has('team.manage'))
       throw new ForbiddenException('Only Team Admins can view past rosters');
@@ -60,7 +60,7 @@ export class RosterController {
   @Get('me')
   @Header('Cache-Control', 'private, no-store')
   async me(@Req() request: Request) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     const membership = await this.roster.getOwnCurrent(userId, new Date());
     if (!membership) return null;
     return {
@@ -77,7 +77,7 @@ export class RosterController {
   @Get('profile')
   @Header('Cache-Control', 'private, no-store')
   async profile(@Req() request: Request) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     return this.roster.profile(userId);
   }
 
@@ -87,7 +87,7 @@ export class RosterController {
     @Req() request: Request,
     @Body() input: { firstName?: unknown; lastName?: unknown },
   ) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     const updated = await this.roster.setPreferredName(userId, input?.firstName, input?.lastName);
     if (!updated) throw new NotFoundException('Member profile could not be updated');
     return updated;
@@ -135,7 +135,7 @@ export class RosterController {
   }
 
   private async adminActor(request: Request): Promise<string> {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     const access = await this.authorization.accessFor(userId);
     if (!access.has('team.manage')) throw new ForbiddenException('Team Admin access is required');
     return userId;

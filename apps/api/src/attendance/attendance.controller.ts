@@ -73,7 +73,7 @@ export class AttendanceController {
   @Get('overview')
   @Header('Cache-Control', 'private, no-store')
   async overview(@Req() request: Request) {
-    const userId = await this.memberContext.authenticate(request.headers);
+    const userId = await this.memberContext.authenticateAndEnsureMembership(request.headers);
     return this.attendance.overview(userId);
   }
 

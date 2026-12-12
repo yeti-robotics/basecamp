@@ -1,24 +1,13 @@
-import {
-  Body,
-  Controller,
-  ForbiddenException,
-  Inject,
-  Param,
-  Post,
-  Req,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { fromNodeHeaders } from 'better-auth/node';
+import { Body, Controller, ForbiddenException, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { AUTH } from '../auth/auth.module.js';
-import type { Auth } from '../auth.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { AccessService } from './access.service.js';
+import { SessionValidationService } from './session-validation.service.js';
 
 @Controller('api/access/users')
 export class AccessController {
   constructor(
-    @Inject(AUTH) private readonly auth: Auth,
+    private readonly sessions: SessionValidationService,
     private readonly access: AccessService,
     private readonly authorization: SeasonAuthorizationService,
   ) {}
@@ -42,12 +31,9 @@ export class AccessController {
   }
 
   private async adminActor(request: Request): Promise<string> {
-    const session = await this.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-    if (!session || (await this.access.isSuspended(session.user.id))) {
-      throw new UnauthorizedException();
-    }
-    if (!(await this.authorization.allows(session.user.id, 'team.manage')))
+    const { userId } = await this.sessions.requireSession(request.headers);
+    if (!(await this.authorization.allows(userId, 'team.manage')))
       throw new ForbiddenException('Team Admin access is required');
-    return session.user.id;
+    return userId;
   }
 }

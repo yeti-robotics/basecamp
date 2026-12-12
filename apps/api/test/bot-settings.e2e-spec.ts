@@ -72,7 +72,7 @@ describe('Bot settings API (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AUTH)
-      .useValue({ api: { getSession: vi.fn(async () => session) } })
+      .useValue({ api: { getSession: async () => (session ? { ...session, session: {} } : null) } })
       .overrideProvider(AccessService)
       .useValue({ isSuspended: vi.fn(async () => suspended) })
       .overrideProvider(SeasonAuthorizationService)

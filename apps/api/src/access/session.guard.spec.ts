@@ -1,8 +1,9 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../auth.js';
-import { AccessService } from './access.service.js';
+import type { AccessService } from './access.service.js';
 import { SessionGuard } from './session.guard.js';
+import { SessionValidationService } from './session-validation.service.js';
 
 function executionContext(request: object) {
   return {
@@ -17,10 +18,11 @@ describe('SessionGuard', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    guard = new SessionGuard(
+    const sessions = new SessionValidationService(
       { api: { getSession } } as unknown as Auth,
       { isSuspended } as unknown as AccessService,
     );
+    guard = new SessionGuard(sessions);
   });
 
   it('rejects a missing session', async () => {
@@ -31,7 +33,7 @@ describe('SessionGuard', () => {
   });
 
   it('rejects suspended accounts and does not attach their identity', async () => {
-    getSession.mockResolvedValue({ user: { id: 'suspended-user' } });
+    getSession.mockResolvedValue({ user: { id: 'suspended-user' }, session: {} });
     isSuspended.mockResolvedValue(true);
     const request = { headers: {} };
     await expect(guard.canActivate(executionContext(request))).rejects.toBeInstanceOf(
@@ -41,7 +43,10 @@ describe('SessionGuard', () => {
   });
 
   it('attaches only the authenticated user ID to the request', async () => {
-    getSession.mockResolvedValue({ user: { id: 'user-1', role: 'admin', email: 'a@b.test' } });
+    getSession.mockResolvedValue({
+      user: { id: 'user-1', role: 'admin', email: 'a@b.test' },
+      session: { impersonatedBy: 'maintainer' },
+    });
     isSuspended.mockResolvedValue(false);
     const request = { headers: {}, authUserId: 'forged' };
     await expect(guard.canActivate(executionContext(request))).resolves.toBe(true);

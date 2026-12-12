@@ -1,6 +1,7 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessController } from './access.controller.js';
+import { SessionValidationService } from './session-validation.service.js';
 
 const auth = { api: { getSession: vi.fn() } };
 const access = { isSuspended: vi.fn(), suspend: vi.fn(), restore: vi.fn() };
@@ -8,13 +9,14 @@ const authorization = { allows: vi.fn() };
 const request = { headers: { cookie: 'session=test' } } as never;
 
 function makeController() {
-  return new AccessController(auth as never, access as never, authorization as never);
+  const sessions = new SessionValidationService(auth as never, access as never);
+  return new AccessController(sessions, access as never, authorization as never);
 }
 
 describe('AccessController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.api.getSession.mockResolvedValue({ user: { id: 'admin-1' } });
+    auth.api.getSession.mockResolvedValue({ user: { id: 'admin-1' }, session: {} });
     access.isSuspended.mockResolvedValue(false);
     authorization.allows.mockResolvedValue(true);
   });

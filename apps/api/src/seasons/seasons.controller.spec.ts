@@ -2,7 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeasonsController } from './seasons.controller.js';
 
-const memberContext = { authenticate: vi.fn() };
+const memberContext = { authenticateAndEnsureMembership: vi.fn() };
 
 const seasons = {
   viewFor: vi.fn(),
@@ -18,11 +18,11 @@ function makeController() {
 describe('SeasonsController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    memberContext.authenticate.mockResolvedValue('user-1');
+    memberContext.authenticateAndEnsureMembership.mockResolvedValue('user-1');
   });
 
   it('requires an authenticated session to read seasons', async () => {
-    memberContext.authenticate.mockRejectedValue(new UnauthorizedException());
+    memberContext.authenticateAndEnsureMembership.mockRejectedValue(new UnauthorizedException());
     await expect(makeController().list(request)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
@@ -44,7 +44,7 @@ describe('SeasonsController', () => {
   });
 
   it('does not require a season membership to reach the first-season bootstrap action', async () => {
-    memberContext.authenticate.mockResolvedValue('bootstrap-user');
+    memberContext.authenticateAndEnsureMembership.mockResolvedValue('bootstrap-user');
     seasons.create.mockResolvedValue(season);
     await expect(
       makeController().create(request, {

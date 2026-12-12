@@ -32,7 +32,7 @@ describe('web attendance HTTP routes without the bot module', () => {
         api: {
           getSession: async ({ headers }: { headers: Headers }) => {
             const cookie = headers.get('cookie');
-            return cookie ? { user: { id: cookie } } : null;
+            return cookie ? { user: { id: cookie }, session: {} } : null;
           },
         },
       })

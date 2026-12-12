@@ -2,7 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RosterController } from './roster.controller.js';
 
-const memberContext = { authenticate: vi.fn() };
+const memberContext = { authenticateAndEnsureMembership: vi.fn() };
 const authorization = { accessFor: vi.fn() };
 const roster = {
   currentRoster: vi.fn(),
@@ -37,7 +37,7 @@ function makeController() {
 describe('RosterController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    memberContext.authenticate.mockResolvedValue('member-1');
+    memberContext.authenticateAndEnsureMembership.mockResolvedValue('member-1');
     authorization.accessFor.mockResolvedValue(new Set(['roster.view', 'season.view']));
     roster.currentRoster.mockResolvedValue(current);
     roster.listSeasons.mockResolvedValue([]);
@@ -104,7 +104,7 @@ describe('RosterController', () => {
     await expect(
       makeController().updateProfile(request, { firstName: 'Sam', lastName: 'Rivers' }),
     ).resolves.toEqual(profile);
-    expect(memberContext.authenticate).toHaveBeenCalledWith(request.headers);
+    expect(memberContext.authenticateAndEnsureMembership).toHaveBeenCalledWith(request.headers);
     expect(roster.profile).toHaveBeenCalledWith('member-1');
     expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
     expect(authorization.accessFor).not.toHaveBeenCalled();

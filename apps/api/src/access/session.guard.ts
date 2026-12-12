@@ -1,15 +1,6 @@
-import {
-  type CanActivate,
-  type ExecutionContext,
-  Inject,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { fromNodeHeaders } from 'better-auth/node';
+import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { AUTH } from '../auth/auth.module.js';
-import type { Auth } from '../auth.js';
-import { AccessService } from './access.service.js';
+import { SessionValidationService } from './session-validation.service.js';
 
 export interface AuthenticatedRequest extends Request {
   authUserId?: string;
@@ -17,19 +8,13 @@ export interface AuthenticatedRequest extends Request {
 
 @Injectable()
 export class SessionGuard implements CanActivate {
-  constructor(
-    @Inject(AUTH) private readonly auth: Auth,
-    private readonly access: AccessService,
-  ) {}
+  constructor(private readonly sessions: SessionValidationService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     delete request.authUserId;
-    const session = await this.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-    if (!session || (await this.access.isSuspended(session.user.id))) {
-      throw new UnauthorizedException();
-    }
-    request.authUserId = session.user.id;
+    const { userId } = await this.sessions.requireSession(request.headers);
+    request.authUserId = userId;
     return true;
   }
 }

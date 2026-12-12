@@ -33,6 +33,10 @@ const profiles = new Map([
     'new-student',
     { id: '100000000000000003', username: 'New Student', email: 'new-student@example.invalid' },
   ],
+  [
+    'rollover-student',
+    { id: '100000000000000007', username: 'Rollover Student', email: 'rollover@example.invalid' },
+  ],
 ]);
 
 globalThis.fetch = async (input, init) => {
