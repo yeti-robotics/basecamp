@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
@@ -63,6 +64,7 @@ export function OAuthSettings({ settings }: { settings: DiscordOAuthSettings }) 
 }
 
 function StageCredentials({ clientId }: { clientId: string }) {
+  const ready = useHydrated();
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
   const secret = useRef<HTMLInputElement>(null);
@@ -105,7 +107,7 @@ function StageCredentials({ clientId }: { clientId: string }) {
                 pattern="[0-9]{17,20}"
                 title="Enter a 17–20 digit Discord client ID"
                 required
-                disabled={busy}
+                disabled={!ready || busy}
               />
             )}
           </form.Field>
@@ -120,7 +122,7 @@ function StageCredentials({ clientId }: { clientId: string }) {
             pattern="\S{1,512}"
             title="Use up to 512 characters without whitespace"
             required
-            disabled={busy}
+            disabled={!ready || busy}
           />
         </div>
       </div>
@@ -129,7 +131,7 @@ function StageCredentials({ clientId }: { clientId: string }) {
         then sign in as a Team Admin in a private window to confirm. Confirmation ends all other
         sessions.
       </p>
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={!ready || busy}>
         {busy ? 'Staging…' : 'Stage credentials'}
       </Button>
       {stage.isError && (

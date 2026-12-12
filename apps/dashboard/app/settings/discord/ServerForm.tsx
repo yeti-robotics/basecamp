@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
@@ -30,6 +31,7 @@ async function saveServer(guildId: string) {
 }
 
 export function ServerForm({ guildId, policy }: Pick<AdmissionSettings, 'guildId' | 'policy'>) {
+  const ready = useHydrated();
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
   const save = useServerMutation({
@@ -73,7 +75,7 @@ export function ServerForm({ guildId, policy }: Pick<AdmissionSettings, 'guildId
                   pattern="[0-9]{17,20}"
                   title="Enter a 17–20 digit Discord server ID"
                   required
-                  disabled={busy}
+                  disabled={!ready || busy}
                   aria-describedby="server-change"
                 />
               )}
@@ -85,7 +87,7 @@ export function ServerForm({ guildId, policy }: Pick<AdmissionSettings, 'guildId
           </div>
           <form.Subscribe selector={(state) => state.values.guildId}>
             {(draft) => (
-              <Button type="submit" disabled={busy || draft === guildId || !draft}>
+              <Button type="submit" disabled={!ready || busy || draft === guildId || !draft}>
                 {busy ? 'Saving…' : 'Save server'}
               </Button>
             )}
