@@ -252,111 +252,19 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         </p>
         <ul className="divide-y border-y">
           {rows.map((row) => (
-            <li key={row.userId} className="py-3">
-              <fieldset aria-label={row.name} className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="break-words font-medium">
-                    {row.name}
-                    {row.source === 'substitute' && (
-                      <span className="text-muted-foreground"> · Substitute</span>
-                    )}
-                    {row.attendanceId && (
-                      <span className="text-muted-foreground"> · Hours approved</span>
-                    )}
-                  </div>
-                  <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
-                    {(['present', 'absent', 'excused'] as const).map((outcome) => (
-                      <Button
-                        key={outcome}
-                        type="button"
-                        className="h-10 px-1 sm:px-3"
-                        aria-pressed={row.outcome === outcome}
-                        variant={row.outcome === outcome ? 'default' : 'outline'}
-                        onClick={() =>
-                          update(row.userId, { outcome: row.outcome === outcome ? null : outcome })
-                        }
-                      >
-                        {outcome.charAt(0).toUpperCase() + outcome.slice(1)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-                {row.substitute && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() =>
-                      form.setFieldValue(
-                        'rows',
-                        rows.filter((r) => r !== row),
-                      )
-                    }
-                  >
-                    Remove substitute
-                  </Button>
-                )}
-                <details>
-                  <summary className="cursor-pointer text-muted-foreground">
-                    {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
-                  </summary>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {ended && row.outcome === 'present' && (
-                      <>
-                        <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
-                          Actual start (local)
-                          <Input
-                            id={`roll-0-${row.userId}`}
-                            type="datetime-local"
-                            step={0.001}
-                            required
-                            defaultValue={toLocalDateTimeInput(
-                              row.checkedInAt ?? session.startsAt,
-                              23,
-                            )}
-                            onChange={(e) =>
-                              update(row.userId, {
-                                checkedInAt: e.target.value
-                                  ? new Date(e.target.value).toISOString()
-                                  : null,
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
-                          Actual end (local)
-                          <Input
-                            id={`roll-1-${row.userId}`}
-                            type="datetime-local"
-                            step={0.001}
-                            required
-                            defaultValue={toLocalDateTimeInput(
-                              row.checkedOutAt ?? session.endsAt,
-                              23,
-                            )}
-                            onChange={(e) =>
-                              update(row.userId, {
-                                checkedOutAt: e.target.value
-                                  ? new Date(e.target.value).toISOString()
-                                  : null,
-                              })
-                            }
-                          />
-                        </label>
-                      </>
-                    )}
-                    <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
-                      Note
-                      <Input
-                        id={`roll-2-${row.userId}`}
-                        maxLength={500}
-                        value={row.note ?? ''}
-                        onChange={(e) => update(row.userId, { note: e.target.value || null })}
-                      />
-                    </label>
-                  </div>
-                </details>
-              </fieldset>
-            </li>
+            <ParticipantRow
+              key={row.userId}
+              row={row}
+              session={session}
+              ended={ended}
+              onChange={(patch) => update(row.userId, patch)}
+              onRemove={() =>
+                form.setFieldValue(
+                  'rows',
+                  rows.filter((r) => r !== row),
+                )
+              }
+            />
           ))}
         </ul>
         {eligible.length > 0 && (
@@ -455,5 +363,104 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         </div>
       </fieldset>
     </form>
+  );
+}
+
+function ParticipantRow({
+  row,
+  session,
+  ended,
+  onChange,
+  onRemove,
+}: Pick<Props, 'session' | 'ended'> & {
+  row: Participant;
+  onChange: (patch: Partial<Participant>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <li className="py-3">
+      <fieldset aria-label={row.name} className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="break-words font-medium">
+            {row.name}
+            {row.source === 'substitute' && (
+              <span className="text-muted-foreground"> · Substitute</span>
+            )}
+            {row.attendanceId && <span className="text-muted-foreground"> · Hours approved</span>}
+          </div>
+          <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
+            {(['present', 'absent', 'excused'] as const).map((outcome) => (
+              <Button
+                key={outcome}
+                type="button"
+                className="h-10 px-1 sm:px-3"
+                aria-pressed={row.outcome === outcome}
+                variant={row.outcome === outcome ? 'default' : 'outline'}
+                onClick={() => onChange({ outcome: row.outcome === outcome ? null : outcome })}
+              >
+                {outcome.charAt(0).toUpperCase() + outcome.slice(1)}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {row.substitute && (
+          <Button type="button" variant="ghost" onClick={onRemove}>
+            Remove substitute
+          </Button>
+        )}
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
+          </summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {ended && row.outcome === 'present' && (
+              <>
+                <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
+                  Actual start (local)
+                  <Input
+                    id={`roll-0-${row.userId}`}
+                    type="datetime-local"
+                    step={0.001}
+                    required
+                    defaultValue={toLocalDateTimeInput(row.checkedInAt ?? session.startsAt, 23)}
+                    onChange={(e) =>
+                      onChange({
+                        checkedInAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                      })
+                    }
+                  />
+                </label>
+                <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
+                  Actual end (local)
+                  <Input
+                    id={`roll-1-${row.userId}`}
+                    type="datetime-local"
+                    step={0.001}
+                    required
+                    defaultValue={toLocalDateTimeInput(row.checkedOutAt ?? session.endsAt, 23)}
+                    onChange={(e) =>
+                      onChange({
+                        checkedOutAt: e.target.value
+                          ? new Date(e.target.value).toISOString()
+                          : null,
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
+              Note
+              <Input
+                id={`roll-2-${row.userId}`}
+                maxLength={500}
+                value={row.note ?? ''}
+                onChange={(e) => onChange({ note: e.target.value || null })}
+              />
+            </label>
+          </div>
+        </details>
+      </fieldset>
+    </li>
   );
 }

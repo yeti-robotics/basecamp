@@ -417,8 +417,7 @@ export function MeetingScheduleForm({
     return mode === 'preview' ? { preview: result } : { published: result };
   }
 
-  function previewSchedule(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function previewSchedule() {
     if (pending) return;
     setAttempted(true);
     if (
@@ -464,7 +463,14 @@ export function MeetingScheduleForm({
   }
 
   return (
-    <form ref={formRef} onSubmit={previewSchedule} className="space-y-8">
+    <form
+      ref={formRef}
+      onSubmit={(event) => {
+        event.preventDefault();
+        previewSchedule();
+      }}
+      className="space-y-8"
+    >
       <header className="space-y-2">
         <h1 ref={setupHeading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
           Schedule recurring meetings

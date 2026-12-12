@@ -16,6 +16,26 @@ import {
 import { stringField, submitForm } from '@/lib/submit-form';
 import { useOutreachAction } from './queries';
 
+type OpportunityDefaults = Partial<
+  Record<'name' | 'location' | 'description' | 'startsAt' | 'endsAt', string>
+>;
+
+function initialValues(
+  opportunity: OutreachOpportunity | null,
+  defaults: OpportunityDefaults = {},
+) {
+  return {
+    name: opportunity?.name ?? defaults.name ?? '',
+    location: opportunity?.location ?? defaults.location ?? '',
+    description: opportunity?.description ?? defaults.description ?? '',
+    startsAt: opportunity ? toLocalDateTimeInput(opportunity.startsAt) : (defaults.startsAt ?? ''),
+    endsAt: opportunity ? toLocalDateTimeInput(opportunity.endsAt) : (defaults.endsAt ?? ''),
+    registrationClosesAt: opportunity ? toLocalDateTimeInput(opportunity.registrationClosesAt) : '',
+    capacity: String(opportunity?.capacity ?? ''),
+    supervisor: opportunity?.supervisorUserId ?? '',
+  };
+}
+
 export function OpportunityForm({
   opportunity,
   defaults,
@@ -24,7 +44,7 @@ export function OpportunityForm({
   onClose,
 }: {
   opportunity: OutreachOpportunity | null;
-  defaults?: Partial<Record<'name' | 'location' | 'description' | 'startsAt' | 'endsAt', string>>;
+  defaults?: OpportunityDefaults;
   supervisors: OutreachPerson[];
   onSaved: () => void;
   onClose: () => void;
@@ -34,20 +54,7 @@ export function OpportunityForm({
   const currentSupervisorIsListed = supervisors.some(({ id }) => id === currentSupervisorId);
 
   const form = useForm({
-    defaultValues: {
-      name: opportunity?.name ?? defaults?.name ?? '',
-      location: opportunity?.location ?? defaults?.location ?? '',
-      description: opportunity?.description ?? defaults?.description ?? '',
-      startsAt: opportunity
-        ? toLocalDateTimeInput(opportunity.startsAt)
-        : (defaults?.startsAt ?? ''),
-      endsAt: opportunity ? toLocalDateTimeInput(opportunity.endsAt) : (defaults?.endsAt ?? ''),
-      registrationClosesAt: opportunity
-        ? toLocalDateTimeInput(opportunity.registrationClosesAt)
-        : '',
-      capacity: String(opportunity?.capacity ?? ''),
-      supervisor: currentSupervisorId ?? '',
-    },
+    defaultValues: initialValues(opportunity, defaults),
     onSubmit: ({ value }) => {
       const supervisorId = value.supervisor || null;
       run(async () => {
