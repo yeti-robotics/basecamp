@@ -22,11 +22,9 @@ it('shows current status and signs in with only the four-digit code', async () =
       json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
     });
   render(<WebAttendance />);
-  await waitFor(() =>
-    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
-  );
-  fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
+  await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
@@ -34,8 +32,8 @@ it('shows current status and signs in with only the four-digit code', async () =
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ code: '0042' }) }),
     ),
   );
-  await waitFor(() => expect(screen.getByText('You checked in.')).toBeInTheDocument());
-  expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('You signed in.')).toBeInTheDocument());
+  expect(screen.getByText('Signed in')).toBeInTheDocument();
   expect(refresh).toHaveBeenCalled();
 });
 
@@ -48,15 +46,11 @@ it('uses the same code form to sign out an open session', async () => {
     .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'Signed out successfully' }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) });
   render(<WebAttendance />);
-  await waitFor(() =>
-    expect(screen.getByText('You are currently checked in.')).toBeInTheDocument(),
-  );
-  fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check out' }));
+  await waitFor(() => expect(screen.getByText('Signed in')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
-  await waitFor(() =>
-    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
-  );
+  await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
   expect(global.fetch).toHaveBeenCalledWith(
     '/api/attendance/check-out',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ code: '0042' }) }),
@@ -68,14 +62,12 @@ it('shows a rate limit error and clears the submitted code', async () => {
     .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) })
     .mockResolvedValueOnce({ ok: false, status: 429 });
   render(<WebAttendance />);
-  await waitFor(() =>
-    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
-  );
-  fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
+  await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Wait one minute'));
-  expect(screen.getByLabelText('Attendance code')).toHaveValue('');
+  expect(screen.getByLabelText('Facility code')).toHaveValue('');
 });
 
 it('refreshes the current state after a duplicate transition and explains the conflict', async () => {
@@ -87,14 +79,12 @@ it('refreshes the current state after a duplicate transition and explains the co
       json: async () => ({ checkedInAt: '2026-10-15T14:00:00Z' }),
     });
   render(<WebAttendance />);
-  await waitFor(() =>
-    expect(screen.getByText('You are currently checked out.')).toBeInTheDocument(),
-  );
-  fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check in' }));
+  await waitFor(() => expect(screen.getByText('Not signed in')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('state changed'));
-  expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
+  expect(screen.getByText('Signed in')).toBeInTheDocument();
 });
 
 it('shows the eligibility error without enabling the attendance form', async () => {
@@ -104,7 +94,7 @@ it('shows the eligibility error without enabling the attendance form', async () 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'An active season membership is required',
   );
-  expect(screen.queryByLabelText('Attendance code')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Facility code')).not.toBeInTheDocument();
 });
 
 it('ignores an older status poll that finishes after check-in', async () => {
@@ -125,16 +115,33 @@ it('ignores an older status poll that finishes after check-in', async () => {
       });
 
     render(<WebAttendance />);
-    const checkIn = await screen.findByRole('button', { name: 'Check in' });
+    const checkIn = await screen.findByRole('button', { name: 'Sign in' });
     act(() => vi.advanceTimersByTime(15_000));
-    fireEvent.change(screen.getByLabelText('Attendance code'), { target: { value: '0042' } });
+    fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
     fireEvent.click(checkIn);
-    expect(await screen.findByRole('button', { name: 'Check out' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeEnabled();
 
     await act(async () => finishPoll());
-    expect(screen.getByText('You are currently checked in.')).toBeInTheDocument();
+    expect(screen.getByText('Signed in')).toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('keeps the facility code available for correction when it is invalid or expired', async () => {
+  (global.fetch as Mock)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ checkedInAt: null }) })
+    .mockResolvedValueOnce({ ok: false, status: 400 });
+  render(<WebAttendance />);
+  const code = await screen.findByLabelText('Facility code');
+  fireEvent.change(code, { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Use the current code on the facility display',
+  );
+  expect(code).toHaveValue('0042');
+  expect(code).toHaveAttribute('aria-invalid', 'true');
+  expect(code).toHaveFocus();
 });

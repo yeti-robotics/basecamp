@@ -2,6 +2,7 @@ const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.BASECAMP_NEXT_DIST_DIR ?? '.next',
   async headers() {
     return [
       { source: '/attendance/display', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
@@ -24,6 +25,10 @@ const nextConfig = {
       {
         source: '/api/attendance/records/:path*',
         destination: `${apiInternalUrl}/api/attendance/records/:path*`,
+      },
+      {
+        source: '/api/attendance/absence-requests/:path*',
+        destination: `${apiInternalUrl}/api/attendance/absence-requests/:path*`,
       },
       {
         source: '/api/attendance/session',

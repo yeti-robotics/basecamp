@@ -4,7 +4,13 @@ import { devices, expect, type Page, test } from '@playwright/test';
 
 async function signIn(
   page: Page,
-  identity: 'mentor' | 'new-student' | 'mobile-student' | 'admin' | 'credit-student',
+  identity:
+    | 'mentor'
+    | 'new-student'
+    | 'mobile-student'
+    | 'admin'
+    | 'credit-student'
+    | 'progress-leader',
   { returnTo = '/', landingPage = returnTo }: { returnTo?: string; landingPage?: string } = {},
 ) {
   // Only the external consent screen is simulated. Better Auth supplies the state
@@ -283,22 +289,25 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await expect(last).toBeFocused();
     await last.fill('Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
-    await expect(student.getByText(/You are currently checked out/)).toBeVisible();
+    const navigation = await openMobileNavigation(student);
+    await navigation.getByRole('link', { name: 'My attendance' }).click();
+    await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
+    await expect(student.getByText('Not signed in', { exact: true })).toBeVisible();
     expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await student.evaluate(() => window.innerWidth),
     );
 
     for (const [action, confirmation] of [
-      ['Check in', 'You checked in.'],
-      ['Check out', 'You checked out.'],
+      ['Sign in', 'You signed in.'],
+      ['Sign out', 'You signed out.'],
     ]) {
       await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
-      await student.getByLabel('Attendance code').fill(await displayedCode.innerText());
+      await student.getByLabel('Facility code').fill(await displayedCode.innerText());
       await student.getByRole('button', { name: action, exact: true }).click();
       await expect(student.getByText(confirmation)).toBeVisible();
     }
     await student.reload();
-    await expect(student.getByText(/You are currently checked out/)).toBeVisible();
+    await expect(student.getByText('Not signed in', { exact: true })).toBeVisible();
 
     await student
       .context()
@@ -310,11 +319,11 @@ test('a student completes onboarding and facility attendance on a phone', async 
       student.getByRole('main').getByText(/Your hours are temporarily unavailable/),
     ).toBeVisible();
     for (const [action, confirmation] of [
-      ['Check in', 'You checked in.'],
-      ['Check out', 'You checked out.'],
+      ['Sign in', 'You signed in.'],
+      ['Sign out', 'You signed out.'],
     ]) {
       await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
-      await student.getByLabel('Attendance code').fill(await displayedCode.innerText());
+      await student.getByLabel('Facility code').fill(await displayedCode.innerText());
       await student.getByRole('button', { name: action, exact: true }).click();
       await expect(student.getByText(confirmation)).toBeVisible();
     }
@@ -762,4 +771,141 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
     'aria-current',
     'page',
   );
+});
+
+for (const role of ['mentor', 'admin'] as const) {
+  test(`a ${role} sees attendance shortfalls by role in Member progress`, async ({ page }) => {
+    await signIn(page, role);
+    await openDashboardPage(page, 'Member progress');
+    await expect(page.getByRole('heading', { name: 'Member progress' })).toBeVisible();
+    const leader = page.getByRole('row', { name: /Progress Leader/ });
+    await expect(leader.getByText('1.45 h behind')).toBeVisible();
+    await expect(leader.getByText('14.45 h', { exact: true })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Progress Member/ })).toHaveCount(0);
+    await page.getByRole('link', { name: 'All members' }).click();
+    await expect(page.getByRole('row', { name: /Progress Member/ })).toContainText('On track');
+  });
+}
+
+test('a student cannot open the member progress report', async ({ page }) => {
+  await signIn(page, 'credit-student');
+  await expect(page.getByRole('link', { name: 'Member progress' })).toHaveCount(0);
+  expect(
+    (await page.request.get('http://127.0.0.1:43171/api/attendance/member-progress')).status(),
+  ).toBe(403);
+  await page.goto('/reports/member-progress');
+  await expect(
+    page.getByText('This report is available to mentors and Team Admins.'),
+  ).toBeVisible();
+  await expect(page.getByText('Progress Leader')).toHaveCount(0);
+});
+
+test('a student leader sees the same attendance pace as mentors on their personal dashboard', async ({
+  page,
+}) => {
+  await signIn(page, 'progress-leader');
+  const progress = page.getByRole('main');
+  await expect(
+    progress.getByText('Expected by now: 14.45 hrs for the leadership target. You have 13.00.'),
+  ).toBeVisible();
+  await expect(progress.getByText('1.45 hrs behind')).toBeVisible();
+});
+
+test('a student requests an absence and a Team Admin approves it from Member progress', async ({
+  browser,
+  page: student,
+  baseURL,
+}) => {
+  await signIn(student, 'progress-leader');
+  await openDashboardPage(student, 'My attendance');
+  await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
+  await expect(student.getByText('14 h 27 min required to date')).toBeVisible();
+  await expect(student.getByText('Progress optional build', { exact: true })).toBeVisible();
+  await expect(
+    student.getByRole('region', { name: 'Attendance history' }).getByRole('heading', { level: 3 }),
+  ).toHaveCount(2);
+  await expect(student.getByText('Completed outreach demo', { exact: true })).toHaveCount(0);
+
+  const meeting = student.getByLabel('Meeting', { exact: true });
+  await expect(meeting).toBeHidden();
+  await student.getByText('Request an absence', { exact: true }).click();
+  await expect(meeting).toBeVisible();
+  const build = await meeting
+    .getByRole('option', { name: /^Progress build ·/ })
+    .getAttribute('value');
+  await meeting.selectOption(build!);
+  await student.getByLabel('Reason').fill('Family commitment');
+  await student.getByRole('button', { name: 'Send request' }).click();
+  await expect(student.getByText('Pending review', { exact: true })).toBeVisible();
+  await expect(student.getByText('14 h 27 min required to date')).toBeVisible();
+
+  const api = 'http://127.0.0.1:43171/api/attendance/absence-requests';
+  const { requests } = await (await student.request.get(api)).json();
+  expect(requests).toHaveLength(1);
+  const [{ id }] = requests;
+  expect((await student.request.get(`${api}/pending`)).status()).toBe(403);
+  expect(
+    (await student.request.patch(`${api}/${id}`, { data: { decision: 'approved' } })).status(),
+  ).toBe(403);
+
+  const admin = await browser.newPage({ baseURL });
+  try {
+    await signIn(admin, 'admin');
+    await openDashboardPage(admin, 'Member progress');
+    const request = admin.getByRole('listitem').filter({ hasText: 'Family commitment' });
+    await expect(request).toContainText('Progress Leader');
+    await expect(request).toContainText('1.45 h behind');
+    await request.getByRole('button', { name: 'Approve' }).click();
+    await expect(request).toHaveCount(0);
+    const duplicate = await admin.request.patch(`${api}/${id}`, { data: { decision: 'approved' } });
+    expect(duplicate.status()).toBe(409);
+    await admin.getByRole('link', { name: 'All members' }).click();
+    const leader = admin.getByRole('row', { name: /Progress Leader/ });
+    await expect(leader).toContainText('On track');
+    await expect(leader.getByText('0 h', { exact: true })).toBeVisible();
+  } finally {
+    await admin.context().close();
+  }
+
+  await student.reload();
+  await expect(student.getByText('Approved', { exact: true })).toBeVisible();
+  await expect(student.getByText('0 h required to date')).toBeVisible();
+});
+
+test('a mentor can decline a request without changing the student’s required hours', async ({
+  browser,
+  page: student,
+  baseURL,
+}) => {
+  await signIn(student, 'credit-student');
+  await openDashboardPage(student, 'My attendance');
+  await expect(student.getByText('15 h required to date')).toBeVisible();
+  await expect(student.getByText('Family commitment')).toHaveCount(0);
+  const meeting = student.getByLabel('Meeting', { exact: true });
+  await expect(meeting).toBeHidden();
+  await student.getByText('Request an absence', { exact: true }).click();
+  await expect(meeting).toBeVisible();
+  const build = await meeting
+    .getByRole('option', { name: /^Progress build ·/ })
+    .getAttribute('value');
+  await meeting.selectOption(build!);
+  await student.getByLabel('Reason').fill('Scheduling conflict');
+  await student.getByRole('button', { name: 'Send request' }).click();
+  await expect(student.getByText('Pending review', { exact: true })).toBeVisible();
+
+  const mentor = await browser.newPage({ baseURL });
+  try {
+    await signIn(mentor, 'mentor');
+    await openDashboardPage(mentor, 'Member progress');
+    const request = mentor.getByRole('listitem').filter({ hasText: 'Scheduling conflict' });
+    await expect(request).toContainText('Credit Student');
+    await request.getByRole('button', { name: 'Decline' }).click();
+    await expect(request).toHaveCount(0);
+  } finally {
+    await mentor.context().close();
+  }
+
+  await student.reload();
+  await expect(student.getByText('Declined', { exact: true })).toBeVisible();
+  await expect(student.getByText('15 h required to date')).toBeVisible();
 });

@@ -1,19 +1,22 @@
 'use client';
 
+import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Spinner } from '@/components/ui/spinner';
+import { attendanceDateTime } from '@/lib/absence-requests';
+import { formatDuration } from '@/lib/attendance-format';
 
 type SessionState = { checkedInAt: string | null };
 
 function failureMessage(status: number): string {
   switch (status) {
     case 400:
-      return 'Enter the current four-digit attendance code.';
+      return 'Incorrect or expired code. Use the current code on the facility display.';
     case 401:
       return 'Your session has expired. Sign in to Basecamp again.';
     case 403:
@@ -27,14 +30,17 @@ function failureMessage(status: number): string {
   }
 }
 
-export function WebAttendance() {
+export function WebAttendance({ className = 'mb-6' }: { className?: string }) {
   const router = useRouter();
   const [session, setSession] = useState<SessionState | null>(null);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [code, setCode] = useState('');
+  const [activeSlot, setActiveSlot] = useState(0);
+  const [now, setNow] = useState(0);
+  const codeInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; invalidCode?: boolean } | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const requestVersion = useRef(0);
   const submitting = useRef(false);
@@ -57,11 +63,14 @@ export function WebAttendance() {
         typeof result !== 'object' ||
         result === null ||
         !('checkedInAt' in result) ||
-        (result.checkedInAt !== null && typeof result.checkedInAt !== 'string')
+        (result.checkedInAt !== null &&
+          (typeof result.checkedInAt !== 'string' ||
+            !Number.isFinite(Date.parse(result.checkedInAt))))
       ) {
         throw new Error('Invalid attendance status');
       }
       setSession({ checkedInAt: result.checkedInAt });
+      setNow(Date.now());
       setStatusError(null);
     } catch {
       if (isCurrent()) {
@@ -89,7 +98,7 @@ export function WebAttendance() {
     event.preventDefault();
     if (submitting.current || !session) return;
     if (!/^[0-9]{4}$/.test(code)) {
-      setError('Enter the four digits shown on the attendance display.');
+      setError({ text: 'Enter the four digits shown on the facility display.', invalidCode: true });
       return;
     }
     submitting.current = true;
@@ -107,75 +116,161 @@ export function WebAttendance() {
           body: JSON.stringify({ code }),
         },
       );
-      setCode('');
       if (!response.ok) {
+        if (response.status === 429) setCode('');
         if (response.status === 409) await refreshSession();
-        setError(failureMessage(response.status));
+        setError({ text: failureMessage(response.status), invalidCode: response.status === 400 });
+        if (response.status === 400) {
+          codeInput.current?.focus();
+          codeInput.current?.select();
+        }
         return;
       }
+      setCode('');
+      setActiveSlot(0);
       await refreshSession();
-      setMessage(signingOut ? 'You checked out.' : 'You checked in.');
+      setMessage(signingOut ? 'You signed out.' : 'You signed in.');
       router.refresh();
     } catch {
-      setCode('');
-      setError('Attendance could not be updated. Try again.');
+      setError({ text: 'Attendance could not be updated. Try again.' });
     } finally {
       submitting.current = false;
       setPending(false);
     }
   }
 
+  const signedIn = Boolean(session?.checkedInAt);
+  const action = signedIn ? 'Sign out' : 'Sign in';
+  const start = session?.checkedInAt ? new Date(session.checkedInAt) : null;
+  const elapsed = start ? Math.max(0, now - start.getTime()) : 0;
+  const fieldDescription = error?.invalidCode
+    ? 'facility-code-help facility-code-error'
+    : 'facility-code-help';
+
   return (
-    <Card className="mb-6">
+    <Card className={className}>
       <CardHeader>
-        <CardTitle>Facility attendance</CardTitle>
-        <CardDescription>Enter the four-digit code shown on the facility display.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p role="status" className="text-sm">
-          {loading
-            ? 'Checking your attendance status…'
-            : session?.checkedInAt
-              ? 'You are currently checked in.'
-              : session
-                ? 'You are currently checked out.'
-                : 'Your attendance status is unavailable.'}
-        </p>
-        {session ? (
-          <form
-            onSubmit={(event) => void submit(event)}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <div className="w-full space-y-2 sm:max-w-48">
-              <Label htmlFor="attendance-code">Attendance code</Label>
-              <Input
-                id="attendance-code"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                className="h-11 font-mono text-base tracking-widest"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={4}
-                pattern="[0-9]{4}"
-                required
-                disabled={pending}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 className="text-base font-semibold tracking-tight">{action}</h2>
+          {session && (
+            <p
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground"
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  signedIn
+                    ? 'size-1.5 rounded-full bg-emerald-500'
+                    : 'size-1.5 rounded-full bg-muted-foreground'
+                }
               />
+              {signedIn ? 'Signed in' : 'Not signed in'}
+            </p>
+          )}
+        </div>
+        {session && (
+          <CardDescription id="facility-code-help">
+            Enter the code shown on the facility display.
+          </CardDescription>
+        )}
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {loading && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading your session…
+          </p>
+        )}
+        {start && (
+          <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Current session</dt>
+              <dd>
+                <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time> ET
+              </dd>
             </div>
-            <Button type="submit" disabled={pending} className="h-11 w-full sm:w-auto">
-              {pending ? 'Saving…' : session.checkedInAt ? 'Check out' : 'Check in'}
-            </Button>
+            <div className="text-right">
+              <dt className="sr-only">Elapsed time</dt>
+              <dd className="font-semibold tabular-nums">
+                {elapsed < 60_000 ? '<1 min' : formatDuration(elapsed)}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {session && (
+          <form onSubmit={(event) => void submit(event)} className="grid gap-2">
+            <Label htmlFor="facility-code">Facility code</Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="group/code relative w-fit rounded-lg focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-ring">
+                <input
+                  ref={codeInput}
+                  id="facility-code"
+                  aria-describedby={fieldDescription}
+                  aria-invalid={error?.invalidCode || undefined}
+                  className="absolute inset-0 z-10 size-full cursor-text opacity-0"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  maxLength={4}
+                  minLength={4}
+                  pattern="[0-9]{4}"
+                  required
+                  readOnly={pending}
+                  onSelect={(event) =>
+                    setActiveSlot(Math.min(event.currentTarget.selectionStart ?? 0, 3))
+                  }
+                  onChange={(event) => {
+                    const value = event.currentTarget.value.replace(/[^0-9]/g, '');
+                    setCode(value);
+                    setActiveSlot(Math.min(event.currentTarget.selectionStart ?? value.length, 3));
+                    if (error?.invalidCode) setError(null);
+                  }}
+                />
+                <div aria-hidden="true" className="grid grid-cols-4 gap-1.5">
+                  {[0, 1, 2, 3].map((slot) => (
+                    <span
+                      key={slot}
+                      data-active={slot === activeSlot}
+                      className={`grid h-12 w-9 place-items-center rounded-lg border bg-background font-mono text-lg group-focus-within/code:data-[active=true]:border-ring sm:w-10 ${error?.invalidCode ? 'border-destructive/60' : 'border-input'}`}
+                    >
+                      {code[slot] ?? <span className="text-muted-foreground">–</span>}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <Button
+                type="submit"
+                disabled={pending}
+                aria-busy={pending}
+                className="h-12 w-28 motion-safe:transition-colors"
+              >
+                {pending && <Spinner aria-hidden="true" />}
+                {action}
+              </Button>
+            </div>
+            {error && (
+              <Alert
+                variant="destructive"
+                id="facility-code-error"
+                className="border-destructive/40"
+              >
+                <CircleAlert aria-hidden="true" />
+                <AlertDescription>{error.text}</AlertDescription>
+              </Alert>
+            )}
           </form>
-        ) : null}
-        {message ? (
-          <p role="status" className="text-sm text-foreground">
+        )}
+        {message && (
+          <p role="status" className="text-sm">
             {message}
           </p>
-        ) : null}
-        {error || statusError ? (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{error ?? statusError}</AlertDescription>
+        )}
+        {statusError && (
+          <Alert variant="destructive" className="border-destructive/40">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription>{statusError}</AlertDescription>
           </Alert>
-        ) : null}
+        )}
       </CardContent>
     </Card>
   );

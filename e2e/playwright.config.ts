@@ -26,6 +26,7 @@ export default defineConfig({
     {
       command: 'pnpm exec next dev --hostname 127.0.0.1 --port 43170',
       cwd: '../apps/dashboard',
+      env: { BASECAMP_NEXT_DIST_DIR: '.next-e2e' },
       url: `${dashboard}/auth`,
       timeout: 120_000,
       reuseExistingServer: false,

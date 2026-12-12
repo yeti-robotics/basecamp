@@ -684,7 +684,7 @@ describe('AttendanceService.overview', () => {
       missedMeetings: 1,
       completedMeetingHours: 7,
       scheduledMeetingHours: 10,
-      expectedHours: { member: 7.8, leadership: 11.7 },
+      expectedHours: { member: 2.25, leadership: 2.55 },
     });
     expect(overview.recentActivity[0]).toMatchObject({
       name: 'Saturday build',
@@ -700,6 +700,7 @@ describe('AttendanceService.overview', () => {
     const overview = await makeService().overview('user-1', now);
 
     expect(overview.requirements).toEqual({ meeting: 39, outreach: 5, track: 'leadership' });
+    expect(overview.progress?.expectedHours.leadership).toBe(2.55);
   });
 
   it.each(['mentor', 'team_admin'] as const)(

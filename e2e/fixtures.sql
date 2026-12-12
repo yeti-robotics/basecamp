@@ -60,4 +60,25 @@ VALUES ('rollover-discord', '100000000000000007', 'discord', 'rollover-student',
 INSERT INTO session (id, user_id, token, expires_at, updated_at) VALUES
   ('rollover-fixture', 'rollover-student', 'rollover-fixture', now() + interval '1 day', now()),
   ('suspended-fixture', 'suspended-session', 'suspended-fixture', now() + interval '1 day', now());
+INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email) VALUES
+  ('progress-member', 'Progress Member', 'Progress Member', 'Progress', 'Member', 'progress-member@example.invalid'),
+  ('progress-leader', 'Progress Leader', 'Progress Leader', 'Progress', 'Leader', 'progress-leader@example.invalid');
+INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
+VALUES ('progress-leader-discord', '100000000000000017', 'discord', 'progress-leader', now());
+INSERT INTO season_memberships (season_id, user_id, role, student_experience)
+SELECT id, 'progress-member', 'student'::season_role, 'rookie'::student_experience FROM seasons
+UNION ALL SELECT id, 'progress-leader', 'student_leader', 'rookie' FROM seasons;
+INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category)
+SELECT seasons.id, sample.name, 'Workshop', CURRENT_DATE - sample.days_ago,
+       CURRENT_DATE - sample.days_ago + sample.duration, sample.kind::event_type, 'meeting'
+FROM seasons CROSS JOIN (VALUES
+  ('Progress build', 10, interval '17 hours', 'meeting'),
+  ('Progress excused meeting', 8, interval '3 hours', 'meeting'),
+  ('Progress optional build', 6, interval '13 hours', 'extra_meeting')
+) AS sample(name, days_ago, duration, kind);
+INSERT INTO attendance (user_id, event_id, checked_in_at, checked_out_at, category, status)
+SELECT students.id, events.id, starts_at, ends_at, 'meeting',
+       CASE WHEN events.name = 'Progress optional build' THEN 'normal' ELSE 'excused' END::attendance_status
+FROM events CROSS JOIN (VALUES ('progress-member'), ('progress-leader')) AS students(id)
+WHERE events.name IN ('Progress optional build', 'Progress excused meeting');
 COMMIT;

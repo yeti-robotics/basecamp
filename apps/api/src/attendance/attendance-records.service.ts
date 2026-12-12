@@ -118,6 +118,47 @@ export class AttendanceRecordsService {
     private readonly authorization: SeasonAuthorizationService,
   ) {}
 
+  async own(userId: string, page: number, category?: string) {
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
+      throw new BadRequestException('Choose a valid history page');
+    }
+
+    const pageSize = 50;
+    const categoryFilter = category === undefined ? undefined : this.category(category);
+    const rows = await this.database.db
+      .select({
+        id: attendance.id,
+        name: events.name,
+        cancelled: sql<boolean>`coalesce(${events.status} = 'cancelled', false)`,
+        category: attendance.category,
+        status: attendance.status,
+        checkedInAt: attendance.checked_in_at,
+        checkedOutAt: attendance.checked_out_at,
+      })
+      .from(attendance)
+      .leftJoin(events, eq(attendance.event_id, events.id))
+      .where(
+        and(
+          eq(attendance.user_id, userId),
+          categoryFilter === undefined ? undefined : eq(attendance.category, categoryFilter),
+        ),
+      )
+      .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
+      .limit(pageSize + 1)
+      .offset((page - 1) * pageSize);
+
+    return {
+      records: rows.slice(0, pageSize).map((row) => ({
+        ...row,
+        hours:
+          row.status === 'excused' || row.cancelled
+            ? 0
+            : hoursFor(row.checkedInAt, row.checkedOutAt),
+      })),
+      hasMore: rows.length > pageSize,
+    };
+  }
+
   async list(actorId: string, filter: AttendanceRecordFilter = {}) {
     return this.queryRecords(actorId, filter, RECORD_LIST_LIMIT);
   }

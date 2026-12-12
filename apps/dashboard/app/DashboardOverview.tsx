@@ -130,8 +130,8 @@ function MeetingPace({
         {difference !== null && progress.completedMeetings > 0 ? (
           <Badge variant={difference >= 0 ? 'secondary' : 'outline'}>
             {difference >= 0
-              ? `${difference.toFixed(1)} hrs ahead`
-              : `${Math.abs(difference).toFixed(1)} hrs behind`}
+              ? `${difference.toFixed(2)} hrs ahead`
+              : `${Math.abs(difference).toFixed(2)} hrs behind`}
           </Badge>
         ) : null}
       </div>
@@ -145,8 +145,8 @@ function MeetingPace({
       </dl>
       {expected !== null ? (
         <p className="mt-2.5 text-xs text-muted-foreground">
-          Expected by now: {expected.toFixed(1)} hrs
-          {leadership ? ' for the leadership target' : ''}. You have {hours.toFixed(1)}.
+          Expected by now: {expected.toFixed(2)} hrs
+          {leadership ? ' for the leadership target' : ''}. You have {hours.toFixed(2)}.
         </p>
       ) : null}
     </div>
@@ -343,7 +343,7 @@ export function DashboardOverview({
                     />
                   ) : null}
                   <ProgressRow
-                    label="Meeting attendance"
+                    label="Season meeting target"
                     hours={attendance.hours.meeting}
                     required={attendance.requirements?.meeting ?? null}
                   />

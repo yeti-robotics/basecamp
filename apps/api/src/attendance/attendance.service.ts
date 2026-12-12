@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { err, errAsync, fromThrowable, ok, okAsync, type Result, ResultAsync } from 'neverthrow';
@@ -55,6 +55,16 @@ const ATTENDANCE_LEADERBOARD_LIMIT = 5;
 
 function missedCheckoutTime(checkedInAt: string): Date {
   return new Date(new Date(checkedInAt).getTime() + FORGOT_SIGNOUT_CREDIT_MS);
+}
+
+function attendanceThroughDate(seasonStart: Date, now: Date) {
+  return and(
+    lte(attendance.checked_in_at, now),
+    or(
+      gt(attendance.checked_out_at, seasonStart),
+      and(isNull(attendance.checked_out_at), gte(attendance.checked_in_at, seasonStart)),
+    ),
+  );
 }
 
 @Injectable()
@@ -522,6 +532,118 @@ export class AttendanceService {
     return { season: { id: season.id, name: season.name }, entries };
   }
 
+  private scheduledMeetingEvents(seasonId: number) {
+    return this.database.db
+      .select({
+        id: events.id,
+        startsAt: events.starts_at,
+        endsAt: events.ends_at,
+        required: sql<boolean>`${events.event_type} <> 'extra_meeting'`,
+      })
+      .from(events)
+      .where(
+        and(
+          eq(events.season_id, seasonId),
+          eq(events.hour_category, 'meeting'),
+          eq(events.status, 'scheduled'),
+        ),
+      );
+  }
+
+  async memberProgress(actorId: string, now = new Date()) {
+    if (!(await this.seasonAuthorization.allows(actorId, 'attendance.manage'))) {
+      throw new ForbiddenException('Attendance management access is required');
+    }
+
+    const db = this.database.db;
+    const [season] = await db
+      .select()
+      .from(seasons)
+      .where(and(lte(seasons.started_at, now), gte(seasons.ended_at, now)))
+      .orderBy(desc(seasons.started_at))
+      .limit(1);
+    if (!season) return [];
+
+    const active = and(
+      eq(season_memberships.state, 'active'),
+      lte(season_memberships.started_at, now),
+      lte(season_memberships.joined_at, now),
+      or(isNull(season_memberships.ended_at), gt(season_memberships.ended_at, now)),
+      or(isNull(season_memberships.removed_at), gt(season_memberships.removed_at, now)),
+    );
+    const [members, meetings] = await Promise.all([
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          preferredName: user.preferredName,
+          role: season_memberships.role,
+        })
+        .from(season_memberships)
+        .innerJoin(user, eq(user.id, season_memberships.user_id))
+        .where(
+          and(
+            active,
+            eq(season_memberships.season_id, season.id),
+            inArray(season_memberships.role, ['student', 'student_leader']),
+            or(isNull(user.banned), eq(user.banned, false)),
+          ),
+        ),
+      this.scheduledMeetingEvents(season.id),
+    ]);
+    const records = members.length
+      ? await db
+          .select({
+            userId: attendance.user_id,
+            checkedInAt: attendance.checked_in_at,
+            checkedOutAt: attendance.checked_out_at,
+            status: attendance.status,
+            category: attendance.category,
+            eventId: attendance.event_id,
+            eventStatus: events.status,
+          })
+          .from(attendance)
+          .leftJoin(events, eq(events.id, attendance.event_id))
+          .where(
+            and(
+              inArray(
+                attendance.user_id,
+                members.map((member) => member.id),
+              ),
+              eq(attendance.category, 'meeting'),
+              attendanceThroughDate(season.started_at, now),
+            ),
+          )
+      : [];
+    const byUser = new Map<string, typeof records>();
+    for (const record of records) {
+      if (!record.userId) continue;
+      const group = byUser.get(record.userId);
+      if (group) group.push(record);
+      else byUser.set(record.userId, [record]);
+    }
+    return members
+      .map((member) => {
+        const history = byUser.get(member.id) ?? [];
+        const earned = calculateRecordedHours(history, season.started_at, now).meeting;
+        const { expectedHours } = calculateMeetingProgress(meetings, history, now);
+        const leader = member.role === 'student_leader';
+        const required = leader ? expectedHours.leadership : expectedHours.member;
+        const behind = Math.max(0, Math.round((required - earned) * 100) / 100);
+        return {
+          id: member.id,
+          name: member.preferredName?.trim() || member.name,
+          leader,
+          earned,
+          required,
+          behind,
+        };
+      })
+      .sort(
+        (a, b) => b.behind - a.behind || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+      );
+  }
+
   async overview(userId: string, now = new Date()) {
     const db = this.database.db;
     const [season] = await db
@@ -555,20 +677,7 @@ export class AttendanceService {
         })
         .from(attendance)
         .leftJoin(events, eq(attendance.event_id, events.id))
-        .where(
-          and(
-            eq(attendance.user_id, userId),
-            lte(attendance.checked_in_at, now),
-            or(
-              and(
-                isNull(attendance.checked_out_at),
-                gte(attendance.checked_in_at, season.started_at),
-              ),
-              gt(attendance.checked_out_at, season.started_at),
-            ),
-            lte(attendance.checked_in_at, season.ended_at),
-          ),
-        )
+        .where(and(eq(attendance.user_id, userId), attendanceThroughDate(season.started_at, now)))
         .orderBy(desc(attendance.checked_in_at), desc(attendance.id)),
       db
         .select()
@@ -586,22 +695,7 @@ export class AttendanceService {
         )
         .orderBy(desc(season_memberships.started_at))
         .limit(1),
-      // Meetings that count toward hours; cancelled meetings never do.
-      db
-        .select({
-          id: events.id,
-          startsAt: events.starts_at,
-          endsAt: events.ends_at,
-          required: sql<boolean>`${events.event_type} <> 'extra_meeting'`,
-        })
-        .from(events)
-        .where(
-          and(
-            eq(events.season_id, season.id),
-            eq(events.hour_category, 'meeting'),
-            eq(events.status, 'scheduled'),
-          ),
-        ),
+      this.scheduledMeetingEvents(season.id),
     ]);
 
     const membership = memberships[0];
@@ -630,6 +724,7 @@ export class AttendanceService {
     const track = membership?.role === 'student_leader' ? 'leadership' : 'member';
 
     const hours = calculateRecordedHours(records, season.started_at, now);
+    const progress = calculateMeetingProgress(meetings, records, now);
 
     return {
       season: { id: season.id, name: season.name },
@@ -648,12 +743,9 @@ export class AttendanceService {
             track,
           }
         : null,
-      progress: calculateMeetingProgress(
-        meetings,
-        records,
-        isStudent ? meetingRequirements : { member: null, leadership: null },
-        now,
-      ),
+      progress: isStudent
+        ? progress
+        : { ...progress, expectedHours: { member: null, leadership: null } },
       recentActivity: records.slice(0, 5).map((record) => ({
         id: record.id,
         category: record.category,

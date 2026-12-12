@@ -113,6 +113,13 @@
       "when": 1797026139036,
       "tag": "0015_member_names",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797040356489,
+      "tag": "0016_absence_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,8 @@ import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { RosterModule } from '../roster/roster.module.js';
+import { AbsenceRequestsController } from './absence-requests.controller.js';
+import { AbsenceRequestsService } from './absence-requests.service.js';
 import { AttendanceController } from './attendance.controller.js';
 import { AttendanceRepository } from './attendance.repository.js';
 import { AttendanceService } from './attendance.service.js';
@@ -26,8 +28,14 @@ import { DisplaySessionService } from './display-session.service.js';
     ConfigModule,
     ThrottlerModule.forRoot([{ name: 'attendance', ttl: 60_000, limit: 5 }]),
   ],
-  controllers: [AttendanceController, AttendanceRecordsController, DisplayController],
+  controllers: [
+    AbsenceRequestsController,
+    AttendanceController,
+    AttendanceRecordsController,
+    DisplayController,
+  ],
   providers: [
+    AbsenceRequestsService,
     AttendanceService,
     AttendanceRecordsService,
     AttendanceCodeService,

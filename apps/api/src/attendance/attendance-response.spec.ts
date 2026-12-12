@@ -65,21 +65,21 @@ describe('formatAttendanceOverview', () => {
     expect(message).not.toContain('**Hours remaining:**');
   });
 
-  it('uses the leadership requirement for a Student Leader', () => {
-    const message = formatAttendanceOverview(
-      makeOverview({
-        requirements: {
-          meeting: 39,
-          outreach: 5,
-          track: 'leadership',
-        },
-      }),
-    );
+  it('preserves the required hours to date and shortfall for a Student Leader', () => {
+    const overview = makeOverview();
+    const message = formatAttendanceOverview({
+      ...overview,
+      hours: { meeting: 13, outreach: 0, total: 13 },
+      requirements: { meeting: 39, outreach: 5, track: 'leadership' },
+      progress: {
+        ...overview.progress!,
+        expectedHours: { member: 12.75, leadership: 14.45 },
+      },
+    });
 
     expect(message).toContain('**Requirement:** Student Leader');
-    expect(message).toContain('**Expected hours to date:** 15.60h');
-    expect(message).toContain('**Progress:** 76.9%');
-    expect(message).toContain('**Hours remaining:** 3.60h');
+    expect(message).toContain('**Expected hours to date:** 14.45h');
+    expect(message).toContain('**Hours remaining:** 1.45h');
   });
 
   it('shows the remaining hours for a student behind their goal', () => {

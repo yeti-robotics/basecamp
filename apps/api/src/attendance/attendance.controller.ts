@@ -71,6 +71,12 @@ export class AttendanceController {
     return this.attendance.overview(userId);
   }
 
+  @Get('member-progress')
+  @Header('Cache-Control', 'private, no-store')
+  async memberProgress(@Session() session: UserSession) {
+    return this.attendance.memberProgress(session.user.id);
+  }
+
   @Get('session')
   @Header('Cache-Control', 'private, no-store')
   async currentSession(@Session() session: UserSession) {
