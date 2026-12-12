@@ -5,6 +5,8 @@ import type { OutreachView } from '@/lib/outreach';
 import { requireMember } from '@/lib/require-member';
 import { OutreachDashboard } from './OutreachDashboard';
 
+export const metadata = { title: 'Outreach | Basecamp' };
+
 async function getOutreach(): Promise<OutreachView | null> {
   const cookie = (await headers()).get('cookie');
   if (!cookie) return null;
@@ -26,18 +28,20 @@ export default async function OutreachPage() {
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
+      className="mx-auto min-h-svh max-w-7xl px-5 py-6 sm:px-8 sm:py-8"
     >
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Outreach</h1>
-      </header>
       {outreach ? (
         <OutreachDashboard view={outreach} overview={overview} now={new Date().toISOString()} />
       ) : (
-        <Alert className="mt-8" variant="destructive">
-          <AlertTitle>Outreach could not be loaded</AlertTitle>
-          <AlertDescription>Reload the page to try again.</AlertDescription>
-        </Alert>
+        <>
+          <header>
+            <h1 className="text-3xl font-semibold tracking-tight">Outreach</h1>
+          </header>
+          <Alert className="mt-6" variant="destructive">
+            <AlertTitle>Outreach could not be loaded</AlertTitle>
+            <AlertDescription>Reload the page to try again.</AlertDescription>
+          </Alert>
+        </>
       )}
     </main>
   );

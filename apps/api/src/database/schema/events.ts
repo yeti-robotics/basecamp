@@ -33,7 +33,7 @@ export const events = pgTable(
     (${table.outreach_capacity} IS NULL AND ${table.registration_closes_at} IS NULL AND ${table.supervisor_user_id} IS NULL)
     OR (${table.outreach_capacity} IS NOT NULL AND ${table.outreach_capacity} > 0
       AND ${table.registration_closes_at} IS NOT NULL AND ${table.registration_closes_at} <= ${table.starts_at}
-      AND ${table.supervisor_user_id} IS NOT NULL AND ${table.event_type} = 'outreach'
+      AND ${table.event_type} = 'outreach'
       AND ${table.hour_category} = 'outreach')
   `,
     ),

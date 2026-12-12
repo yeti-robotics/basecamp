@@ -4,6 +4,8 @@ import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
 import { EventsView } from './EventsView';
 
+export const metadata = { title: 'Calendar | Basecamp' };
+
 function parseCalendarDate(value: string | string[] | undefined) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
 
@@ -33,11 +35,8 @@ export default async function EventsPage({
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
+        className="mx-auto min-h-svh max-w-7xl px-5 py-6 sm:px-8 sm:py-8"
       >
-        <header>
-          <h1 className="text-3xl font-semibold tracking-tight">Events</h1>
-        </header>
         {events ? (
           <EventsView
             key={initialDate}
@@ -48,10 +47,15 @@ export default async function EventsPage({
             seasons={seasonView?.seasons ?? []}
           />
         ) : (
-          <Alert className="mt-8">
-            <AlertTitle>Events could not be loaded</AlertTitle>
-            <AlertDescription>Reload the page to try again.</AlertDescription>
-          </Alert>
+          <>
+            <header>
+              <h1 className="text-3xl font-semibold tracking-tight">Calendar</h1>
+            </header>
+            <Alert className="mt-6">
+              <AlertTitle>Events could not be loaded</AlertTitle>
+              <AlertDescription>Reload the page to try again.</AlertDescription>
+            </Alert>
+          </>
         )}
       </main>
     </div>

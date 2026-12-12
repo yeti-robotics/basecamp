@@ -67,7 +67,11 @@ it('shows goal progress and personal history, and submits registration separatel
   fetchMock.mockResolvedValue(response({ registered: true }));
   const screenView = render(<OutreachDashboard view={view} overview={overview} now={now} />);
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '2 of 50 hours');
+  expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByRole('article', { name: 'Completed outreach' })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
   expect(screen.getByText('2 hours approved')).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Upcoming 1' }), { button: 0 });
   expect(screen.queryByRole('button', { name: 'Create opportunity' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
   await waitFor(() =>
@@ -111,19 +115,48 @@ it('edits or creates an opportunity from the same validated form', async () => {
       now={now}
     />,
   );
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Create opportunity' }));
-  expect(screen.getByLabelText('Supervising mentor')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit opportunity' }));
-  fireEvent.change(screen.getByLabelText('Capacity'), { target: { value: '5' } });
+  expect(screen.getByLabelText('Name')).toHaveFocus();
+  const supervisor = screen.getByLabelText('Supervising mentor (optional)');
+  expect(supervisor).toHaveValue('');
+  expect(supervisor).not.toBeRequired();
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Open house' } });
+  fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'School' } });
+  fireEvent.change(screen.getByLabelText('Start'), { target: { value: '2026-11-15T12:00' } });
+  fireEvent.change(screen.getByLabelText('End'), { target: { value: '2026-11-15T13:00' } });
+  fireEvent.change(screen.getByLabelText('Registration deadline'), {
+    target: { value: '2026-11-15T11:00' },
+  });
+  fireEvent.change(screen.getByLabelText('Capacity'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-  const call = fetchMock.mock.calls[0];
-  if (!call) throw new Error('Expected a request to save the opportunity');
-  const [path, options] = call;
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/outreach',
+    expect.objectContaining({ method: 'POST' }),
+  );
+  const createCall = fetchMock.mock.calls[0];
+  if (!createCall) throw new Error('Expected a request to create the opportunity');
+  expect(JSON.parse(createCall[1].body)).toMatchObject({ supervisorUserId: null });
+  expect(screen.getByRole('tab', { name: 'Upcoming 1' })).toHaveAttribute('aria-selected', 'true');
+
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Community demo' }), {
+    key: 'Enter',
+  });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit opportunity' }));
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus());
+  fireEvent.change(screen.getByLabelText('Capacity'), { target: { value: '5' } });
+  fireEvent.change(screen.getByLabelText('Supervising mentor (optional)'), {
+    target: { value: '' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  const editCall = fetchMock.mock.calls[1];
+  if (!editCall) throw new Error('Expected a request to edit the opportunity');
+  const [path, options] = editCall;
   expect(path).toBe('/api/outreach/1');
   expect(options.method).toBe('PUT');
-  expect(JSON.parse(options.body)).toMatchObject({ capacity: 5, supervisorUserId: 'mentor' });
+  expect(JSON.parse(options.body)).toMatchObject({ capacity: 5, supervisorUserId: null });
 });
 
 it('records approved time, loads the audit entry, and offers the participant CSV', async () => {
@@ -150,6 +183,7 @@ it('records approved time, loads the audit entry, and offers the participant CSV
       now={now}
     />,
   );
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
   const panel = screen.getByRole('region', { name: 'Participants' });
   fireEvent.click(await within(panel).findByRole('button', { name: 'Approve hours' }));
@@ -194,4 +228,53 @@ it('allows staff to add and remove eligible participants', async () => {
   fireEvent.click(within(panel).getByRole('button', { name: 'Add participant' }));
   fireEvent.click(await within(panel).findByRole('button', { name: 'Remove' }));
   expect(await within(panel).findByText('Withdrawn')).toBeVisible();
+});
+
+it('sorts scheduled rows by start time and displays opportunities with no supervising mentor', () => {
+  const later = {
+    ...upcoming,
+    id: 3,
+    name: 'Open house',
+    startsAt: '2026-11-15T02:00:00Z',
+    endsAt: '2026-11-15T04:00:00Z',
+    supervisorUserId: null,
+    supervisor: null,
+  };
+  render(
+    <OutreachDashboard
+      view={{ ...view, opportunities: [later, completed, upcoming] }}
+      overview={null}
+      now={now}
+    />,
+  );
+  const tab = within(screen.getByRole('tabpanel', { name: 'Upcoming 2' }));
+  const openHouse = tab.getByRole('article', { name: 'Open house' });
+  expect(tab.getAllByRole('article')).toEqual([
+    tab.getByRole('article', { name: 'Community demo' }),
+    openHouse,
+  ]);
+  expect(within(openHouse).getByText('Supervising mentor: Unassigned')).toBeVisible();
+  expect(
+    within(openHouse).getByText('Saturday, November 14, 2026 · 9:00 PM – 11:00 PM ET'),
+  ).toBeVisible();
+});
+
+it('confirms cancellation from the opportunity actions menu', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fetchMock.mockResolvedValue(response({ cancelled: true }));
+  render(<OutreachDashboard view={{ ...view, canManage: true }} overview={null} now={now} />);
+  const actions = screen.getByRole('button', { name: 'Actions for Community demo' });
+  fireEvent.keyDown(actions, { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel opportunity' }));
+  expect(confirm).toHaveBeenCalledWith('Cancel “Community demo”?');
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.keyDown(actions, { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel opportunity' }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith('/api/outreach/1/cancel', {
+      method: 'POST',
+      cache: 'no-store',
+    }),
+  );
+  confirm.mockRestore();
 });

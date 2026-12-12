@@ -19,7 +19,7 @@
 
 ## First meeting smoke test
 
-- [ ] With the bot disabled, use a student phone to sign in through Discord, save and edit a preferred name, and confirm the student sees the dashboard and Events calendar. Confirm a new student is an active Rookie and a returning eligible Rookie advances to Veteran.
+- [ ] With the bot disabled, use a student phone to sign in through Discord, save and edit a preferred name, and confirm the student sees the dashboard and Calendar. Confirm a new student is an active Rookie and a returning eligible Rookie advances to Veteran.
 - [ ] Have a Team Admin confirm the active season, search and filter the roster, then create, edit and cancel a practice meeting. Verify the calendar date and the team's configured local time from a student account.
 - [ ] Unlock the facility display. Have a student use the dashboard to check in with a current code, reload, and check out later. Confirm duplicate submissions do not create extra sessions and compare attendance hours and goal progress with elapsed time.
 - [ ] In staging, confirm a mentor can add and correct attendance, record an excused absence, inspect audit history, and export matching records. Confirm a student cannot access those actions, a removed member cannot record attendance, and a suspended account loses access.

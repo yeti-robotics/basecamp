@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -114,16 +114,13 @@ it('sends members without a preferred name to onboarding', async () => {
 it('displays the calendar by default', async () => {
   render(await loadEventsPage());
 
-  expect(screen.getByRole('heading', { name: 'Events' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
 
   expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
 
-  expect(screen.getByRole('button', { name: 'Calendar' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
 
-  expect(screen.getByRole('button', { name: 'Event list' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'false');
 });
 
 describe('linked calendar dates', () => {
@@ -172,37 +169,57 @@ describe('linked calendar dates', () => {
 it('switches between calendar and event list views', async () => {
   render(await loadEventsPage());
 
-  fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
+  fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
-  expect(screen.getByRole('button', { name: 'Event list' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
 
   expect(screen.getByText('Weekly build meeting')).toBeVisible();
 
   expect(screen.queryByRole('region', { name: 'Team calendar' })).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Month' }));
 
   expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
 
-  expect(screen.getByRole('button', { name: 'Calendar' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('preserves the selected calendar date while switching views', async () => {
+  render(await loadEventsPage());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+  const month = screen.getByRole('heading', { name: /^[A-Z][a-z]+ \d{4}$/ }).textContent;
+  fireEvent.click(screen.getByRole('button', { name: `${month} day 15` }));
+  fireEvent.click(screen.getByRole('button', { name: 'List' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+
+  expect(screen.getByRole('button', { name: `${month} day 15` })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+it('opens the recurring meeting menu by keyboard', async () => {
+  render(await loadEventsPage());
+
+  const menu = screen.getByRole('button', { name: 'More event actions' });
+  fireEvent.keyDown(menu, { key: 'Enter' });
+  expect(
+    await screen.findByRole('menuitem', { name: 'Schedule recurring meetings' }),
+  ).toHaveAttribute('href', '/events/schedule');
 });
 
 it('lets Team Admins open the event form from the default calendar', async () => {
   render(await loadEventsPage());
 
   expect(screen.getByRole('region', { name: 'Team calendar' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Schedule recurring meetings' })).toHaveAttribute(
-    'href',
-    '/events/schedule',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
+  const header = screen.getByRole('heading', { name: 'Calendar' }).parentElement;
+  expect(header).toBeInstanceOf(HTMLElement);
+  fireEvent.click(within(header as HTMLElement).getByRole('button', { name: 'Add event' }));
   expect(screen.getByLabelText('Name', { exact: true })).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
+  fireEvent.click(screen.getByRole('button', { name: 'List' }));
   expect(screen.getByText('Weekly build meeting')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Add event' })).toBeVisible();
 });
@@ -217,7 +234,7 @@ it('hides management controls for non-admin members', async () => {
 
   render(await loadEventsPage());
 
-  fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
+  fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
   expect(screen.getByText('Weekly build meeting')).toBeVisible();
 
@@ -236,14 +253,12 @@ it.each([401, 403, 503, 'network rejection'])(
 
     render(await loadEventsPage());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Event list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
 
     expect(screen.getByText('Weekly build meeting')).toBeVisible();
 
     expect(screen.queryByRole('button', { name: 'Add event' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: 'Schedule recurring meetings' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More event actions' })).not.toBeInTheDocument();
   },
 );
 

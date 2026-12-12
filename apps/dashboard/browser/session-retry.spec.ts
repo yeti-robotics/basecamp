@@ -17,6 +17,6 @@ test('keeps a member on the events page when the session API recovers during ren
   const response = await page.goto('/events');
   expect(response?.status()).toBe(200);
   await expect(page).toHaveURL('/events');
-  await expect(page.getByRole('heading', { name: 'Events' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Event list' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'List', exact: true })).toBeVisible();
 });
