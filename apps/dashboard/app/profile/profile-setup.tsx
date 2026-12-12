@@ -11,12 +11,44 @@ import { navigateAfterAuth } from '@/lib/auth-navigation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
 
+function NameActions({
+  editing,
+  dirty,
+  ready,
+  pending,
+}: {
+  editing?: boolean;
+  dirty: boolean;
+  ready: boolean;
+  pending: boolean;
+}) {
+  const saveLabel = editing ? 'Save changes' : 'Save and continue';
+  return (
+    <div className={editing ? 'mt-2 flex justify-end gap-2 border-t pt-4' : 'contents'}>
+      {editing && dirty && (
+        <Button variant="ghost" type="reset" disabled={pending}>
+          Discard changes
+        </Button>
+      )}
+      <Button
+        className={editing ? undefined : 'mt-1 h-11'}
+        type="submit"
+        disabled={!ready || pending || (editing && !dirty)}
+      >
+        {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
+      </Button>
+    </div>
+  );
+}
+
 function NameForm({ firstName, lastName, editing }: NameProps) {
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const saveLabel = editing ? 'Save changes' : 'Save and continue';
+
+  const inputHeight = editing ? 'h-10' : 'h-11';
+  const readOnly = !ready || pending;
 
   // The server-rendered form can appear before React attaches its submit handler.
   useEffect(() => setReady(true), []);
@@ -82,25 +114,25 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
         <Label className="grid gap-2">
           First name
           <Input
-            className={editing ? 'h-10' : 'h-11'}
+            className={inputHeight}
             autoComplete="given-name"
             name="firstName"
             maxLength={78}
             required
             defaultValue={firstName}
-            readOnly={!ready || pending}
+            readOnly={readOnly}
           />
         </Label>
         <Label className="grid gap-2">
           Last name
           <Input
-            className={editing ? 'h-10' : 'h-11'}
+            className={inputHeight}
             autoComplete="family-name"
             name="lastName"
             maxLength={78}
             required
             defaultValue={lastName}
-            readOnly={!ready || pending}
+            readOnly={readOnly}
           />
         </Label>
       </div>
@@ -109,20 +141,7 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
           {error}
         </p>
       )}
-      <div className={editing ? 'mt-2 flex justify-end gap-2 border-t pt-4' : 'contents'}>
-        {editing && dirty && (
-          <Button variant="ghost" type="reset" disabled={pending}>
-            Discard changes
-          </Button>
-        )}
-        <Button
-          className={editing ? undefined : 'mt-1 h-11'}
-          type="submit"
-          disabled={!ready || pending || (editing && !dirty)}
-        >
-          {!ready ? 'Loading form…' : pending ? 'Saving…' : saveLabel}
-        </Button>
-      </div>
+      <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />
     </form>
   );
 }
