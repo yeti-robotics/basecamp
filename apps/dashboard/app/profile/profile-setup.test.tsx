@@ -18,46 +18,48 @@ beforeEach(() => {
 });
 
 it('saves a new preferred name and returns to the dashboard', async () => {
-  render(<ProfileSetup initialName="" />);
-  fireEvent.change(screen.getByRole('textbox', { name: 'Preferred name' }), {
-    target: { value: 'Sam Rivers' },
+  render(<ProfileSetup firstName="" lastName="" />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
+    target: { value: 'Sam' },
   });
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Rivers' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
   await waitFor(() => expect(navigateAfterAuth).toHaveBeenCalledWith('/', 'replace'));
   expect(global.fetch).toHaveBeenCalledWith('/api/roster/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ preferredName: 'Sam Rivers' }),
+    body: JSON.stringify({ firstName: 'Sam', lastName: 'Rivers' }),
   });
   expect(refresh).not.toHaveBeenCalled();
 });
 
 it('submits the visible name when the browser fills the input without a React change event', async () => {
-  render(<ProfileSetup initialName="" />);
-  screen.getByRole<HTMLInputElement>('textbox', { name: 'Preferred name' }).value = 'Sam Rivers';
+  render(<ProfileSetup firstName="" lastName="" />);
+  screen.getByRole<HTMLInputElement>('textbox', { name: 'First name' }).value = 'Sam';
+  screen.getByLabelText<HTMLInputElement>('Last name').value = 'Rivers';
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
   await waitFor(() => expect(navigateAfterAuth).toHaveBeenCalledWith('/', 'replace'));
   expect(global.fetch).toHaveBeenCalledWith(
     '/api/roster/profile',
-    expect.objectContaining({ body: JSON.stringify({ preferredName: 'Sam Rivers' }) }),
+    expect.objectContaining({ body: JSON.stringify({ firstName: 'Sam', lastName: 'Rivers' }) }),
   );
 });
 
 it('lets members edit their name and reports save errors', async () => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: false,
-    json: async () => ({ message: 'Enter a name between 1 and 80 characters' }),
+    json: async () => ({ message: 'Use 80 characters or fewer for your full name.' }),
   }) as jest.Mock;
-  render(<ProfileSetup initialName="Sam Rivers" />);
+  render(<ProfileSetup firstName="Sam" lastName="Rivers" editing />);
 
-  expect(screen.getByRole('textbox', { name: 'Preferred name' })).toHaveValue('Sam Rivers');
+  expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Sam');
   expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/');
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Enter a name between 1 and 80 characters',
+    'Use 80 characters or fewer for your full name.',
   );
   expect(navigateAfterAuth).not.toHaveBeenCalled();
 });
@@ -67,10 +69,11 @@ it('explains a profile response that does not confirm the saved name', async () 
     ok: true,
     json: async () => null,
   }) as jest.Mock;
-  render(<ProfileSetup initialName="" />);
-  fireEvent.change(screen.getByRole('textbox', { name: 'Preferred name' }), {
-    target: { value: 'Sam Rivers' },
+  render(<ProfileSetup firstName="" lastName="" />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
+    target: { value: 'Sam' },
   });
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Rivers' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save your name.');
@@ -79,10 +82,11 @@ it('explains a profile response that does not confirm the saved name', async () 
 
 it('explains when the profile API cannot be reached', async () => {
   global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as jest.Mock;
-  render(<ProfileSetup initialName="" />);
-  fireEvent.change(screen.getByRole('textbox', { name: 'Preferred name' }), {
-    target: { value: 'Sam Rivers' },
+  render(<ProfileSetup firstName="" lastName="" />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), {
+    target: { value: 'Sam' },
   });
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Rivers' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(

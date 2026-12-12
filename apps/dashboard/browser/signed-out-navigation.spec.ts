@@ -35,7 +35,7 @@ for (const cookie of ['missing', 'stale'] as const) {
     await page.goto('/attendance/display');
     await expect(page.getByRole('heading', { name: 'Unlock attendance' })).toBeVisible();
 
-    for (const path of ['/', '/events', '/profile']) {
+    for (const path of ['/', '/events', '/profile', '/onboarding']) {
       const response = await page.goto(path);
       await expect(page).toHaveURL(/\/auth$/);
       await expect(page.getByRole('heading', { name: 'Sign in to your account' })).toBeVisible();

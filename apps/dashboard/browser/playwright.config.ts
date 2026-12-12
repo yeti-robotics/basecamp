@@ -6,6 +6,8 @@ const api = 'http://127.0.0.1:43173';
 export default defineConfig({
   testDir: '.',
   outputDir: '../.next/browser-test-results',
+  // Concurrent route compilation on the shared Next dev server can reload a page mid-save.
+  workers: 1,
   timeout: 60_000,
   use: {
     baseURL: dashboard,

@@ -1,21 +1,29 @@
+import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { getAttendanceOverview } from '@/lib/attendance';
-import type { SessionUser } from '@/lib/auth';
+import { memberName } from '@/lib/member-name';
 import { requireMember } from '@/lib/require-member';
 import DashboardLoading from './DashboardLoading';
 import { DashboardOverview } from './DashboardOverview';
 
 export default async function HomePage() {
-  const { session, profile } = await requireMember();
+  const { profile } = await requireMember();
 
   return (
     <Suspense fallback={<DashboardLoading />}>
-      <MemberOverview user={{ ...session.user, name: profile.preferredName }} />
+      <MemberOverview firstName={memberName(profile).firstName} />
     </Suspense>
   );
 }
 
-async function MemberOverview({ user }: { user: SessionUser }) {
+async function MemberOverview({ firstName }: { firstName: string }) {
+  const justOnboarded = (await headers()).get('x-basecamp-welcome') === '1';
   const attendance = await getAttendanceOverview();
-  return <DashboardOverview user={user} attendance={attendance} />;
+  return (
+    <DashboardOverview
+      justOnboarded={justOnboarded}
+      firstName={firstName}
+      attendance={attendance}
+    />
+  );
 }

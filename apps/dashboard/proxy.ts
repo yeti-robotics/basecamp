@@ -7,6 +7,20 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/auth', request.url));
   }
 
+  // Consume the greeting on the first dashboard document, never on a prefetch.
+  if (
+    request.nextUrl.pathname === '/' &&
+    request.headers.get('sec-fetch-dest') === 'document' &&
+    request.cookies.get('basecamp-welcome')?.value === '1'
+  ) {
+    request.cookies.delete('basecamp-welcome');
+    const headers = new Headers(request.headers);
+    headers.set('x-basecamp-welcome', '1');
+    const response = NextResponse.next({ request: { headers } });
+    response.cookies.delete('basecamp-welcome');
+    return response;
+  }
+
   return NextResponse.next();
 }
 
@@ -20,5 +34,6 @@ export const config = {
     '/roster',
     '/settings/bot',
     '/profile',
+    '/onboarding',
   ],
 };
