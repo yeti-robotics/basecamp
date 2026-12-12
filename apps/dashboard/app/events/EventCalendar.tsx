@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import {
   eventLabels,
   generateCalendarDays,
@@ -49,15 +49,13 @@ const eventDotColors: Record<TeamEvent['eventType'], string> = {
 };
 
 // Include the date and time so overnight events are displayed correctly.
-const dateTimeFormatter = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone,
-  });
+const dateTimeFormatter = dateFormatterByZone('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 const monthFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'long',

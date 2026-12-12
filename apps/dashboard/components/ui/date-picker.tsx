@@ -7,7 +7,9 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+
+const calendarDateByZone = dateFormatterByZone('sv-SE');
 
 function DatePicker({
   timeZone = TEAM_TIME_ZONE,
@@ -31,7 +33,7 @@ function DatePicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const today = parseISO(new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date()));
+  const today = parseISO(calendarDateByZone(timeZone).format(new Date()));
   const parsedDate = value ? parseISO(value) : undefined;
   const selectedDate = parsedDate && isValid(parsedDate) ? parsedDate : undefined;
 

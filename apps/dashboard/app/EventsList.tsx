@@ -37,11 +37,22 @@ import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
 import { eventLabels, hourLabels } from './events/calendar-utils';
 import { EventTimeZone } from './events/EventTimeZone';
 import { OpportunityForm } from './outreach/OpportunityForm';
+
+const eventDateByZone = dateFormatterByZone('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const eventTimeByZone = dateFormatterByZone('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 type EventForm = Omit<EventInput, 'seasonId' | 'description'> & {
   timeZone: string;
@@ -124,18 +135,8 @@ function EventCard({
   const [confirming, setConfirming] = useState(false);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
   const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
-  const eventDate = new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone,
-  });
-  const eventTime = new Intl.DateTimeFormat('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone,
-  });
+  const eventDate = eventDateByZone(timeZone);
+  const eventTime = eventTimeByZone(timeZone);
 
   const startsAt = new Date(event.startsAt);
   const endsAt = new Date(event.endsAt);

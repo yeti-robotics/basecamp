@@ -20,11 +20,16 @@ import {
   writeOutreach,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
 import { SwapRequests } from './SwapRequests';
+
+const eventDayByZone = dateFormatterByZone('en-US', { day: 'numeric' });
+const eventMonthByZone = dateFormatterByZone('en-US', { month: 'short' });
+const eventDateByZone = dateFormatterByZone('en-US', { dateStyle: 'full' });
+const eventTimeByZone = dateFormatterByZone('en-US', { timeStyle: 'short' });
 
 export function OutreachDashboard({
   view,
@@ -490,11 +495,11 @@ function OpportunityDetails({
   ready: boolean;
   onProgram?: (id: number) => void;
 }) {
-  const teamTime = { timeZone: event.timeZone ?? TEAM_TIME_ZONE };
-  const eventDay = new Intl.DateTimeFormat('en-US', { ...teamTime, day: 'numeric' });
-  const eventMonth = new Intl.DateTimeFormat('en-US', { ...teamTime, month: 'short' });
-  const eventDate = new Intl.DateTimeFormat('en-US', { ...teamTime, dateStyle: 'full' });
-  const eventTime = new Intl.DateTimeFormat('en-US', { ...teamTime, timeStyle: 'short' });
+  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const eventDay = eventDayByZone(timeZone);
+  const eventMonth = eventMonthByZone(timeZone);
+  const eventDate = eventDateByZone(timeZone);
+  const eventTime = eventTimeByZone(timeZone);
   const start = new Date(event.startsAt);
   const end = new Date(event.endsAt);
   const date = eventDate.format(start);

@@ -1,5 +1,5 @@
 import type { TeamEvent } from '@repo/contracts/events';
-import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 
 export const eventLabels: Record<TeamEvent['eventType'], string> = {
   meeting: 'Meeting',
@@ -14,13 +14,11 @@ export const hourLabels: Record<TeamEvent['hourCategory'], string> = {
   none: 'No hours',
 };
 
-const dateFormatter = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+const dateFormatter = dateFormatterByZone('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 export function getDaysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
