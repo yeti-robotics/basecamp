@@ -278,6 +278,7 @@ test('a Team Admin changes roles for the selected roster members and can read th
 
   const search = page.getByRole('searchbox', { name: 'Search members' });
   await search.fill('student');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toBeVisible();
   for (const name of selectedNames) {
     await expect(member(name).getByRole('cell', { name: 'Student', exact: true })).toBeVisible();
     await member(name)
