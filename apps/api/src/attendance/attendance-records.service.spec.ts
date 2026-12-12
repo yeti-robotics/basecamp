@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AttendanceRecordsService,
@@ -82,7 +83,11 @@ const input = {
 };
 
 function makeService() {
-  return new AttendanceRecordsService({ db: database } as never, authorization as never);
+  return new AttendanceRecordsService(
+    { db: database } as never,
+    authorization as never,
+    new ConfigService({ BASECAMP_TIME_ZONE: 'America/New_York' }),
+  );
 }
 
 describe('AttendanceRecordsService', () => {
@@ -135,6 +140,7 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s', async (_case, filter, message) => {
@@ -233,6 +239,7 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s before querying the database', async (_case, filter, message) => {

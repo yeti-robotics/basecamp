@@ -175,9 +175,9 @@ test('a mentor downloads every matching attendance row, including the one beyond
   await signIn(page, 'mentor');
   await openDashboardPage(page, 'Attendance');
   const filters = page.getByRole('form', { name: 'Filter attendance records' });
-  await filters.getByLabel('Member').fill('Export Student');
-  await filters.getByRole('combobox', { name: 'Status' }).click();
-  await page.getByRole('option', { name: 'Signed in', exact: true }).click();
+  await filters.getByRole('searchbox', { name: 'Member' }).fill('Export Student');
+  await filters.getByRole('combobox', { name: 'Record type' }).click();
+  await page.getByRole('option', { name: 'Sign-in', exact: true }).click();
   await filters.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('link', { name: 'Clear' })).toBeVisible();
   await expect(page.getByText(/Showing the 200 most recent matches/)).toBeVisible();
@@ -219,22 +219,67 @@ test('a mentor downloads every matching attendance row, including the one beyond
   ]);
 });
 
+test('a mentor filters attendance by current and missing sign-outs', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await openDashboardPage(page, 'Attendance');
+  const filters = page.getByRole('form', { name: 'Filter attendance records' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const more = filters.getByRole('button', { name: /Filters/ });
+  const session = filters.getByRole('combobox', { name: 'Session' });
+  const active = page.getByRole('row', { name: /Sam Active/ });
+  const overdue = page.getByRole('row', { name: /Alex Overdue/ });
+  const completed = page.getByRole('row', { name: /Correction Student/ });
+  await expect(active).toContainText('Signed in');
+  await expect(overdue).toContainText('Missing sign-out');
+  await expect(completed).toBeVisible();
+  await expect(completed).not.toContainText('Signed in');
+
+  await expect(session).toBeHidden();
+  await expect(active.getByRole('button', { name: /Actions/ })).toBeInViewport();
+  await more.click();
+  await session.click();
+  await page.getByRole('option', { name: 'Signed in', exact: true }).click();
+  await filters.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(overdue).toHaveCount(0);
+  await expect(completed).toHaveCount(0);
+  await expect(active).toBeVisible();
+
+  await expect(more).toContainText('(1)');
+  await more.click();
+  await session.click();
+  await page.getByRole('option', { name: 'Missing sign-out', exact: true }).click();
+  await filters.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(overdue).toBeVisible();
+  await expect(active).toHaveCount(0);
+  await expect(completed).toHaveCount(0);
+
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export attendance CSV' }).click();
+  const csv = await readFile(await (await downloading).path(), 'utf8');
+  expect(csv).toContain('Alex Overdue');
+  expect(csv).not.toContain('Sam Active');
+  expect(csv).not.toContain('Correction Student');
+});
+
 test('a mentor corrects attendance and can read the reason and change after reloading', async ({
   page,
 }) => {
   await signIn(page, 'mentor');
   await openDashboardPage(page, 'Attendance');
   const row = page.getByRole('row', { name: /Correction Student/ });
-  await row.getByRole('button', { name: 'Edit record for Correction Student' }).click();
+  const actions = row.getByRole('button', { name: 'Actions for Correction Student' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('End time')).toHaveValue('15:00');
   await page.getByLabel('End time').fill('16:00');
   await page.getByLabel('Reason').fill('Verified late checkout with the meeting lead');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '2h', exact: true })).toBeVisible();
   await page.reload();
-  await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '2h', exact: true })).toBeVisible();
   await expect(row.getByText('Edited')).toBeVisible();
-  await row.getByRole('button', { name: 'History for Correction Student' }).click();
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'History', exact: true }).click();
   const history = page
     .getByRole('listitem')
     .filter({ hasText: 'Verified late checkout with the meeting lead' });

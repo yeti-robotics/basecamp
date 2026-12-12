@@ -61,6 +61,9 @@ export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
   if (search.status === 'normal' || search.status === 'manual' || search.status === 'excused') {
     query.set('status', search.status);
   }
+  if (search.session === 'active' || search.session === 'missing') {
+    query.set('session', search.session);
+  }
   return query;
 }
 

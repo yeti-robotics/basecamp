@@ -16,6 +16,7 @@ const list = {
       eventName: null,
       category: 'meeting',
       status: 'excused',
+      session: null,
       checkedInAt: '2026-11-07T14:00:00.000Z',
       checkedOutAt: '2026-11-07T18:00:00.000Z',
       hours: 4,
@@ -65,7 +66,16 @@ it('turns page filters into API query parameters', () => {
     to: '2026-11-08T04:59:59.999Z',
     status: 'excused',
   });
-  expect(recordQuery({ q: '  ', from: 'bad', status: 'deleted' }).toString()).toBe('');
+  expect(
+    recordQuery({ q: '  ', from: 'bad', status: 'deleted', session: 'unknown' }).toString(),
+  ).toBe('');
+});
+
+it.each(['active', 'missing'])('combines the %s session filter with record type', (session) => {
+  expect(Object.fromEntries(recordQuery({ status: 'normal', session }))).toEqual({
+    status: 'normal',
+    session,
+  });
 });
 
 it('returns null without calling the API when the browser has no session cookie', async () => {
