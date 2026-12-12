@@ -78,6 +78,8 @@ it('shows the current season and roster roles with student experience', () => {
   );
 
   expect(screen.getByRole('heading', { name: '2027–28' })).toBeInTheDocument();
+  expect(screen.getByText('May 15, 2027')).toHaveAttribute('datetime', '2027-05-15');
+  expect(screen.getByText('May 14, 2028')).toHaveAttribute('datetime', '2028-05-14');
   expect(screen.getByText('Alex Member')).toBeInTheDocument();
   expect(
     within(screen.getByRole('table')).getByRole('cell', { name: /^Student Leader$/ }),

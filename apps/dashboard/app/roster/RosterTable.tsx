@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/select';
 import { typographyVariants } from '@/components/ui/typography';
 import { downloadCsv } from '@/lib/csv';
+import { formatDateOnly } from '@/lib/dates';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
 import { ImpersonationButton } from '../ImpersonationButton';
 import {
@@ -68,12 +69,6 @@ const roleLabels: Record<RosterMember['role'], string> = {
   student_leader: 'Student Leader',
   student: 'Student',
 };
-
-const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-
-function formatDate(value: string) {
-  return dateLabel.format(new Date(`${value}T12:00:00Z`));
-}
 
 function experienceLabel(experience: RosterMember['studentExperience']) {
   return experience === 'rookie' ? 'Rookie' : experience === 'veteran' ? 'Veteran' : null;
@@ -419,8 +414,8 @@ export function RosterTable({
               <div>
                 <h2 className="text-sm font-medium">{season.name}</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  <time dateTime={season.startsOn}>{formatDate(season.startsOn)}</time> –{' '}
-                  <time dateTime={season.endsOn}>{formatDate(season.endsOn)}</time>
+                  <time dateTime={season.startsOn}>{formatDateOnly(season.startsOn)}</time> –{' '}
+                  <time dateTime={season.endsOn}>{formatDateOnly(season.endsOn)}</time>
                 </p>
               </div>
             </div>

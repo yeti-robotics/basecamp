@@ -38,13 +38,6 @@ export type OutreachView = {
   supervisors: OutreachPerson[];
 };
 
-export function localDateTime(iso: string, precision = 16) {
-  const date = new Date(iso);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, precision);
-}
-
 export function formatOutreachDate(iso: string) {
   return new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
