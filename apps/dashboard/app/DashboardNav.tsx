@@ -391,7 +391,7 @@ function DashboardShell({
               <span className="truncate text-xs text-muted-foreground">YETI Robotics</span>
             </span>
           </Link>
-          {!isMobile && <PageSearch sections={visibleSections} pathname={pathname} />}
+          {!isMobile && <PageSearch key={pathname} sections={visibleSections} />}
         </SidebarHeader>
         <SidebarContent>
           <nav aria-label="Dashboard">
@@ -435,7 +435,7 @@ function DashboardShell({
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />
             <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
             <PageBreadcrumb sections={visibleSections} pathname={pathname} />
-            {isMobile && <PageSearch sections={visibleSections} pathname={pathname} />}
+            {isMobile && <PageSearch key={pathname} sections={visibleSections} />}
           </header>
         </div>
         {children}
@@ -467,7 +467,7 @@ function PageBreadcrumb({ sections, pathname }: { sections: NavSection[]; pathna
   );
 }
 
-function PageSearch({ sections, pathname }: { sections: NavSection[]; pathname: string }) {
+function PageSearch({ sections }: { sections: NavSection[] }) {
   const router = useRouter();
   const { isMobile, open: sidebarOpen } = useSidebar();
   const [open, setOpen] = useState(false);
@@ -495,11 +495,6 @@ function PageSearch({ sections, pathname }: { sections: NavSection[]; pathname: 
     document.addEventListener('keydown', handleShortcut);
     return () => document.removeEventListener('keydown', handleShortcut);
   }, [open]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Dismiss search on browser navigation.
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
