@@ -1987,6 +1987,26 @@ test('outreach mentorship protects the roster and respects a single-session swap
   }
 });
 
+test('Team Admin changes the team time zone without rebuilding', async ({ page }) => {
+  await signIn(page, 'admin', { returnTo: '/settings/time-zone' });
+  const zone = page.getByLabel('Team time zone');
+  await expect(zone).toHaveValue('America/New_York');
+  try {
+    await zone.selectOption('America/Chicago');
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Saved');
+    await page.reload();
+    await expect(zone).toHaveValue('America/Chicago');
+    await page.goto('/events/schedule');
+    await expect(page.getByText(/All times use America\/Chicago/)).toBeVisible();
+  } finally {
+    await page.goto('/settings/time-zone');
+    await zone.selectOption('America/New_York');
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Saved');
+  }
+});
+
 test('a mentor cannot manage admission or invite another Discord user', async ({ page }) => {
   await signIn(page, 'mentor');
   await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
@@ -2300,25 +2320,5 @@ test('a Team Admin stages Discord OAuth credentials without exposing the secret'
     });
   } finally {
     api.kill();
-  }
-});
-
-test('Team Admin changes the team time zone without rebuilding', async ({ page }) => {
-  await signIn(page, 'admin', { returnTo: '/settings/time-zone' });
-  const zone = page.getByLabel('Team time zone');
-  await expect(zone).toHaveValue('America/New_York');
-  try {
-    await zone.selectOption('America/Chicago');
-    await page.getByRole('button', { name: 'Save time zone' }).click();
-    await expect(page.getByRole('status')).toContainText('Saved');
-    await page.reload();
-    await expect(zone).toHaveValue('America/Chicago');
-    await page.goto('/events/schedule');
-    await expect(page.getByText(/All times use America\/Chicago/)).toBeVisible();
-  } finally {
-    await page.goto('/settings/time-zone');
-    await zone.selectOption('America/New_York');
-    await page.getByRole('button', { name: 'Save time zone' }).click();
-    await expect(page.getByRole('status')).toContainText('Saved');
   }
 });
