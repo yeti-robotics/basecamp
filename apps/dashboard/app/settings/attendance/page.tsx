@@ -12,8 +12,7 @@ export const metadata = { title: 'Attendance settings | Basecamp' };
 
 export default async function AttendanceSettingsPage() {
   await requireMember();
-  const teamZone = await getTeamTimeZone();
-  const settings = await getAttendanceSettings();
+  const [teamZone, settings] = await Promise.all([getTeamTimeZone(), getAttendanceSettings()]);
   const changed = settings?.updatedAt ? new Date(settings.updatedAt) : null;
 
   return (

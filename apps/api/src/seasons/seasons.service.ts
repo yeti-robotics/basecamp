@@ -17,7 +17,7 @@ import { TeamTimeZone } from '../database/team-time-zone.js';
 import { ensureDefaultSet } from './requirements.js';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { defaultSeasonDates, isCurrentSeason } from './season-dates.js';
-import { localDateInTimeZone, localMidnightInTimeZone } from './season-timezone.js';
+import { localDateInTimeZone, seasonBounds } from './season-timezone.js';
 
 const seasonColumns = {
   id: seasons.id,
@@ -27,12 +27,6 @@ const seasonColumns = {
 };
 
 type SeasonTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
-
-function addDays(date: string, days: number): string {
-  const value = new Date(`${date}T00:00:00.000Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
 
 @Injectable()
 export class SeasonsService {
@@ -181,8 +175,7 @@ export class SeasonsService {
     return {
       starts_on: startsOn,
       ends_on: endsOn,
-      started_at: localMidnightInTimeZone(startsOn, zone),
-      ended_at: localMidnightInTimeZone(addDays(endsOn, 1), zone),
+      ...seasonBounds(startsOn, endsOn, zone),
     };
   }
 

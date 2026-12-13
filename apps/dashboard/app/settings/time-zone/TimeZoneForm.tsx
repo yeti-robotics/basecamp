@@ -7,7 +7,8 @@ import { useServerMutation } from '@/lib/use-server-mutation';
 
 export function TimeZoneForm({ current }: { current: string }) {
   const ready = useHydrated();
-  const [zone, setZone] = useState(current);
+  const [draft, setDraft] = useState<string | null>(null);
+  const zone = draft ?? current;
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
   const save = useServerMutation({
@@ -17,10 +18,18 @@ export function TimeZoneForm({ current }: { current: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ timeZone }),
       });
+      if (response.status === 409)
+        throw new Error(
+          'This change would leave the team without an active Team Admin. Check season assignments before trying again.',
+        );
       if (!response.ok)
         throw new Error('Could not save the time zone. Check your access and try again.');
     },
-    onSuccess: () => startTransition(() => router.refresh()),
+    onSuccess: () =>
+      startTransition(() => {
+        setDraft(null);
+        router.refresh();
+      }),
   });
   const busy = refreshing || save.isPending;
   return (
@@ -43,7 +52,7 @@ export function TimeZoneForm({ current }: { current: string }) {
           value={zone}
           disabled={!ready || busy}
           onChange={(event) => {
-            setZone(event.target.value);
+            setDraft(event.target.value);
             save.reset();
           }}
         >
