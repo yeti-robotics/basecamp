@@ -14,7 +14,7 @@ pnpm test:e2e
 
 On a minimal Linux host, add `--with-deps` to the Chromium install command. Run one scenario with `pnpm test:e2e -g "downloads"`. Use a separate checkout if Next dev already holds the build directory lock in yours. [Workflow scenarios](../e2e/workflows.spec.ts)
 
-The runner starts PostgreSQL 17 in a disposable Docker container on a random loopback port, applies Drizzle migrations, and loads synthetic fixtures. It starts the real API and dashboard on loopback. It supplies test settings without using app environment files or team credentials. The suite replaces Discord's OAuth and guild-membership responses while exercising Better Auth's callback, database sessions, and application authorization. Bot settings tests use a simulated Discord connection.
+The runner starts PostgreSQL 17 in a disposable Docker container on a random loopback port, applies Drizzle migrations, and loads synthetic fixtures. It starts the real API and dashboard on loopback. It supplies test settings without using app environment files or team credentials. The suite replaces Discord's OAuth and guild-membership responses while exercising Better Auth's callback, database sessions, and application authorization. Bot settings tests use a simulated Discord connection. The Google Sheets scenarios use a generated service account key and an in-memory spreadsheet behind the API's Google OAuth and Sheets requests. Run them with `pnpm test:e2e -g 'Google Sheets'`.
 
 The runner removes its container on exit. After a hard kill, use `docker ps --filter label=basecamp.browser-tests` to find the abandoned container and remove that specific container by ID.
 

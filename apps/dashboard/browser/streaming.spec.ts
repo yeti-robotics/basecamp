@@ -19,6 +19,13 @@ async function timings(
 
 const cases = [
   [
+    '/settings/google',
+    'integrations/google',
+    'Google Sheets',
+    '#spreadsheet-url',
+    'Loading Google Sheets settings',
+  ],
+  [
     '/settings/discord',
     'access/admission/oauth',
     '#discord-server-id',
@@ -98,7 +105,7 @@ for (const [route, resource, sibling, section, fallback] of cases) {
     const path = `/api/${resource}`;
     await setup(context, {
       slow: encodeURIComponent(path),
-      'discord-admin': String(route === '/settings/discord'),
+      'discord-admin': String(route.startsWith('/settings/')),
     });
     // Observe the document before hydration. Waiting for load would miss streamed fallbacks.
     await page.addInitScript(
@@ -148,7 +155,9 @@ for (const [route, resource, sibling, section, fallback] of cases) {
     const delayed = log.filter((item) => item.path === path);
     expect(delayed).toHaveLength(1);
     expect(Math.max(marks[0]!, marks[2]!)).toBeLessThan(delayed[0]!.finishedAt - origin);
-    const membershipGate = route === '/settings/discord' ? '/api/roster/profile' : '/api/roster/me';
+    const membershipGate = route.startsWith('/settings/')
+      ? '/api/roster/profile'
+      : '/api/roster/me';
     for (const gate of ['/api/auth/get-session', '/api/seasons', membershipGate]) {
       expect(log.filter((item) => item.path === gate)).toHaveLength(1);
     }
@@ -158,6 +167,7 @@ for (const [route, resource, sibling, section, fallback] of cases) {
 }
 
 for (const [route, protectedPath, denied] of [
+  ['/settings/google', '/api/integrations/google', 'Only Team Admins'],
   [
     '/reports/member-progress',
     '/api/attendance/absence-requests/pending',
@@ -175,11 +185,12 @@ for (const [route, protectedPath, denied] of [
 }
 
 for (const [route, path, interval, control] of [
+  ['/settings/google', '/api/integrations/google', 30000, '#spreadsheet-url'],
   ['/my-attendance', '/api/attendance/session', 15000, '#facility-code'],
   ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
-    await setup(context, { 'discord-admin': String(route === '/settings/discord') });
+    await setup(context, { 'discord-admin': String(route.startsWith('/settings/')) });
     await page.clock.install();
     let reads = 0;
     page.on('request', (request) => {

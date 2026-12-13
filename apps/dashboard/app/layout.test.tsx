@@ -68,6 +68,7 @@ it.each([
       'Admission settings',
       'Attendance settings',
       'Discord',
+      'Google',
     ],
   },
   {

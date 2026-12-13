@@ -127,4 +127,18 @@ SELECT students.id, events.id, starts_at, ends_at, 'meeting',
        CASE WHEN events.name = 'Progress optional build' THEN 'normal' ELSE 'excused' END::attendance_status
 FROM events CROSS JOIN (VALUES ('progress-member'), ('progress-leader')) AS students(id)
 WHERE events.name IN ('Progress optional build', 'Progress excused meeting');
+
+-- Add the historical season after the fixtures that assume one active season.
+WITH past AS (
+  INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
+  VALUES ('2001-01-01', '2001-12-31', '2001-01-01', '2002-01-01')
+  RETURNING id
+), historical_meeting AS (
+  INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category)
+  SELECT id, 'Google Sheets historical meeting', 'Workshop', '2001-05-15 19:00+00',
+         '2001-05-15 20:00+00', 'meeting', 'meeting' FROM past
+  RETURNING id, starts_at, ends_at
+)
+INSERT INTO attendance (user_id, event_id, checked_in_at, checked_out_at, category)
+SELECT 'credit-student', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
 COMMIT;

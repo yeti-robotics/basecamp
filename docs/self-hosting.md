@@ -59,6 +59,10 @@ Run `bash scripts/test-containers.sh --postgres-only` to verify fresh database s
 - [ ] Store the database credentials, Better Auth secret and encryption key in restricted service configuration. Generate independent secrets and keep the attendance display inside the facility. Web attendance works with the bot disabled. Even with the bot off, provision and back up `BASECAMP_ENCRYPTION_KEY` separately from PostgreSQL. [Bot configuration](../apps/api/README.md#discord-bot)
 - [ ] Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` before `pnpm build` so Next.js builds its rewrites against the correct internal API origin. Next serves authentication, facility display, and other API routes on the dashboard origin so browser cookies stay on that origin. Deploy both applications from the same build. Route public HTTPS traffic to the dashboard and keep the API port private. Configure `ATTENDANCE_TRUSTED_PROXY` only for a verified proxy path that strips client-supplied forwarding headers.
 
+## Google Sheets
+
+After applying migration 0032, a Team Admin can [connect a spreadsheet and export attendance](google-sheets.md) from the dashboard.
+
 ## Public origin and privacy
 
 - Use a canonical HTTPS origin such as `https://team.example.org` for `BETTER_AUTH_URL`. Leave out credentials, paths, query strings and fragments. The production image and `pnpm --filter api start:prod` set `NODE_ENV=production`. Set it explicitly if launching Node directly.
@@ -84,7 +88,7 @@ Run `bash scripts/test-containers.sh --postgres-only` to verify fresh database s
 ## Choose an admission rule
 
 - [ ] Apply migrations through `0029_discord_oauth` with the normal migration command above. Deploy the matching API and dashboard together before changing the rule.
-- [ ] After first-admin setup, open **Administration → Admission settings**. Keep **Discord server membership** or choose **Invitation only**. Both use Discord OAuth. Change the server under **Administration → Discord**. Verify a second admin can sign back in after other sessions end.
+- [ ] After first-admin setup, open **Administration → Admission settings**. Keep **Discord server membership** or choose **Invitation only**. Both use Discord OAuth. Change the server under **Administration → Integrations → Discord**. Verify a second admin can sign back in after other sessions end.
 - [ ] Coordinate the change with members. Saving a different rule signs out other sessions and clears pending invitations. In invitation mode, invite other Team Admins and members by Discord user ID. Confirm a second Team Admin can sign in before changing the first admin’s assignment. [Invitation and recovery details](../apps/api/README.md#admission-settings)
 - [ ] Before rolling back to a version without invitation support, restore server membership admission and verify admin access. Older API versions cannot enforce an invitation policy.
 

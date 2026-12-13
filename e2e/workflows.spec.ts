@@ -1,9 +1,10 @@
 import { fork } from 'node:child_process';
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
 import { discordServers } from './fixtures/discord-servers.js';
+import { googleSpreadsheetId, type PublishedSheet } from './fixtures/google-sheets.js';
 
 // Playwright's direct API client does not send the browser Origin on empty writes.
 const writeOrigin = { headers: { origin: 'http://127.0.0.1:43170' } };
@@ -73,6 +74,133 @@ function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', ur
     url,
   };
 }
+
+test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disconnects', async ({
+  page,
+}) => {
+  const email = 'basecamp-browser@fixture-project.iam.gserviceaccount.com';
+  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${googleSpreadsheetId}/edit`;
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const credentials = JSON.stringify({
+    type: 'service_account',
+    client_email: email,
+    private_key: privateKey,
+  });
+
+  async function sheets(): Promise<PublishedSheet[]> {
+    const response = await page.request.get('http://127.0.0.1:43171/e2e/google-sheets');
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+
+  await signIn(page, 'admin');
+  const navigation = page.getByRole('navigation', { name: 'Dashboard' });
+  const integrations = navigation.getByRole('button', { name: 'Integrations', exact: true });
+  const discord = navigation.getByRole('link', { name: 'Discord', exact: true });
+  const google = navigation.getByRole('link', { name: 'Google', exact: true });
+  await expect(integrations).toHaveAttribute('aria-expanded', 'true');
+  await expect(discord).toHaveAttribute('href', '/settings/discord');
+  await integrations.click();
+  await expect(integrations).toHaveAttribute('aria-expanded', 'false');
+  await expect(google).toHaveCount(0);
+  await integrations.click();
+  await google.click();
+  await expect(page).toHaveURL('/settings/google');
+  await expect(page.getByRole('heading', { name: 'Google Sheets', exact: true })).toBeVisible();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  const originalSheets = await sheets();
+  await page.getByLabel('Spreadsheet URL').fill(spreadsheetUrl);
+  await page.getByLabel('Service account JSON').setInputFiles({
+    name: 'service-account.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(credentials),
+  });
+  await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await expect(page.getByText('Connection verified.')).toBeVisible();
+  expect(await sheets()).toEqual(originalSheets);
+
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByText(/\d+ records/)).toBeVisible();
+  await expect.poll(sheets).toEqual(
+    expect.arrayContaining([
+      ...originalSheets,
+      expect.objectContaining({
+        title: '2001',
+        writes: 1,
+        rows: expect.arrayContaining([
+          expect.arrayContaining(['Google Sheets historical meeting']),
+        ]),
+      }),
+      expect.objectContaining({
+        writes: 1,
+        rows: expect.arrayContaining([expect.arrayContaining(['Progress optional build'])]),
+      }),
+    ]),
+  );
+  const firstSync = await sheets();
+  expect(firstSync).toHaveLength(originalSheets.length + 2);
+  const historical = firstSync.find((sheet) => sheet.title === '2001')!;
+  const active = firstSync.find((sheet) =>
+    sheet.rows.some((row) => row.includes('Progress optional build')),
+  )!;
+
+  await page.reload();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Service account JSON')).toHaveValue('');
+  const response = await page.request.get('/api/integrations/google');
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).not.toContain('PRIVATE KEY');
+
+  await page.getByRole('button', { name: 'Disable daily sync', exact: true }).click();
+  await expect(page.getByText(/Daily sync is off/)).toBeVisible();
+  const syncNow = page.getByRole('button', { name: 'Sync now', exact: true });
+  await syncNow.click();
+  const afterCurrent = firstSync.map((sheet) =>
+    sheet.id === active.id ? { ...sheet, writes: 2 } : sheet,
+  );
+  await expect.poll(sheets).toEqual(afterCurrent);
+
+  await page.getByLabel('Season', { exact: true }).selectOption({ label: '2001' });
+  await page.getByRole('button', { name: 'Resync season', exact: true }).click();
+  const afterHistorical = afterCurrent.map((sheet) =>
+    sheet.id === historical.id ? { ...sheet, writes: 2 } : sheet,
+  );
+  await expect.poll(sheets).toEqual(afterHistorical);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  expect(await sheets()).toEqual(afterHistorical);
+});
+
+test('a mentor cannot manage the Google Sheets integration', async ({ page }) => {
+  await signIn(page, 'mentor');
+  const integrations = page.getByRole('button', { name: 'Integrations', exact: true });
+  await expect(integrations).toHaveCount(0);
+  await page.goto('/settings/google');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(
+    'Only Team Admins can manage Google Sheets.',
+  );
+
+  const endpoint = '/api/integrations/google';
+  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${googleSpreadsheetId}/edit`;
+  expect((await page.request.get(endpoint)).status()).toBe(403);
+  expect(
+    (await page.request.put(endpoint, { data: { spreadsheetUrl, enabled: true } })).status(),
+  ).toBe(403);
+  expect((await page.request.post(`${endpoint}/test`, { data: { spreadsheetUrl } })).status()).toBe(
+    403,
+  );
+  expect((await page.request.post(`${endpoint}/sync`, { data: {} })).status()).toBe(403);
+  expect((await page.request.delete(endpoint, writeOrigin)).status()).toBe(403);
+});
 
 test('an existing session enrolls on the dashboard only when viewing as yourself', async ({
   page,
