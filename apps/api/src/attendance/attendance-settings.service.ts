@@ -1,6 +1,8 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { eq, sql } from 'drizzle-orm';
+import { SettingsCipher } from '../common/settings-cipher.js';
 import { DatabaseService } from '../database/database.service.js';
 import { attendance_settings as settings } from '../database/schema/attendance-settings.js';
 import { user } from '../database/schema/auth.js';
@@ -15,9 +17,33 @@ function deriveKey(password: string, salt: string): Promise<Buffer> {
   });
 }
 
+function generateSeed(): string {
+  // Each uniform five-bit index contributes one Base32 character (160 bits total).
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return Array.from(randomBytes(32), (byte) => alphabet.charAt(byte & 31)).join('');
+}
+
 @Injectable()
 export class AttendanceSettingsService {
-  constructor(private readonly database: DatabaseService) {}
+  private readonly cipher: SettingsCipher;
+
+  constructor(
+    private readonly database: DatabaseService,
+    config: ConfigService,
+  ) {
+    this.cipher = new SettingsCipher(
+      config.get<string>('BASECAMP_ENCRYPTION_KEY'),
+      'attendance-totp',
+    );
+  }
+
+  async readSeed(): Promise<string | null> {
+    const [row] = await this.database.db
+      .select({ ciphertext: settings.totp_seed_ciphertext })
+      .from(settings)
+      .limit(1);
+    return row ? this.cipher.decrypt(row.ciphertext) : null;
+  }
 
   async status() {
     const [row] = await this.database.db
@@ -41,7 +67,9 @@ export class AttendanceSettingsService {
     };
     await this.database.db
       .insert(settings)
-      .values(values)
+      // Only the first insert stores a seed. Concurrent saves and password changes
+      // update the hash and session version without replacing that seed.
+      .values({ ...values, totp_seed_ciphertext: this.cipher.encrypt(generateSeed()) })
       .onConflictDoUpdate({
         target: settings.id,
         set: {

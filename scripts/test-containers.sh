@@ -8,7 +8,6 @@ compose=(docker compose --env-file /dev/null -p "$project" -f docker-compose.pro
 export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 export BASECAMP_ENCRYPTION_KEY="$(openssl rand -base64 32)"
-export ATTENDANCE_TOTP_SECRET=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
 export BETTER_AUTH_URL=https://dashboard.example.test
 export BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS='' ATTENDANCE_TRUSTED_PROXY='' DASHBOARD_PORT=0
 trap '"${compose[@]}" down --volumes --rmi local' EXIT

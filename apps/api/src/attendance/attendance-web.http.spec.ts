@@ -36,7 +36,6 @@ describe('web attendance HTTP routes without the bot module', () => {
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
           BETTER_AUTH_SECRET: 'test-display-secret-longer-than-32-characters',
           DISCORD_BOT_ENABLED: false,
         }),

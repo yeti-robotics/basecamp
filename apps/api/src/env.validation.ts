@@ -1,5 +1,4 @@
 import { isIP } from 'node:net';
-import { decodeSeed } from '@repo/attendance-code';
 import { z } from 'zod';
 
 const nonblank = z.string().trim().min(1);
@@ -53,14 +52,6 @@ export const envSchema = z
       (value) => !value || value.split(',').every((entry) => trustedNetwork(entry.trim())),
       'Specify loopback, exact proxy IPs or scoped CIDRs',
     ),
-    ATTENDANCE_TOTP_SECRET: z.string().refine((value) => {
-      try {
-        decodeSeed(value);
-        return true;
-      } catch {
-        return false;
-      }
-    }, 'ATTENDANCE_TOTP_SECRET must be a Base32 seed of at least 20 bytes'),
     BASECAMP_ENCRYPTION_KEY: encryptionKey,
     BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
     BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),

@@ -11,7 +11,6 @@ describe('AppController (e2e)', () => {
     'DATABASE_URL',
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
-    'ATTENDANCE_TOTP_SECRET',
     'BASECAMP_ENCRYPTION_KEY',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
@@ -26,7 +25,6 @@ describe('AppController (e2e)', () => {
       DATABASE_URL: 'postgresql://test:test@localhost:5432/basecamp-test',
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
-      ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
     });
     const { AppModule } = await import('../src/app.module.js');
@@ -49,7 +47,6 @@ describe('AppController (e2e)', () => {
           DATABASE_URL: 'postgresql://test:test@localhost:5432/basecamp-test',
           BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
           BETTER_AUTH_URL: 'http://localhost:3000',
-          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
           BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
         }),
       )

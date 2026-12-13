@@ -34,7 +34,6 @@ describe('attendance display HTTP API', () => {
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          ATTENDANCE_TOTP_SECRET: seed,
           BETTER_AUTH_SECRET: authSecret,
         }),
       )
@@ -42,6 +41,7 @@ describe('attendance display HTTP API', () => {
       .useValue({
         verifyPassword: async (candidate: string) => (candidate === password ? version : null),
         currentVersion: async () => version,
+        readSeed: async () => seed,
       })
       .overrideProvider(AUTH)
       .useValue({ api: {} })

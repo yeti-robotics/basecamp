@@ -18,7 +18,6 @@ In Portainer select the environment, then **Stacks → Add stack → Web editor*
 | `POSTGRES_PASSWORD` | Output of `openssl rand -hex 32` |
 | `BASECAMP_ENCRYPTION_KEY` | Output of `openssl rand -base64 32` |
 | `BETTER_AUTH_SECRET` | Run `openssl rand -base64 32` again for a different secret |
-| `ATTENDANCE_TOTP_SECRET` | Output of `python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'` |
 | `BETTER_AUTH_URL` | Public origin such as `https://team.example.org` |
 | `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` | First admin's numeric Discord user ID |
 | `DASHBOARD_PORT` | Optional host port, default `3000` |
@@ -45,7 +44,7 @@ Expect confirmation that Discord OAuth settings were saved. In **Networks**, fin
 1. Open **Stacks → basecamp → Editor**. Replace the setup YAML with [run.yaml](run.yaml) in the **same stack**. Keep the environment variables and the existing `postgres_data` volume. Click **Update the stack**.
 2. Wait for PostgreSQL, API and dashboard to become healthy. On the Docker host, check `curl -sSI http://127.0.0.1:3000/auth` using your chosen port. Enable the HTTPS route and check for `X-Robots-Tag: noindex, nofollow` on the public sign-in page.
 3. Sign in through Discord as the bootstrap user, complete your profile and create the first season under **Seasons**. Verify **Administration → Team time zone**. The default is `America/New_York`.
-4. Clear `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and update the stack again. Confirm you can sign in as a Team Admin. Configure the facility display password under **Administration → Attendance settings** if needed. Verify backups and add a second trusted admin.
+4. Clear `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and update the stack again. Confirm you can sign in as a Team Admin. Configure the facility display password under **Administration → Attendance settings** if needed. The first password save automatically creates the attendance seed and encrypts it in PostgreSQL with `BASECAMP_ENCRYPTION_KEY`. Verify backups and add a second trusted admin.
 
 ### Containerized reverse proxy
 

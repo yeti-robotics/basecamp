@@ -12,7 +12,6 @@ const valid = {
   DATABASE_URL: 'postgresql://user:password@localhost/basecamp',
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:3000',
-  ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678, 234567890123456789',
 };
 
@@ -100,7 +99,6 @@ describe('ConfigModule environment validation', () => {
     'DATABASE_URL',
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
-    'ATTENDANCE_TOTP_SECRET',
     'BASECAMP_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
     'DISCORD_DEVELOPMENT_GUILD_ID',
@@ -115,7 +113,6 @@ describe('ConfigModule environment validation', () => {
       DATABASE_URL: 'postgresql://user:password@localhost/basecamp',
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
-      ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
     });

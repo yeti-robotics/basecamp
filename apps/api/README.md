@@ -102,13 +102,9 @@ The bot uses the same required `BASECAMP_ENCRYPTION_KEY` with a separate encrypt
 
 The API derives a dedicated signing key from `BETTER_AUTH_SECRET` with HKDF-SHA256 for 12-hour display sessions. Rotating the auth secret signs out both users and displays. Changing the display password revokes display sessions alone.
 
-Set `ATTENDANCE_TOTP_SECRET` to a separate Base32 seed of at least 20 random bytes. The unlocked facility display is intentionally a TOTP generator. It needs the seed to generate codes locally, while the API uses the same seed to verify codes. Treat an unlocked monitor as a trusted authenticator. Restrict physical access and browser extensions. If a device is lost or the seed may have been copied, replace the seed on every API instance and reload the monitors. Revoking a display session alone cannot invalidate a copied seed.
+When a Team Admin sets the first display password at `/settings/attendance`, the API generates a random 160-bit Base32 seed and stores it in PostgreSQL encrypted with `BASECAMP_ENCRYPTION_KEY` using AES-256-GCM. Back up that key separately from the database. The API rejects codes until setup is complete. Changing the 8–128 character display password revokes existing display sessions and preserves the seed.
 
-```sh
-python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
-```
-
-Team Admins can set or rotate the 8–128 character display password at `/settings/attendance`. The display stays locked until a Team Admin sets the first password. Changing the password revokes existing sessions. The attendance seed is separate and must be rotated independently if exposed.
+The unlocked display is a TOTP generator. Treat it as a trusted authenticator and restrict physical access and browser extensions. If the seed may have been copied, changing the password alone cannot invalidate it. Take a compromised display offline and suspend code-based attendance until the seed has been replaced and existing display sessions revoked.
 
 Open `/attendance/display` on a trusted facility device and unlock it with the display password. The display holds the seed in page memory and clears it on logout or session expiry. Keep the API and display clocks synchronized. Members enter the displayed code on the dashboard or with `/signin` or `/signout` when the bot is enabled. [Attendance code contract](../../packages/attendance-code/README.md)
 

@@ -533,6 +533,7 @@ test('a Team Admin rotates the display password and locks an active attendance m
     const documentResponse = await display.reload();
     await expect(code).toBeVisible();
     const { secret } = await (await seedResponse).json();
+    expect(/^[A-Z2-7]{32}$/.test(secret)).toBe(true);
     expect(typeof secret).toBe('string');
     const html = await documentResponse?.text();
     expect(Boolean(html)).toBe(true);
@@ -559,8 +560,10 @@ test('a Team Admin rotates the display password and locks an active attendance m
     await unlock.click();
     await expect(display.getByText('Incorrect display password.')).toBeVisible();
     await password.fill('second-display-password');
+    const afterRotation = display.waitForResponse('**/api/attendance-display/seed');
     await unlock.click();
     await expect(code).toBeVisible();
+    expect((await (await afterRotation).json()).secret === secret).toBe(true);
     await display.getByRole('button', { name: 'Log out' }).click();
     await expect(unlock).toBeEnabled();
     await display.reload();
