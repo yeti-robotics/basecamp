@@ -39,9 +39,11 @@ export async function getActiveRosterMembers(): Promise<RosterMember[] | null> {
 
 export async function getRosterView(selectedSeasonId?: number): Promise<RosterView | null> {
   try {
-    const query = selectedSeasonId ? '' : '?includeRemoved=ifAllowed';
-    const response = await apiFetch(`/api/roster/current${query}`);
+    const query = selectedSeasonId ? `?seasonId=${selectedSeasonId}` : '';
+    const response = await apiFetch(`/api/roster/view${query}`);
     if (response.status === 403) {
+      // Only Team Admins can open past seasons; anyone else gets their usual view.
+      if (selectedSeasonId) return getRosterView();
       return {
         season: null,
         members: [],
@@ -51,17 +53,8 @@ export async function getRosterView(selectedSeasonId?: number): Promise<RosterVi
       };
     }
     if (!response.ok) return null;
-    const current = (await response.json()) as CurrentRoster;
-    if (selectedSeasonId && current.canManage) {
-      const historical = await apiFetch(
-        `/api/roster/seasons/${selectedSeasonId}?includeRemoved=true`,
-      );
-      if (historical.ok) {
-        const past = (await historical.json()) as Pick<RosterView, 'season' | 'members'>;
-        return { ...current, ...past, ownMember: null, selectedSeasonId };
-      }
-    }
-    return { ...current, ownMember: null };
+    const view = (await response.json()) as Omit<RosterView, 'ownMember'>;
+    return { ...view, ownMember: null };
   } catch (error) {
     console.error('Failed to load roster:', error);
     return null;
