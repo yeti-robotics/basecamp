@@ -124,7 +124,9 @@ globalThis.fetch = async (input, init) => {
 // Load the application after installing the provider fixture so even clients which
 // capture fetch at import time cannot contact Discord.
 const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
+const { dashboardSecurity } = await import('../../apps/api/dist/src/configure-http.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+app.use(dashboardSecurity(process.env.BETTER_AUTH_URL!));
 app.use('/e2e/outsider-guild-checks', (_req: ExpressRequest, res: ExpressResponse) => {
   res.json(outsiderGuildChecks);
 });

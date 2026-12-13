@@ -40,6 +40,8 @@ For a development database initialized before the key rename, keep the previous 
 
 ### Discord OAuth rotation and recovery
 
+Better Auth encrypts member access and refresh tokens with key material derived from `BETTER_AUTH_SECRET` when it writes them. Back up this secret separately from the database. Changing it ends sessions and can make previously encrypted member tokens unreadable until the member signs in again.
+
 The Discord app must have the dashboard origin plus `/api/auth/callback/discord` registered as a redirect URI. Basecamp stores the client ID and secret together in PostgreSQL using AES-256-GCM. The API requires a readable credential pair at startup. Only client IDs and loading status are returned to the dashboard.
 
 **Routine rotation**
@@ -100,19 +102,15 @@ The bot uses the same required `BASECAMP_ENCRYPTION_KEY` with a separate encrypt
 
 The API derives a dedicated signing key from `BETTER_AUTH_SECRET` with HKDF-SHA256 for 12-hour display sessions. Rotating the auth secret signs out both users and displays. Changing the display password revokes display sessions alone.
 
-Set `ATTENDANCE_TOTP_SECRET` to a separate Base32 seed of at least 20 random bytes. The API verifies attendance codes and gives this seed only to an unlocked facility display.
+When a Team Admin sets the first display password at `/settings/attendance`, the API generates a random 160-bit Base32 seed and stores it in PostgreSQL encrypted with `BASECAMP_ENCRYPTION_KEY` using AES-256-GCM. Back up that key separately from the database. The API rejects codes until setup is complete. Changing the 8–128 character display password revokes existing display sessions and preserves the seed.
 
-```sh
-python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
-```
-
-Team Admins can set or rotate the 8–128 character display password at `/settings/attendance`. The display stays locked until a Team Admin sets the first password. Changing the password revokes existing sessions. The attendance seed is separate and must be rotated independently if exposed.
+The unlocked display is a TOTP generator. Treat it as a trusted authenticator and restrict physical access and browser extensions. If the seed may have been copied, changing the password alone cannot invalidate it. Take a compromised display offline and suspend code-based attendance until the seed has been replaced and existing display sessions revoked.
 
 Open `/attendance/display` on a trusted facility device and unlock it with the display password. The display holds the seed in page memory and clears it on logout or session expiry. Keep the API and display clocks synchronized. Members enter the displayed code on the dashboard or with `/signin` or `/signout` when the bot is enabled. [Attendance code contract](../../packages/attendance-code/README.md)
 
 The display login uses Nest Throttler in-memory storage with a limit of five attempts per 15 minutes per API-observed IP. Discord submissions share a separate five-attempt-per-minute limit per member across both commands. These limits assume one API instance.
 
-If the dashboard reaches the API through a trusted reverse proxy, set `ATTENDANCE_TRUSTED_PROXY` to that proxy's exact IP address or CIDR (`loopback` for a same-host dashboard). This lets Express use the forwarded client address, so one visitor cannot consume the facility display's login bucket. The public ingress in front of Next must discard client-supplied `X-Forwarded-For` and set or append the actual client address; Next's rewrite forwards that header. Do not enable proxy trust if that boundary is not enforced. With the setting absent, the API ignores forwarded addresses and all visitors through one dashboard proxy share a login bucket.
+If the dashboard reaches the API through a trusted reverse proxy, set `ATTENDANCE_TRUSTED_PROXY` to that proxy's exact IP address or CIDR (`loopback` for a same-host dashboard). The API supplies the Express-resolved client address to Better Auth and the display login limiter. Server-rendered session checks preserve the forwarding chain, including on retries. The public ingress in front of Next must discard client-supplied `X-Forwarded-For` and set the actual client address. Next's rewrite forwards that header. Do not enable proxy trust if that boundary is not enforced. With the setting absent, the API ignores forwarded addresses and all visitors through one dashboard proxy share authentication and display rate limits.
 
 ## Database maintenance
 

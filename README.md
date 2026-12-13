@@ -39,11 +39,7 @@ PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an ex
 
 In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Have the application’s client ID and secret ready for the initial database setup. With Discord Developer Mode on, copy your test server’s ID for the one-time setup command below. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
 
-Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `BASECAMP_ENCRYPTION_KEY`. Back up the encryption key separately from the database. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
-
-```sh
-python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'
-```
+Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `BASECAMP_ENCRYPTION_KEY`. Back up the encryption key separately from the database. Set the display password under Administration → Attendance settings. Basecamp generates and encrypts the attendance seed automatically. [API configuration](apps/api/README.md)
 
 ### Start the apps and seed a demo roster
 

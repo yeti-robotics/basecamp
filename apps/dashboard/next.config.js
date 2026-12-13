@@ -8,9 +8,26 @@ const nextConfig = {
     output: 'standalone',
     outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   }),
+  poweredByHeader: false,
   distDir: process.env.BASECAMP_NEXT_DIST_DIR ?? '.next',
   async headers() {
     return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          {
+            key: 'Content-Security-Policy',
+            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'same-origin' },
+          ...(process.env.NODE_ENV === 'production'
+            ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }]
+            : []),
+        ],
+      },
       { source: '/attendance/display', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
       {
         source: '/api/attendance-display/:path*',

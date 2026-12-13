@@ -12,6 +12,7 @@ export type SessionUser = {
 export type AuthSession = {
   user: SessionUser;
   canImpersonate?: boolean;
+  needsRefresh?: boolean;
   session: {
     id: string;
     expiresAt: string;
@@ -40,6 +41,8 @@ async function loadSession(): Promise<AuthSession | null> {
     return null;
   }
 
+  // Forward only the chain. The API decides which peers it trusts.
+  const forwardedFor = requestHeaders.get('x-forwarded-for');
   const attempts = retryDelaysMs.length + 1;
   // The render shares this loader. Bypass Next.js fetch memoization so retries reach the API.
   const { signal } = new AbortController();
@@ -49,7 +52,10 @@ async function loadSession(): Promise<AuthSession | null> {
     const delayMs = retryDelaysMs[attempt - 1];
     if (delayMs !== undefined) await sleep(delayMs);
     try {
-      const response = await fetchWithCookie('/api/auth/get-session', cookie, { signal });
+      const response = await fetchWithCookie('/api/auth/get-session', cookie, {
+        signal,
+        headers: forwardedFor ? { 'x-forwarded-for': forwardedFor } : undefined,
+      });
       if (response.ok) return (await response.json()) as AuthSession | null;
 
       const failure = new SessionResponseError(response.status);

@@ -8,16 +8,42 @@ compose=(docker compose --env-file /dev/null -p "$project" -f docker-compose.pro
 export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 export BASECAMP_ENCRYPTION_KEY="$(openssl rand -base64 32)"
-export ATTENDANCE_TOTP_SECRET=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
-export BETTER_AUTH_URL=http://localhost:3000
+export BETTER_AUTH_URL=https://dashboard.example.test
 export BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS='' ATTENDANCE_TRUSTED_PROXY='' DASHBOARD_PORT=0
 trap '"${compose[@]}" down --volumes --rmi local' EXIT
 
-"${compose[@]}" build
+"${compose[@]}" up -d --wait --wait-timeout 90 postgres
+roles=$("${compose[@]}" exec -T postgres psql -X -w -U postgres -d basecamp -Atc "
+  SELECT rolname FROM pg_authid
+  WHERE (rolname = 'postgres' AND rolpassword IS NULL)
+     OR (rolname = 'basecamp' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+         AND rolpassword IS NOT NULL
+         AND oid = (SELECT datdba FROM pg_database WHERE datname = current_database()))
+  ORDER BY rolname")
+[[ "$roles" == $'basecamp\npostgres' ]] || { echo 'Unexpected PostgreSQL roles' >&2; exit 1; }
+
+if [[ ${1:-} == --postgres-only ]]; then
+  # The existing test volume keeps its original password. A readiness-only
+  # probe would incorrectly report success with the new credentials.
+  export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+  "${compose[@]}" up -d postgres
+  cid=$("${compose[@]}" ps -q postgres)
+  for attempt in {1..20}; do
+    result=$(docker inspect --format '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{end}}' "$cid")
+    if [[ "$result" == *'2 psql:'*'password authentication failed for user "basecamp"'* ]]; then
+      echo "Verified PostgreSQL initialization, role privileges and authenticated health check."
+      exit 0
+    fi
+    sleep 1
+  done
+  echo 'Expected the health check to reject the wrong database password' >&2
+  exit 1
+fi
+
+"${compose[@]}" build api dashboard
 for service in api dashboard; do
   docker image inspect "$project-$service" --format "$service Docker image size: {{.Size}} bytes"
 done
-"${compose[@]}" up -d --wait postgres
 operator() {
   "${compose[@]}" run --rm --no-deps -T api node "$@"
 }

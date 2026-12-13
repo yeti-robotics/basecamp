@@ -115,8 +115,23 @@ createServer(async (request, response) => {
   const recoveringSession = cookies.find((cookie) =>
     cookie.startsWith('better-auth.session_token=member-after-restart-'),
   );
-  const hasSession = recoveringSession || cookies.includes('better-auth.session_token=member');
+  const renewalDue = cookies.includes('better-auth.session_token=renewal-due');
+  const hasSession =
+    renewalDue || recoveringSession || cookies.includes('better-auth.session_token=member');
   if (request.url === '/api/auth/get-session') {
+    if (renewalDue) {
+      if (request.method === 'POST') {
+        response.setHeader(
+          'Set-Cookie',
+          'better-auth.session_token=member; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax',
+        );
+      }
+      return json(200, {
+        user,
+        session: { id: 'renewal-test' },
+        needsRefresh: request.method === 'GET',
+      });
+    }
     if (recoveringSession && !recoveredSessions.has(recoveringSession)) {
       recoveredSessions.add(recoveringSession);
       return json(503, { message: 'Starting up' });

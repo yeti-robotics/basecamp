@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH } from '../auth/auth.module.js';
-import { configureTrustedProxy } from '../configure-http.js';
+import { configureTrustedProxy, dashboardSecurity } from '../configure-http.js';
 import { DatabaseService } from '../database/database.service.js';
 import { AttendanceModule } from './attendance.module.js';
 
@@ -34,7 +34,6 @@ describe('attendance display HTTP API', () => {
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          ATTENDANCE_TOTP_SECRET: seed,
           BETTER_AUTH_SECRET: authSecret,
         }),
       )
@@ -42,6 +41,7 @@ describe('attendance display HTTP API', () => {
       .useValue({
         verifyPassword: async (candidate: string) => (candidate === password ? version : null),
         currentVersion: async () => version,
+        readSeed: async () => seed,
       })
       .overrideProvider(AUTH)
       .useValue({ api: {} })
@@ -50,6 +50,7 @@ describe('attendance display HTTP API', () => {
       .compile();
     app = module.createNestApplication<NestExpressApplication>();
     configureTrustedProxy(app, new ConfigService({ ATTENDANCE_TRUSTED_PROXY: 'loopback' }));
+    app.use(dashboardSecurity('https://team.example.org'));
     await app.init();
   });
 
@@ -58,6 +59,16 @@ describe('attendance display HTTP API', () => {
     vi.restoreAllMocks();
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  it('rejects cross-origin display login before issuing a cookie', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/attendance-display/login')
+      .set('Origin', 'https://other.example.org')
+      .send({ password })
+      .expect(403);
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
   });
 
   it('protects the seed with a password and a signed, private display cookie', async () => {
@@ -96,6 +107,7 @@ describe('attendance display HTTP API', () => {
 
     const logout = await request(app.getHttpServer())
       .post('/api/attendance-display/logout')
+      .set('Origin', 'https://team.example.org')
       .set('Cookie', cookie)
       .expect(204);
     expect(displayCookie(logout)).toMatch(/^attendance_display=;/);

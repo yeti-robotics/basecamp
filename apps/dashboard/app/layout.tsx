@@ -8,6 +8,7 @@ import { TeamTimeZoneContext } from '@/lib/use-team-time-zone';
 import { DashboardNav } from './DashboardNav';
 import { DashboardQueries } from './DashboardQueries';
 import { ImpersonationBanner } from './ImpersonationBanner';
+import { SessionRenewal } from './SessionRenewal';
 import './globals.css';
 
 const geistSans = localFont({
@@ -30,6 +31,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: 'Basecamp',
+  robots: { index: false, follow: false },
   description: 'Team operations for YETI Robotics.',
 };
 
@@ -47,6 +49,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className="dark" data-scroll-behavior="smooth">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        {user && auth.needsRefresh && <SessionRenewal />}
         {user && access && zone ? (
           <TeamTimeZoneContext value={zone}>
             <DashboardQueries

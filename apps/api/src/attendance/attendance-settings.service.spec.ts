@@ -1,16 +1,26 @@
+import { ConfigService } from '@nestjs/config';
+import { generateAttendanceCode } from '@repo/attendance-code';
 import { describe, expect, it, vi } from 'vitest';
+import { SettingsCipher } from '../common/settings-cipher.js';
+import { AttendanceCodeService } from './attendance-code.service.js';
 import { AttendanceSettingsService } from './attendance-settings.service.js';
 
-function fixture() {
+const key = Buffer.alloc(32, 1).toString('base64');
+
+function fixture(encryptionKey = key) {
   const query = {
     from: () => query,
     leftJoin: () => query,
     limit: vi.fn().mockResolvedValue([]),
   };
-  const values = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn() });
+  const onConflictDoUpdate = vi.fn();
+  const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
   const db = { select: () => query, insert: () => ({ values }) };
-  const service = new AttendanceSettingsService({ db } as never);
-  return { service, values, rows: query.limit };
+  const service = new AttendanceSettingsService(
+    { db } as never,
+    new ConfigService({ BASECAMP_ENCRYPTION_KEY: encryptionKey }),
+  );
+  return { service, onConflictDoUpdate, values, rows: query.limit };
 }
 
 describe('AttendanceSettingsService', () => {
@@ -22,7 +32,39 @@ describe('AttendanceSettingsService', () => {
       updatedBy: null,
     });
     await expect(service.currentVersion()).resolves.toBeNull();
+    await expect(service.readSeed()).resolves.toBeNull();
     await expect(service.verifyPassword('')).resolves.toBeNull();
+  });
+
+  it('persists only an encrypted seed and reuses it after a restart', async () => {
+    const { service, values, onConflictDoUpdate } = fixture();
+    await service.setPassword('display password', 'admin-id');
+    const ciphertext = values.mock.calls[0][0].totp_seed_ciphertext;
+    const seed = new SettingsCipher(key, 'attendance-totp').decrypt(ciphertext);
+    expect(seed).toMatch(/^[A-Z2-7]{32}$/);
+    expect(JSON.stringify(values.mock.calls)).not.toContain(seed);
+    expect(onConflictDoUpdate.mock.calls[0][0].set).not.toHaveProperty('totp_seed_ciphertext');
+    const restarted = fixture();
+    restarted.rows.mockResolvedValue([{ ciphertext }]);
+    await expect(restarted.service.readSeed()).resolves.toBe(seed);
+    const code = await generateAttendanceCode(seed, 240000);
+    await expect(new AttendanceCodeService(restarted.service).verify(code, 240000)).resolves.toBe(
+      true,
+    );
+    expect(() => new SettingsCipher(key, 'oauth').decrypt(ciphertext)).toThrow();
+  });
+
+  it('fails closed on a wrong encryption key or corrupted seed without replacing it', async () => {
+    const ciphertext = new SettingsCipher(key, 'attendance-totp').encrypt('A'.repeat(32));
+    for (const [saved, configuredKey] of [
+      [ciphertext, Buffer.alloc(32, 2).toString('base64')],
+      [ciphertext.slice(0, -4), key],
+    ] as const) {
+      const { service, rows, values } = fixture(configuredKey);
+      rows.mockResolvedValue([{ ciphertext: saved }]);
+      await expect(service.readSeed()).rejects.toThrow('Unable to decrypt saved credentials');
+      expect(values).not.toHaveBeenCalled();
+    }
   });
 
   it('rejects an invalid stored hash', async () => {

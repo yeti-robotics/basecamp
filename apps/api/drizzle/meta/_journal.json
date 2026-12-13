@@ -218,6 +218,13 @@
       "when": 1797120894847,
       "tag": "0030_team_time_zone",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797134437152,
+      "tag": "0031_attendance_seed",
+      "breakpoints": true
     }
   ]
 }

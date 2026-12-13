@@ -4,14 +4,18 @@ const ALGORITHM = 'aes-256-gcm';
 const NONCE_BYTES = 12;
 const AUTH_TAG_BYTES = 16;
 
-// Bind each ciphertext to its setting so a bot token and an OAuth pair cannot be swapped.
+// Bind each ciphertext to its setting to prevent swapping values across purposes.
 export class SettingsCipher {
   private readonly encodedKey: string | undefined;
   private readonly context: Buffer;
 
-  constructor(encodedKey: string | undefined, purpose: 'bot' | 'oauth') {
+  constructor(encodedKey: string | undefined, purpose: 'bot' | 'oauth' | 'attendance-totp') {
     this.encodedKey = encodedKey;
-    this.context = Buffer.from(`basecamp:discord-${purpose}:v1`);
+    this.context = Buffer.from(
+      purpose === 'attendance-totp'
+        ? 'basecamp:attendance-totp:v1'
+        : `basecamp:discord-${purpose}:v1`,
+    );
   }
 
   encrypt(token: string): string {
