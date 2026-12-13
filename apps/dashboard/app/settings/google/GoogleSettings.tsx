@@ -38,7 +38,12 @@ async function request(path: string, init: RequestInit) {
   return response;
 }
 
-async function write(action: Action, status: GoogleStatus, form: HTMLFormElement | null) {
+async function write(
+  action: Action,
+  status: GoogleStatus,
+  url: HTMLInputElement | null,
+  input: HTMLInputElement | null,
+) {
   function send(path: string, method: string, body?: unknown) {
     return request(path, {
       method,
@@ -58,8 +63,6 @@ async function write(action: Action, status: GoogleStatus, form: HTMLFormElement
   }
 
   // Read the file only here, keeping the key out of React state and mutation variables.
-  const url = form?.querySelector<HTMLInputElement>('#spreadsheet-url');
-  const input = form?.querySelector<HTMLInputElement>('#service-account');
   const file = input?.files?.[0];
   let credentials: unknown;
   if (file) {
@@ -75,16 +78,12 @@ async function write(action: Action, status: GoogleStatus, form: HTMLFormElement
     : send('', 'PUT', { ...connection, enabled: !status.email || status.enabled });
 }
 
-export function GoogleSettings({
-  initialStatus,
-  updatedAt,
-}: {
-  initialStatus: GoogleStatus;
-  updatedAt?: number;
-}) {
+type SettingsProps = { initialStatus: GoogleStatus; updatedAt?: number };
+
+function useGoogleSettings({ initialStatus, updatedAt }: SettingsProps) {
   const ready = useHydrated();
-  const { teamZone, zoneLabel } = useTeamTimeZone();
-  const form = useRef<HTMLFormElement>(null);
+  const url = useRef<HTMLInputElement>(null);
+  const keyFile = useRef<HTMLInputElement>(null);
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const { query, queryKey } = useLiveQuery({
@@ -99,19 +98,20 @@ export function GoogleSettings({
   const change = useMutation({
     onMutate: () => client.cancelQueries({ queryKey }),
     mutationFn: async (action: Action) => {
-      const response = await write(action, status, form.current);
+      const response = await write(action, status, url.current, keyFile.current);
       return action === 'test' ? null : publicGoogleStatus(await response.json());
     },
     onSuccess(next, action) {
       if (next) client.setQueryData(queryKey, next);
-      if (action === 'connect') form.current?.reset();
+      if (action === 'connect' && next) {
+        if (keyFile.current) keyFile.current.value = '';
+        if (url.current) url.current.value = next.spreadsheetUrl ?? '';
+      }
     },
     onSettled() {
       setPending(false);
     },
   });
-  if (query.error instanceof AccessDenied || change.error instanceof AccessDenied)
-    return <p role="alert">Only Team Admins can manage Google Sheets.</p>;
   const disabled = !ready || pending || status.syncing || query.isError;
   function run(action: Action) {
     if (disabled || change.isPending) return;
@@ -119,6 +119,13 @@ export function GoogleSettings({
     change.mutate(action);
   }
 
+  return { query, change, status, disabled, run, url, keyFile };
+}
+
+export function GoogleSettings(props: SettingsProps) {
+  const { query, change, status, disabled, run, url, keyFile } = useGoogleSettings(props);
+  if (query.error instanceof AccessDenied || change.error instanceof AccessDenied)
+    return <p role="alert">Only Team Admins can manage Google Sheets.</p>;
   return (
     <div className="max-w-3xl space-y-5">
       {query.isError && (
@@ -129,193 +136,219 @@ export function GoogleSettings({
           </Button>
         </p>
       )}
-      {status.email && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Attendance sync</CardTitle>
-            <CardDescription>
-              Daily sync is {status.enabled ? 'on' : 'off'}. It updates the current season at 3:00
-              AM {zoneLabel} and gives the previous season a final update at rollover.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div role="status" className="space-y-1">
-              <p className="font-medium">Last successful sync</p>
-              {status.lastSuccessAt ? (
-                <p>
-                  {lastSync(teamZone).format(new Date(status.lastSuccessAt))} {zoneLabel} ·{' '}
-                  <span>
-                    {status.recordCount} {status.recordCount === 1 ? 'record' : 'records'}
-                  </span>
-                </p>
-              ) : (
-                <p>Never</p>
-              )}
-              {status.syncing && <p>Syncing…</p>}
-            </div>
-            {status.error && (
-              <p role="alert" className="text-destructive">
-                {status.error}
-              </p>
+      {status.email && <AttendanceSync status={status} disabled={disabled} run={run} />}
+      <Connection
+        status={status}
+        disabled={disabled}
+        run={run}
+        url={url}
+        keyFile={keyFile}
+        onEdit={change.reset}
+      >
+        {change.isPending && (
+          <p role="status" className="mt-3">
+            Working…
+          </p>
+        )}
+        {status.email && change.isSuccess && change.variables === 'connect' && (
+          <p role="status" className="mt-3">
+            Connection updated.
+          </p>
+        )}
+        {change.isSuccess && change.variables === 'test' && (
+          <p role="status" className="mt-3">
+            Connection verified.
+          </p>
+        )}
+        {change.isError && (
+          <p role="alert" className="mt-3 text-destructive">
+            {change.error.message}
+          </p>
+        )}
+      </Connection>
+    </div>
+  );
+}
+
+type Controls = { status: GoogleStatus; disabled: boolean; run: (action: Action) => void };
+
+function AttendanceSync({ status, disabled, run }: Controls) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const season = useRef<HTMLSelectElement>(null);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Attendance sync</CardTitle>
+        <CardDescription>
+          Daily sync is {status.enabled ? 'on' : 'off'}. It updates the current season at 3:00 AM{' '}
+          {zoneLabel} and gives the previous season a final update at rollover.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div role="status" className="space-y-1">
+          <p className="font-medium">Last successful sync</p>
+          {status.lastSuccessAt ? (
+            <p>
+              {lastSync(teamZone).format(new Date(status.lastSuccessAt))} {zoneLabel} ·{' '}
+              <span>
+                {status.recordCount} {status.recordCount === 1 ? 'record' : 'records'}
+              </span>
+            </p>
+          ) : (
+            <p>Never</p>
+          )}
+          {status.syncing && <p>Syncing…</p>}
+        </div>
+        {status.error && (
+          <p role="alert" className="text-destructive">
+            {status.error}
+          </p>
+        )}
+        <fieldset disabled={disabled} className="flex flex-wrap gap-2">
+          <Button onClick={() => run('current')} disabled={!status.seasons.some((s) => s.current)}>
+            Sync now
+          </Button>
+          <Button variant="outline" onClick={() => run('toggle')}>
+            {status.enabled ? 'Disable' : 'Enable'} daily sync
+          </Button>
+          <Button variant="outline" onClick={() => run('all')}>
+            Sync all seasons
+          </Button>
+        </fieldset>
+        {status.seasons.length > 0 && (
+          <fieldset disabled={disabled} className="flex flex-wrap items-center gap-2 border-t pt-4">
+            <Label htmlFor="google-season">Season</Label>
+            <select
+              ref={season}
+              id="google-season"
+              name="season"
+              className="h-9 max-w-full rounded-md border bg-background px-2"
+            >
+              {status.seasons.map((season) => (
+                <option key={season.id} value={season.id}>
+                  {season.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (season.current) run({ seasonId: Number(season.current.value) });
+              }}
+            >
+              Resync season
+            </Button>
+          </fieldset>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Connection({
+  status,
+  disabled,
+  run,
+  url,
+  keyFile,
+  onEdit,
+  children,
+}: Controls & {
+  url: React.RefObject<HTMLInputElement | null>;
+  keyFile: React.RefObject<HTMLInputElement | null>;
+  onEdit: () => void;
+  children: React.ReactNode;
+}) {
+  const { zoneLabel } = useTeamTimeZone();
+  function submit(action: 'test' | 'connect') {
+    if (url.current?.reportValidity() && keyFile.current?.reportValidity()) run(action);
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Spreadsheet connection</CardTitle>
+          <Badge variant="outline">{status.email ? 'Connected' : 'Not connected'}</Badge>
+        </div>
+        {status.email && <p className="break-all">{status.email}</p>}
+        <CardDescription>
+          Enable the Google Sheets API and share your spreadsheet with the service account email as
+          an Editor. Only share it with people who can see attendance for every season.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <fieldset key={status.spreadsheetUrl} className="space-y-4" disabled={disabled}>
+          <div className="space-y-2">
+            <Label htmlFor="spreadsheet-url">Spreadsheet URL</Label>
+            <Input
+              ref={url}
+              onChange={onEdit}
+              type="url"
+              id="spreadsheet-url"
+              required
+              defaultValue={status.spreadsheetUrl ?? ''}
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="service-account">Service account JSON</Label>
+            <Input
+              ref={keyFile}
+              onChange={onEdit}
+              type="file"
+              id="service-account"
+              accept=".json,application/json"
+              required={!status.email}
+            />
+            <p className="text-muted-foreground">
+              {status.email && 'Leave blank to keep the saved key. '}Saved keys cannot be viewed or
+              downloaded.
+            </p>
+          </div>
+          <p>
+            Connecting a new spreadsheet exports all seasons.{' '}
+            {status.email ? (
+              'Your daily sync setting stays the same.'
+            ) : (
+              <>
+                Daily sync starts at 3:00 AM {zoneLabel} for the current season, with a final update
+                at rollover.
+              </>
             )}
-            <fieldset disabled={disabled} className="flex flex-wrap gap-2">
+          </p>
+          <p>
+            Basecamp replaces the contents of each managed season tab. Keep reports and formulas on
+            separate tabs with different names. Those tabs stay untouched.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => submit('test')}>
+              Test connection
+            </Button>
+            <Button type="button" onClick={() => submit('connect')}>
+              {status.email ? 'Replace connection' : 'Connect'}
+            </Button>
+            {status.email && (
               <Button
-                onClick={() => run('current')}
-                disabled={!status.seasons.some((s) => s.current)}
-              >
-                Sync now
-              </Button>
-              <Button variant="outline" onClick={() => run('toggle')}>
-                {status.enabled ? 'Disable' : 'Enable'} daily sync
-              </Button>
-              <Button variant="outline" onClick={() => run('all')}>
-                Sync all seasons
-              </Button>
-            </fieldset>
-            {status.seasons.length > 0 && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  run({ seasonId: Number(new FormData(event.currentTarget).get('season')) });
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Disconnect Google Sheets and remove the saved key? Existing spreadsheet data will remain.',
+                    )
+                  )
+                    run('disconnect');
                 }}
               >
-                <fieldset
-                  disabled={disabled}
-                  className="flex flex-wrap items-center gap-2 border-t pt-4"
-                >
-                  <Label htmlFor="google-season">Season</Label>
-                  <select
-                    id="google-season"
-                    name="season"
-                    className="h-9 max-w-full rounded-md border bg-background px-2"
-                  >
-                    {status.seasons.map((season) => (
-                      <option key={season.id} value={season.id}>
-                        {season.name}
-                      </option>
-                    ))}
-                  </select>
-                  <Button type="submit" variant="outline">
-                    Resync season
-                  </Button>
-                </fieldset>
-              </form>
+                Disconnect
+              </Button>
             )}
-          </CardContent>
-        </Card>
-      )}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Spreadsheet connection</CardTitle>
-            <Badge variant="outline">{status.email ? 'Connected' : 'Not connected'}</Badge>
           </div>
-          {status.email && <p className="break-all">{status.email}</p>}
-          <CardDescription>
-            Enable the Google Sheets API and share your spreadsheet with the service account email
-            as an Editor. Only share it with people who can see attendance for every season.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            key={status.spreadsheetUrl}
-            ref={form}
-            method="post"
-            onChange={() => change.reset()}
-            onSubmit={(event) => {
-              event.preventDefault();
-              run(
-                (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'test'
-                  ? 'test'
-                  : 'connect',
-              );
-            }}
-          >
-            <fieldset className="space-y-4" disabled={disabled}>
-              <div className="space-y-2">
-                <Label htmlFor="spreadsheet-url">Spreadsheet URL</Label>
-                <Input
-                  type="url"
-                  id="spreadsheet-url"
-                  required
-                  defaultValue={status.spreadsheetUrl ?? ''}
-                  placeholder="https://docs.google.com/spreadsheets/d/…"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="service-account">Service account JSON</Label>
-                <Input
-                  type="file"
-                  id="service-account"
-                  accept=".json,application/json"
-                  required={!status.email}
-                />
-                <p className="text-muted-foreground">
-                  {status.email && 'Leave blank to keep the saved key. '}Saved keys cannot be viewed
-                  or downloaded.
-                </p>
-              </div>
-              <p>
-                Connecting a new spreadsheet exports all seasons.{' '}
-                {status.email ? (
-                  'Your daily sync setting stays the same.'
-                ) : (
-                  <>
-                    Daily sync starts at 3:00 AM {zoneLabel} for the current season, with a final
-                    update at rollover.
-                  </>
-                )}
-              </p>
-              <p>
-                Basecamp replaces the contents of each managed season tab. Keep reports and formulas
-                on separate tabs with different names. Those tabs stay untouched.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="outline" value="test">
-                  Test connection
-                </Button>
-                <Button type="submit">{status.email ? 'Replace connection' : 'Connect'}</Button>
-                {status.email && (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'Disconnect Google Sheets and remove the saved key? Existing spreadsheet data will remain.',
-                        )
-                      )
-                        run('disconnect');
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                )}
-              </div>
-            </fieldset>
-          </form>
-          {change.isPending && (
-            <p role="status" className="mt-3">
-              Working…
-            </p>
-          )}
-          {status.email && change.isSuccess && change.variables === 'connect' && (
-            <p role="status" className="mt-3">
-              Connection updated.
-            </p>
-          )}
-          {change.isSuccess && change.variables === 'test' && (
-            <p role="status" className="mt-3">
-              Connection verified.
-            </p>
-          )}
-          {change.isError && (
-            <p role="alert" className="mt-3 text-destructive">
-              {change.error.message}
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        </fieldset>
+
+        {children}
+      </CardContent>
+    </Card>
   );
 }

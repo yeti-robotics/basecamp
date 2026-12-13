@@ -31,7 +31,10 @@ it('keeps the last successful result visible after a failed export and hides con
 
 it('rejects malformed JSON locally without exposing key material, then accepts a replacement while paused', async () => {
   const paused = { ...connected, enabled: false, error: null };
-  const save = vi.fn().mockResolvedValue(Response.json(paused));
+  const save = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json(paused));
   vi.stubGlobal('fetch', save);
   renderDashboard(<GoogleSettings initialStatus={paused} />);
   const file = screen.getByLabelText('Service account JSON');
@@ -46,12 +49,35 @@ it('rejects malformed JSON locally without exposing key material, then accepts a
   fireEvent.change(file, {
     target: { files: [new File([JSON.stringify(credentials)], 'key.json')] },
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+  expect(await screen.findByText('Connection verified.')).toBeVisible();
+  expect(save.mock.calls[0][0]).toBe('/api/integrations/google/test');
+  expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({
+    spreadsheetUrl: connected.spreadsheetUrl,
+    credentials,
+  });
   fireEvent.click(submit);
   expect(await screen.findByText('Connection updated.')).toBeVisible();
-  expect(JSON.parse(save.mock.calls[0]?.[1].body)).toEqual({
+  expect(JSON.parse(save.mock.calls[1]?.[1].body)).toEqual({
     spreadsheetUrl: connected.spreadsheetUrl,
     credentials,
     enabled: false,
   });
   expect(document.body).not.toHaveTextContent('private-key-content');
+});
+
+it('resyncs only the selected historical season', async () => {
+  const status = {
+    ...connected,
+    error: null,
+    seasons: [...connected.seasons, { id: 4, name: 'Fall', current: false }],
+  };
+  const sync = vi.fn().mockResolvedValue(Response.json({ ...status, syncing: true }));
+  vi.stubGlobal('fetch', sync);
+  renderDashboard(<GoogleSettings initialStatus={status} />);
+  fireEvent.change(screen.getByLabelText('Season'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Resync season' }));
+  expect(await screen.findByText('Syncing…')).toBeVisible();
+  expect(sync.mock.calls[0][0]).toBe('/api/integrations/google/sync');
+  expect(JSON.parse(sync.mock.calls[0][1].body)).toEqual({ seasonId: 4 });
 });

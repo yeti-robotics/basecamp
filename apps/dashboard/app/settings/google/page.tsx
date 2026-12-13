@@ -41,5 +41,5 @@ function Settings({ data }: { data: ReturnType<typeof getGoogleSettings> }) {
   const result = use(data);
   if (result.status !== 'ok')
     return <p role="alert">{result.status === 'forbidden' ? forbidden : unavailable}</p>;
-  return <GoogleSettings initialStatus={result.data} updatedAt={Date.now()} />;
+  return <GoogleSettings initialStatus={result.data} updatedAt={result.updatedAt} />;
 }
