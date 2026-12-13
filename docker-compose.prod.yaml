@@ -34,6 +34,8 @@ services:
       ATTENDANCE_TOTP_SECRET: ${ATTENDANCE_TOTP_SECRET:?Generate a Base32 seed}
       ATTENDANCE_TRUSTED_PROXY: ${ATTENDANCE_TRUSTED_PROXY:-}
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: ${BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS:-}
+      FORM_NOTIFICATIONS_SECRET: ${FORM_NOTIFICATIONS_SECRET:-}
+      FORM_NOTIFICATIONS_CHANNEL_ID: ${FORM_NOTIFICATIONS_CHANNEL_ID:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/health').then(r => process.exit(r.ok ? 0 : 1))"]
       interval: 10s

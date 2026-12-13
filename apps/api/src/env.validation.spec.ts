@@ -46,6 +46,16 @@ describe('API environment schema', () => {
     ).toBe(true);
   });
 
+  it('accepts optional form notification settings', () => {
+    const parsed = envSchema.parse({
+      ...valid,
+      FORM_NOTIFICATIONS_SECRET: 'form-secret-at-least-thirty-two-chars',
+      FORM_NOTIFICATIONS_CHANNEL_ID: '123456789012345678',
+    });
+    expect(parsed.FORM_NOTIFICATIONS_CHANNEL_ID).toBe('123456789012345678');
+    expect(envSchema.parse(valid).FORM_NOTIFICATIONS_SECRET).toBeUndefined();
+  });
+
   it.each([
     ['DATABASE_URL', ''],
     ['DATABASE_URL', 'https://user:secret@example.test/db'],
@@ -62,6 +72,8 @@ describe('API environment schema', () => {
     ['PORT', '3.5'],
     ['PORT', 'abc'],
     ['DISCORD_DEVELOPMENT_GUILD_ID', 'guild-id'],
+    ['FORM_NOTIFICATIONS_SECRET', 'too-short'],
+    ['FORM_NOTIFICATIONS_CHANNEL_ID', 'form-channel'],
   ])('rejects invalid %s configuration', (key, value) => {
     const result = envSchema.safeParse({ ...valid, [key]: value });
     expect(result.success).toBe(false);

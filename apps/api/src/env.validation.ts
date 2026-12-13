@@ -23,9 +23,14 @@ const bootstrapDiscordIds = z
     (value) => value === undefined || value.split(',').every((id) => /^\d{17,20}$/.test(id.trim())),
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS must be a comma-separated list of Discord snowflakes',
   );
-const optionalDiscordSnowflake = optionalNonblank.refine(
-  (value) => value === undefined || /^\d{17,20}$/.test(value),
-  'DISCORD_DEVELOPMENT_GUILD_ID must be a Discord snowflake',
+const optionalDiscordSnowflake = (name: string) =>
+  optionalNonblank.refine(
+    (value) => value === undefined || /^\d{17,20}$/.test(value),
+    `${name} must be a Discord snowflake`,
+  );
+const optionalFormSecret = optionalNonblank.refine(
+  (value) => value === undefined || value.length >= 32,
+  'FORM_NOTIFICATIONS_SECRET must be at least 32 characters',
 );
 
 export const envSchema = z.object({
@@ -44,7 +49,9 @@ export const envSchema = z.object({
   BASECAMP_ENCRYPTION_KEY: encryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),
-  DISCORD_DEVELOPMENT_GUILD_ID: optionalDiscordSnowflake,
+  DISCORD_DEVELOPMENT_GUILD_ID: optionalDiscordSnowflake('DISCORD_DEVELOPMENT_GUILD_ID'),
+  FORM_NOTIFICATIONS_SECRET: optionalFormSecret,
+  FORM_NOTIFICATIONS_CHANNEL_ID: optionalDiscordSnowflake('FORM_NOTIFICATIONS_CHANNEL_ID'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });
 

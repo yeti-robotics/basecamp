@@ -96,6 +96,8 @@ The API and portal work without an interactive bot token. Team Admins manage the
 
 The bot uses the same required `BASECAMP_ENCRYPTION_KEY` with a separate encryption context. Back up the key separately from the database. Losing it makes the saved token unreadable, and a replacement key cannot decrypt old ciphertext. Team Admins enter the token on the Discord page. The API encrypts it at rest and never returns its value. The portal displays the saved on/off setting separately from the live connection status. `DISCORD_DEVELOPMENT_GUILD_ID` is an optional development-only command registration target; production can omit it.
 
+The bot can also announce new Google Form responses in one channel. See [form notifications](../../docs/form-notifications.md).
+
 ## Facility attendance display
 
 The API derives a dedicated signing key from `BETTER_AUTH_SECRET` with HKDF-SHA256 for 12-hour display sessions. Rotating the auth secret signs out both users and displays. Changing the display password revokes display sessions alone.

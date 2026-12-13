@@ -4,10 +4,11 @@ import {
   Injectable,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { BotConnectionState, BotStatus } from '@repo/contracts/bot';
-import { ActivityType, Client, Status } from 'discord.js';
+import { ActivityType, Client, type MessageCreateOptions, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
@@ -118,6 +119,23 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     this.tokenCiphertext = ciphertext;
     this.startup?.abort();
     return this.reconcileSerial(true);
+  }
+
+  async sendToChannel(channelId: string, message: MessageCreateOptions): Promise<void> {
+    if (!this.context || this.observedConnection() !== 'connected') {
+      throw new ServiceUnavailableException('Discord bot is not connected');
+    }
+    const client = this.context.get(Client, { strict: false });
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel?.isSendable()) {
+      throw new ServiceUnavailableException('Discord bot cannot post in the configured channel');
+    }
+    try {
+      await channel.send(message);
+    } catch {
+      // Missing channel permissions surface here; keep Discord's raw error out of responses.
+      throw new ServiceUnavailableException('Discord bot could not post in the configured channel');
+    }
   }
 
   private reconcileSerial(forceRestart = false): Promise<BotStatus> {

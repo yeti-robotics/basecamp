@@ -1,4 +1,8 @@
-import { BadRequestException, type INestApplicationContext } from '@nestjs/common';
+import {
+  BadRequestException,
+  type INestApplicationContext,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ActivityType, Collection, Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -349,5 +353,59 @@ describe('BotRuntimeService', () => {
     await service.onApplicationShutdown();
 
     expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  describe('sendToChannel', () => {
+    const message = { content: 'New response' };
+
+    async function connectedService(fetchChannel: ReturnType<typeof vi.fn>) {
+      const context = {
+        close: vi.fn().mockResolvedValue(undefined),
+        get: vi.fn(() => ({
+          isReady: () => true,
+          ws: { shards: new Collection() },
+          channels: { fetch: fetchChannel },
+        })),
+      } as unknown as INestApplicationContext;
+      factory.start.mockResolvedValue(context);
+      const service = makeService();
+      await service.replaceToken(token);
+      await service.setEnabled(true);
+      return service;
+    }
+
+    it('rejects while the bot is off', async () => {
+      await expect(makeService().sendToChannel('123', message)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('posts to a sendable channel', async () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      const fetchChannel = vi.fn().mockResolvedValue({ isSendable: () => true, send });
+      const service = await connectedService(fetchChannel);
+
+      await service.sendToChannel('123', message);
+
+      expect(fetchChannel).toHaveBeenCalledWith('123');
+      expect(send).toHaveBeenCalledWith(message);
+    });
+
+    it.each([
+      ['a missing channel', vi.fn().mockRejectedValue(new Error('Unknown Channel'))],
+      ['a channel the bot cannot send to', vi.fn().mockResolvedValue({ isSendable: () => false })],
+      [
+        'a send Discord rejects',
+        vi.fn().mockResolvedValue({
+          isSendable: () => true,
+          send: vi.fn().mockRejectedValue(new Error('Missing Permissions')),
+        }),
+      ],
+    ])('reports %s without exposing the Discord error', async (_case, fetchChannel) => {
+      const service = await connectedService(fetchChannel);
+      const result = service.sendToChannel('123', message);
+      await expect(result).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(result).rejects.not.toThrow(/Unknown Channel|Missing Permissions/);
+    });
   });
 });
