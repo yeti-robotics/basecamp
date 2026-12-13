@@ -51,8 +51,8 @@ it('rejects malformed JSON locally without exposing key material, then accepts a
   });
   fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
   expect(await screen.findByText('Connection verified.')).toBeVisible();
-  expect(save.mock.calls[0][0]).toBe('/api/integrations/google/test');
-  expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({
+  expect(save.mock.calls[0]?.[0]).toBe('/api/integrations/google/test');
+  expect(JSON.parse(save.mock.calls[0]?.[1].body)).toEqual({
     spreadsheetUrl: connected.spreadsheetUrl,
     credentials,
   });
@@ -78,6 +78,6 @@ it('resyncs only the selected historical season', async () => {
   fireEvent.change(screen.getByLabelText('Season'), { target: { value: '4' } });
   fireEvent.click(screen.getByRole('button', { name: 'Resync season' }));
   expect(await screen.findByText('Syncing…')).toBeVisible();
-  expect(sync.mock.calls[0][0]).toBe('/api/integrations/google/sync');
-  expect(JSON.parse(sync.mock.calls[0][1].body)).toEqual({ seasonId: 4 });
+  expect(sync.mock.calls[0]?.[0]).toBe('/api/integrations/google/sync');
+  expect(JSON.parse(sync.mock.calls[0]?.[1].body)).toEqual({ seasonId: 4 });
 });
