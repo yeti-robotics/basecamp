@@ -15,8 +15,8 @@ import {
   attendanceThroughDate,
   groupByUser,
   scheduledMeetingEvents,
+  visibleAttendance,
 } from './attendance-queries.js';
-import { visibleAttendance } from './attendance-records.service.js';
 
 type Member = Pick<
   typeof season_memberships.$inferSelect,

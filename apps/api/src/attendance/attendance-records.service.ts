@@ -26,6 +26,7 @@ import { TeamTimeZone } from '../database/team-time-zone.js';
 import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
+import { attendanceRecordColumns, recordedHours, visibleAttendance } from './attendance-queries.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
 // `normal` is reserved for rows created by signing in.
@@ -54,9 +55,6 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 
 type AttendanceRow = typeof attendance.$inferSelect;
 
-// Retain reversed outreach credits for audit history, but omit them from activity and exports.
-export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
-
 // Match AttendanceService.isStaleSession before applying either result limit.
 function sessionState(zone: string) {
   return sql<AttendanceRecord['session']>`case
@@ -68,33 +66,13 @@ function sessionState(zone: string) {
   end`;
 }
 
-const recordColumns = {
-  id: attendance.id,
-  userId: attendance.user_id,
-  memberName: user.name,
-  memberImage: user.image,
-  eventId: attendance.event_id,
-  eventName: events.name,
-  category: attendance.category,
-  status: attendance.status,
-  checkedInAt: attendance.checked_in_at,
-  checkedOutAt: attendance.checked_out_at,
-  edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
-};
-
 type RecordRow = Omit<AttendanceRecord<Date>, 'hours'>;
-
-function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
-  if (!checkedOutAt) return 0;
-  const hours = (checkedOutAt.getTime() - checkedInAt.getTime()) / 3_600_000;
-  return Math.max(0, Math.round(hours * 100) / 100);
-}
 
 function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
-    hours: hoursFor(row.checkedInAt, row.checkedOutAt),
+    hours: recordedHours(row.checkedInAt, row.checkedOutAt),
   };
 }
 
@@ -118,7 +96,12 @@ export class AttendanceRecordsService {
   ) {}
 
   private async columns() {
-    return { ...recordColumns, session: sessionState(await this.zones.get(this.database.db)) };
+    return {
+      ...attendanceRecordColumns,
+      memberImage: user.image,
+      eventId: attendance.event_id,
+      session: sessionState(await this.zones.get(this.database.db)),
+    };
   }
 
   async own(userId: string, page: number, category?: string): Promise<MeetingHistory<Date>> {
@@ -156,7 +139,7 @@ export class AttendanceRecordsService {
         hours:
           row.status === 'excused' || row.cancelled
             ? 0
-            : hoursFor(row.checkedInAt, row.checkedOutAt),
+            : recordedHours(row.checkedInAt, row.checkedOutAt),
       })),
       hasMore: rows.length > pageSize,
     };

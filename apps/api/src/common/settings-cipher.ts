@@ -9,11 +9,14 @@ export class SettingsCipher {
   private readonly encodedKey: string | undefined;
   private readonly context: Buffer;
 
-  constructor(encodedKey: string | undefined, purpose: 'bot' | 'oauth' | 'attendance-totp') {
+  constructor(
+    encodedKey: string | undefined,
+    purpose: 'bot' | 'oauth' | 'attendance-totp' | 'google',
+  ) {
     this.encodedKey = encodedKey;
     this.context = Buffer.from(
-      purpose === 'attendance-totp'
-        ? 'basecamp:attendance-totp:v1'
+      purpose === 'attendance-totp' || purpose === 'google'
+        ? `basecamp:${purpose}:v1`
         : `basecamp:discord-${purpose}:v1`,
     );
   }
