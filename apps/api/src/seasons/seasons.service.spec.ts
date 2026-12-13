@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../access/access.service.js';
+import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { SeasonsService } from './seasons.service.js';
 
 function query(rows: unknown[]) {
@@ -17,7 +18,7 @@ function query(rows: unknown[]) {
 }
 
 const database = { transaction: vi.fn(), select: vi.fn() };
-const authorization = { accessFor: vi.fn() };
+const authorization = { accessFor: vi.fn(), resolveAccess: vi.fn() };
 const bootstrap = { bootstrapDiscordIdForUser: vi.fn(), completeFirstSeasonInTransaction: vi.fn() };
 const season = {
   id: 4,
@@ -65,7 +66,10 @@ describe('SeasonsService', () => {
     authorization.accessFor.mockResolvedValue(
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
-    bootstrap.bootstrapDiscordIdForUser.mockResolvedValue(null);
+    authorization.resolveAccess.mockImplementation(async () => ({
+      permissions: await authorization.accessFor(),
+      bootstrapDiscordId: null,
+    }));
   });
 
   afterEach(() => vi.useRealTimers());
@@ -140,11 +144,25 @@ describe('SeasonsService', () => {
 
   it('allows an authorized first-admin bootstrap to create the season in the same transaction', async () => {
     const { tx } = transaction([]);
-    authorization.accessFor.mockResolvedValue(new Set(['season.bootstrap']));
-    bootstrap.bootstrapDiscordIdForUser.mockResolvedValue('123456789012345678');
+    database.select.mockReturnValueOnce(query([]));
+    bootstrap.bootstrapDiscordIdForUser
+      .mockResolvedValueOnce('123456789012345678')
+      .mockResolvedValue(null);
+    const realAuthorization = new SeasonAuthorizationService(
+      { db: database } as never,
+      bootstrap as never,
+      { get: async () => 'UTC' },
+    );
+    authorization.resolveAccess.mockImplementation(
+      realAuthorization.resolveAccess.bind(realAuthorization),
+    );
     await makeService().create(
       { startsOn: season.startsOn, endsOn: season.endsOn },
       'bootstrap-user',
+    );
+    expect(bootstrap.bootstrapDiscordIdForUser).toHaveBeenCalledExactlyOnceWith(
+      'bootstrap-user',
+      'seasons',
     );
     expect(bootstrap.completeFirstSeasonInTransaction).toHaveBeenCalledWith(
       tx,

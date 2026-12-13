@@ -33,6 +33,9 @@ export async function writeForm(
       refresh();
       return null;
     }
+    if (response.status === 503 && path === '/api/seasons' && method === 'POST') {
+      return 'Season creation is temporarily unavailable. Wait a minute and try again.';
+    }
     if ([400, 403, 404, 409].includes(response.status)) {
       const error = await response.json();
       if (typeof error?.message === 'string' && error.message) return error.message as string;

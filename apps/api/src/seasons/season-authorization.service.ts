@@ -20,14 +20,21 @@ export class SeasonAuthorizationService {
   ) {}
 
   async accessFor(userId: string): Promise<ReadonlySet<SeasonPermission>> {
+    return (await this.resolveAccess(userId, 'optional')).permissions;
+  }
+
+  async resolveAccess(userId: string, purpose: 'optional' | 'seasons') {
     const db = this.database.db;
     const seasonIds = await authorizationSeasonIds(db, await this.timeZone(db));
     const membership = await effectiveSeasonMembership(db, userId, seasonIds);
     const permissions = seasonPermissions(membership);
-    if (permissions.has('season.view')) return permissions;
+    if (permissions.has('season.view')) return { permissions, bootstrapDiscordId: null };
 
-    const canBootstrap = (await this.bootstrap.bootstrapDiscordIdForUser(userId)) !== null;
-    return canBootstrap ? seasonPermissions(membership, true) : permissions;
+    const bootstrapDiscordId = await this.bootstrap.bootstrapDiscordIdForUser(userId, purpose);
+    return {
+      permissions: bootstrapDiscordId ? seasonPermissions(membership, true) : permissions,
+      bootstrapDiscordId,
+    };
   }
 
   async allows(userId: string, permission: SeasonPermission): Promise<boolean> {

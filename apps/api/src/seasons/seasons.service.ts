@@ -64,7 +64,7 @@ export class SeasonsService {
   }
 
   async viewFor(userId: string): Promise<SeasonView> {
-    const access = await this.authorization.accessFor(userId);
+    const { permissions: access } = await this.authorization.resolveAccess(userId, 'seasons');
     if (!access.has('season.view'))
       throw new ForbiddenException('Season access is limited to Team Admins and Mentors');
     const seasonList = await this.list();
@@ -90,17 +90,13 @@ export class SeasonsService {
   }
 
   async create(input: SeasonInput, actorId: string): Promise<Season> {
-    const access = await this.authorization.accessFor(actorId);
-    const canBootstrap = access.has('season.bootstrap');
-    if (!access.has('team.manage') && !canBootstrap)
+    const { permissions, bootstrapDiscordId } = await this.authorization.resolveAccess(
+      actorId,
+      'seasons',
+    );
+    if (!permissions.has('team.manage') && !bootstrapDiscordId)
       throw new ForbiddenException('Team Admin access is required');
     const normalized = this.validate(input);
-    const bootstrapDiscordId = canBootstrap
-      ? await this.bootstrap.bootstrapDiscordIdForUser(actorId)
-      : null;
-    if (canBootstrap && !bootstrapDiscordId) {
-      throw new ForbiddenException('First-admin setup is no longer available');
-    }
 
     return this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
