@@ -8,7 +8,7 @@
     "lint": "turbo run lint",
     "format": "biome format --write .",
     "check-types": "turbo run check-types",
-    "test": "turbo run test",
+    "test": "node --test scripts/plan-release.test.mjs && turbo run test",
     "coverage:new": "pnpm test:coverage-helper && pnpm --filter @repo/attendance-code --filter @repo/contracts build && pnpm --filter api test:cov && pnpm --filter web test:cov && node scripts/check-new-code-coverage.cjs",
     "test:coverage-helper": "node --test scripts/check-new-code-coverage.test.cjs",
     "test:e2e": "bash e2e/run.sh"
@@ -17,6 +17,11 @@
     "@biomejs/biome": "^2.5.13",
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
+    "@semantic-release/commit-analyzer": "^13.0.1",
+    "@semantic-release/release-notes-generator": "^14.1.1",
+    "conventional-changelog-conventionalcommits": "9.3.1",
+    "semantic-release": "^25.0.9",
+    "semver": "^7.8.6",
     "turbo": "^2.10.4",
     "typescript": "5.9.2"
   },
