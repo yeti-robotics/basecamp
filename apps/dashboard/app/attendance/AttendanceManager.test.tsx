@@ -144,6 +144,26 @@ beforeEach(() => {
   global.fetch = vi.fn().mockResolvedValue(jsonResponse({})) as Mock;
 });
 
+it('shows credited hours for date markers and keeps exact timing for short visits', async () => {
+  const credit = attendanceRecord({
+    category: 'outreach',
+    status: 'manual',
+    checkedOutAt: signedIn.checkedInAt,
+    hours: 2.45,
+  });
+  const timed = attendanceRecord({
+    id: 2,
+    category: 'outreach',
+    checkedOutAt: '2026-11-05T21:30:59.000Z',
+    hours: 0.02,
+  });
+
+  await renderManager([credit, timed]);
+
+  expect(row('Ada Lovelace').getByText('2h 27m')).toBeInTheDocument();
+  expect(row('Ada Lovelace', 1).getByText('<1m')).toBeInTheDocument();
+});
+
 it('lists records with their hours, status, and missing sign-outs', async () => {
   await renderManager();
 
