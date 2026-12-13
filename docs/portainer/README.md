@@ -41,6 +41,8 @@ Expect confirmation that Discord OAuth settings were saved. In **Networks**, fin
 
 ## 4. Start Basecamp
 
+Only `setup.yaml` initializes the PostgreSQL roles. Use `run.yaml` with the volume created in step 2. Starting it on an empty volume will fail the database health check.
+
 1. Open **Stacks → basecamp → Editor**. Replace the setup YAML with [run.yaml](run.yaml) in the **same stack**. Keep the environment variables and the existing `postgres_data` volume. Click **Update the stack**.
 2. Wait for PostgreSQL, API and dashboard to become healthy. On the Docker host, check `curl -sSI http://127.0.0.1:3000/auth` using your chosen port. Enable the HTTPS route and check for `X-Robots-Tag: noindex, nofollow` on the public sign-in page.
 3. Sign in through Discord as the bootstrap user, complete your profile and create the first season under **Seasons**. Verify **Administration → Team time zone**. The default is `America/New_York`.
