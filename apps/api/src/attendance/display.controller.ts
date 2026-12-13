@@ -73,6 +73,7 @@ export class DisplayController {
     return response.set('Cache-Control', 'no-store').status(204).send();
   }
 
+  // The trusted facility display is the TOTP generator. See the device trust model in README.md.
   @Get('seed')
   async seed(@Req() request: Request, @Res() response: Response) {
     const expiresAt = await this.requireSession(request);

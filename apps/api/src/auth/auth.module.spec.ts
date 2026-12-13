@@ -219,6 +219,7 @@ describe('AuthModule', () => {
         baseURL: validSettings.BETTER_AUTH_URL,
         secret: validSettings.BETTER_AUTH_SECRET,
         database: { kind: 'drizzle-adapter' },
+        account: { encryptOAuthTokens: true, accountLinking: { disableImplicitLinking: true } },
         emailAndPassword: { enabled: false },
         socialProviders: {
           discord: {

@@ -17,6 +17,21 @@ const valid = {
 };
 
 describe('API environment schema', () => {
+  it('requires HTTPS for the production dashboard', () => {
+    const production = { ...valid, NODE_ENV: 'production' };
+    expect(envSchema.safeParse(production).success).toBe(false);
+    expect(
+      envSchema.safeParse({ ...production, BETTER_AUTH_URL: 'https://team.example.org' }).success,
+    ).toBe(true);
+  });
+
+  it.each(['loopback', '192.0.2.1, 10.0.0.0/24', '2001:db8::/64', ''])(
+    'allows a scoped proxy setting %s',
+    (value) => {
+      expect(envSchema.safeParse({ ...valid, ATTENDANCE_TRUSTED_PROXY: value }).success).toBe(true);
+    },
+  );
+
   it('defaults the port and coerces an explicitly configured port', () => {
     expect(envSchema.parse(valid).PORT).toBe(8000);
     expect(envSchema.parse({ ...valid, PORT: '3001' }).PORT).toBe(3001);
@@ -53,6 +68,14 @@ describe('API environment schema', () => {
     ['BETTER_AUTH_SECRET', 'short'],
     ['BETTER_AUTH_SECRET', '                                '],
     ['BETTER_AUTH_URL', ''],
+    ['BETTER_AUTH_URL', 'https://user:pass@team.example.org'],
+    ['BETTER_AUTH_URL', 'https://team.example.org/path'],
+    ['BETTER_AUTH_URL', 'https://team.example.org?query'],
+    ['BETTER_AUTH_URL', 'https://team.example.org#fragment'],
+    ['ATTENDANCE_TRUSTED_PROXY', '0.0.0.0/0'],
+    ['ATTENDANCE_TRUSTED_PROXY', 'loopback, ::/0'],
+    ['ATTENDANCE_TRUSTED_PROXY', '192.0.2.1/33'],
+    ['ATTENDANCE_TRUSTED_PROXY', 'true'],
     ['BETTER_AUTH_URL', 'ftp://auth.example.test'],
     ['BASECAMP_ENCRYPTION_KEY', 'not-base64'],
     ['BASECAMP_ENCRYPTION_KEY', Buffer.alloc(16, 1).toString('base64')],

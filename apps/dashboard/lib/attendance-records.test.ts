@@ -118,3 +118,9 @@ it('returns null when the API fails or is unreachable', async () => {
   await expect(getAttendanceRecords({})).resolves.toBeNull();
   expect(consoleError).toHaveBeenCalledWith('Failed to load attendance records:', error);
 });
+
+it('uses the saved zone for attendance filters and export on a short DST day', () => {
+  const query = recordQuery({ from: '2026-03-08', to: '2026-03-08' }, 'America/Los_Angeles');
+  expect(query.get('from')).toBe('2026-03-08T08:00:00.000Z');
+  expect(query.get('to')).toBe('2026-03-09T06:59:59.999Z');
+});

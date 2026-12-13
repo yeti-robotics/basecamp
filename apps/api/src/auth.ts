@@ -96,7 +96,11 @@ export function createAuth(
 
   const grants = new WeakMap<Request, LoginGrant>();
   const options: BetterAuthOptions = {
-    account: { accountLinking: { disableImplicitLinking: true } },
+    // Only browser POSTs can deliver a renewed cookie. The development-only
+    // customSession plugin replaces get-session with a GET-only endpoint.
+    session: { deferSessionRefresh: !localImpersonationEnabled },
+    advanced: { ipAddress: { ipAddressHeaders: ['x-basecamp-client-ip'] } },
+    account: { encryptOAuthTokens: true, accountLinking: { disableImplicitLinking: true } },
     baseURL,
     secret,
     database: drizzleAdapter(database, {

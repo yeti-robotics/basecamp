@@ -5,6 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
 import { discordServers } from './fixtures/discord-servers.js';
 
+// Playwright's direct API client does not send the browser Origin on empty writes.
+const writeOrigin = { headers: { origin: 'http://127.0.0.1:43170' } };
+
 async function signIn(
   page: Page,
   identity:
@@ -873,15 +876,23 @@ test('outreach signups enforce permissions and serialize the last available spot
     expect((await first.request.post('/api/outreach', { data: opportunity })).status()).toBe(403);
     expect((await first.request.get(`/api/outreach/${id}/participants`)).status()).toBe(403);
     const results = await Promise.all(
-      [first, second].map((student) => student.request.post(`/api/outreach/${id}/register`)),
+      [first, second].map((student) =>
+        student.request.post(`/api/outreach/${id}/register`, writeOrigin),
+      ),
     );
     expect(results.map((result) => result.status()).sort()).toEqual([201, 409]);
     const [winner, waiting] = results[0]?.ok() ? [first, second] : [second, first];
-    expect((await winner.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/register`, writeOrigin)).ok()).toBe(
+      true,
+    );
     const roster = await page.request.get(`/api/outreach/${id}/participants`);
     expect(await roster.json()).toHaveLength(1);
-    expect((await winner.request.post(`/api/outreach/${id}/withdraw`)).status()).toBe(409);
-    expect((await waiting.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
+    expect((await winner.request.post(`/api/outreach/${id}/withdraw`, writeOrigin)).status()).toBe(
+      409,
+    );
+    expect((await waiting.request.post(`/api/outreach/${id}/register`, writeOrigin)).status()).toBe(
+      409,
+    );
     const listing = await waiting.request.get('/api/outreach');
     expect((await listing.json()).opportunities).toContainEqual(
       expect.objectContaining({ id, capacity: 1, registeredCount: 1 }),
@@ -890,8 +901,10 @@ test('outreach signups enforce permissions and serialize the last available spot
     expect(await calendar.json()).toContainEqual(
       expect.objectContaining({ id, name: 'Community demo', eventType: 'outreach' }),
     );
-    expect((await page.request.post(`/api/outreach/${id}/cancel`)).ok()).toBe(true);
-    expect((await winner.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
+    expect((await page.request.post(`/api/outreach/${id}/cancel`, writeOrigin)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/register`, writeOrigin)).status()).toBe(
+      409,
+    );
   } finally {
     await first.close();
     await second.close();
@@ -971,8 +984,8 @@ test('an outreach spot transfers only when the named replacement accepts', async
     expect(pendingRoster[0].withdrawnAt).toBeNull();
     const outgoingId: string = pendingRoster[0].userId;
     const accept = `/api/outreach/${id}/swaps/${swap.id}/accept`;
-    expect((await outgoing.request.post(accept)).status()).toBe(403);
-    expect((await page.request.post(accept)).status()).toBe(403);
+    expect((await outgoing.request.post(accept, writeOrigin)).status()).toBe(403);
+    expect((await page.request.post(accept, writeOrigin)).status()).toBe(403);
     expect(
       (
         await page.request.post(
@@ -987,7 +1000,7 @@ test('an outreach spot transfers only when the named replacement accepts', async
     await showCommitments(incoming);
     await expect(incomingEvent.getByText('Registered', { exact: true })).toBeVisible();
     await expect(incomingEvent.getByText('0 of 1 spots available')).toBeVisible();
-    expect((await incoming.request.post(accept)).status()).toBe(409);
+    expect((await incoming.request.post(accept, writeOrigin)).status()).toBe(409);
     await outgoing.reload();
     await outgoing.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(outgoingEvent.getByText('Swap accepted')).toBeVisible();
@@ -1007,8 +1020,8 @@ test('an outreach spot transfers only when the named replacement accepts', async
     const { id: reverseId } = await reverse.json();
     const reversePath = `/api/outreach/${id}/swaps/${reverseId}`;
     const [accepted, cancelled] = await Promise.all([
-      outgoing.request.post(`${reversePath}/accept`),
-      incoming.request.post(`${reversePath}/cancel`),
+      outgoing.request.post(`${reversePath}/accept`, writeOrigin),
+      incoming.request.post(`${reversePath}/cancel`, writeOrigin),
     ]);
     expect([accepted.status(), cancelled.status()].sort()).toEqual([201, 409]);
     const finalRoster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
@@ -1849,7 +1862,8 @@ test('outreach mentorship protects the roster and respects a single-session swap
     const firstOffer = await student.request.post(swapPath, { data: swapData });
     expect(firstOffer.ok(), await firstOffer.text()).toBe(true);
     const { id: expiredId } = await firstOffer.json();
-    const acceptExpired = () => replacement.request.post(`${swapPath}/${expiredId}/accept`);
+    const acceptExpired = () =>
+      replacement.request.post(`${swapPath}/${expiredId}/accept`, writeOrigin);
 
     await page.getByRole('tab', { name: /Programs/ }).click();
     await page.getByRole('button', { name: program.name, exact: true }).click();
@@ -1885,7 +1899,10 @@ test('outreach mentorship protects the roster and respects a single-session swap
     await session.getByLabel('Replacement').selectOption(incoming.user.id);
     await session.getByRole('button', { name: 'Send swap request' }).click();
     await expect(swapPanels.getByText(/Waiting for .* to accept/)).toBeVisible();
-    const end = await page.request.post(`${path}/roster/${(await member.json()).id}/end`);
+    const end = await page.request.post(
+      `${path}/roster/${(await member.json()).id}/end`,
+      writeOrigin,
+    );
     expect(end.ok(), await end.text()).toBe(true);
     const offers = await (await replacement.request.get('/api/outreach')).json();
     const pending = offers.swaps.find(
@@ -1904,6 +1921,7 @@ test('outreach mentorship protects the roster and respects a single-session swap
     expect(await assigned(middle.id)).toEqual([roster.userId]);
     const accepted = await replacement.request.post(
       `/api/outreach/${middle.id}/swaps/${pending.id}/accept`,
+      writeOrigin,
     );
     expect(accepted.ok(), await accepted.text()).toBe(true);
     const moved = await page.request.post(`${path}/sessions/${first.id}`, {
@@ -2026,7 +2044,9 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
   expect(stage.status()).toBe(403);
   expect((await page.request.put(settings, { data: { policy: 'invite' } })).status()).toBe(403);
   expect((await page.request.post(invitations, { data: { discordId } })).status()).toBe(403);
-  expect((await page.request.delete(`${invitations}/${discordId}`)).status()).toBe(403);
+  expect((await page.request.delete(`${invitations}/${discordId}`, writeOrigin)).status()).toBe(
+    403,
+  );
 });
 
 // Switching policy revokes other sessions, including the rollover fixtures. Run this after tests that rely on seeded sessions.

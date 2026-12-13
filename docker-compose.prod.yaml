@@ -10,9 +10,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a hexadecimal database password}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init-postgres.sql:/docker-entrypoint-initdb.d/01-basecamp.sql:ro
+    configs:
+      - source: postgres_init
+        target: /docker-entrypoint-initdb.d/01-basecamp.sql
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "basecamp", "-d", "basecamp"]
+      # Use the service address so PostgreSQL requires password authentication.
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$${POSTGRES_PASSWORD}" psql -X -w -h postgres -U basecamp -d basecamp -c 'SELECT 1' >/dev/null
       interval: 5s
       timeout: 3s
       retries: 12
@@ -61,3 +66,15 @@ services:
 
 volumes:
   postgres_data:
+
+configs:
+  postgres_init:
+    # The official image runs this once on a fresh volume. Only the application
+    # role keeps a password. The operator still has local socket access.
+    content: |
+      \getenv app_password POSTGRES_PASSWORD
+      BEGIN;
+      CREATE ROLE basecamp LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
+      ALTER DATABASE basecamp OWNER TO basecamp;
+      ALTER ROLE postgres PASSWORD NULL;
+      COMMIT;
