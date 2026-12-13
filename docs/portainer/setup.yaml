@@ -33,7 +33,7 @@ services:
       DATABASE_URL: postgresql://basecamp:${POSTGRES_PASSWORD}@postgres:5432/basecamp
       BASECAMP_ENCRYPTION_KEY: ${BASECAMP_ENCRYPTION_KEY:?Generate a 32-byte base64 key}
     # Keep the operator commands available without starting the API before setup.
-    command: ["node", "-e", "setInterval(() => {}, 60000)"]
+    command: ["node", "--import", "./scripts/migrate.ts", "-e", "setInterval(() => {}, 60000)"]
 
 volumes:
   postgres_data:
