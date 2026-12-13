@@ -1,4 +1,4 @@
-FROM node:26.12.1-alpine AS base
+FROM node:26.15.0-alpine AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -33,7 +33,7 @@ RUN mkdir -p /runtime/usr/local/bin /runtime/usr/lib /runtime/lib /runtime/etc/s
     && chmod 1777 /runtime/tmp \
     && cp /usr/local/bin/node /runtime/usr/local/bin/ \
     && cp /lib/ld-musl-*.so.1 /runtime/lib/ \
-    && cp -L /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /runtime/usr/lib/ \
+    && cp -L /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /usr/lib/libatomic.so.1 /runtime/usr/lib/ \
     && cp /etc/ssl/certs/ca-certificates.crt /runtime/etc/ssl/certs/ \
     && cp /etc/passwd /etc/group /runtime/etc/
 
@@ -42,6 +42,8 @@ COPY --from=runtime-files /runtime/ /
 ENV NODE_ENV=production PATH=/usr/local/bin HOME=/tmp
 WORKDIR /app
 USER 1000:1000
+# Fail the build if the minimal filesystem is missing a Node dependency.
+RUN ["/usr/local/bin/node", "--version"]
 
 FROM runtime AS api
 ENV PORT=8000
