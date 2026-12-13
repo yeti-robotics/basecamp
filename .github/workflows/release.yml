@@ -52,10 +52,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$API:$TAG"
-          docker push "$WEBAPP:$TAG"
-          docker push "$API:latest"
-          docker push "$WEBAPP:latest"
+          # GHCR can accept the image manifest but reject the remaining
+          # manifests during package creation. Retry the same local image.
+          push_image() {
+            for delay in 5 15 30; do
+              docker push "$1" && return 0
+              echo "::warning::Push of $1 failed. Retrying in ${delay}s."
+              sleep "$delay"
+            done
+            docker push "$1"
+          }
+
+          push_image "$API:$TAG"
+          push_image "$WEBAPP:$TAG"
+          push_image "$API:latest"
+          push_image "$WEBAPP:latest"
 
       - name: Create GitHub release
         if: steps.plan.outputs.tag
