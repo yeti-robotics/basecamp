@@ -109,6 +109,20 @@ createServer(async (request, response) => {
           seasonId: null,
         });
     }
+    if (path === '/api/roster/seasons/99') return json(404, null);
+    if (path === '/api/roster/seasons/1') {
+      if (log.filter((entry) => entry.path === path).length === 1) return json(503, null);
+      return json(200, {
+        season: {
+          id: 1,
+          name: '2024–25',
+          startsOn: '2024-05-15',
+          endsOn: '2025-05-14',
+          readOnly: true,
+        },
+        members: [],
+      });
+    }
     if (path in streamingData) return json(200, streamingData[path]);
     return json(403, null);
   }
