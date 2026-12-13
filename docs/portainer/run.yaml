@@ -1,3 +1,4 @@
+# Run setup.yaml first. This stack requires its initialized postgres_data volume.
 services:
   postgres:
     image: postgres:17
@@ -8,9 +9,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a hexadecimal database password}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    configs:
-      - source: postgres_init
-        target: /docker-entrypoint-initdb.d/01-basecamp.sql
     healthcheck:
       # Use the service address so PostgreSQL requires password authentication.
       test:
@@ -59,15 +57,3 @@ services:
 
 volumes:
   postgres_data:
-
-configs:
-  postgres_init:
-    # The official image runs this once on a fresh volume. Only the application
-    # role keeps a password. The operator still has local socket access.
-    content: |
-      \getenv app_password POSTGRES_PASSWORD
-      BEGIN;
-      CREATE ROLE basecamp LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
-      ALTER DATABASE basecamp OWNER TO basecamp;
-      ALTER ROLE postgres PASSWORD NULL;
-      COMMIT;
