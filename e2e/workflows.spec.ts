@@ -725,6 +725,15 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
 });
 
+test('meeting removal protects existing attendance', async ({ page }) => {
+  await signIn(page, 'admin', { returnTo: '/events' });
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  const meeting = page.locator('[data-slot=card]').filter({ hasText: 'Progress excused meeting' });
+  await meeting.getByRole('button', { name: 'Added by mistake?' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(meeting.getByRole('alert')).toContainText('linked records');
+});
+
 test('a Team Admin previews and publishes a season meeting schedule', async ({
   page,
   browser,
@@ -810,6 +819,11 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   try {
     await signIn(mentor, 'mentor', { returnTo: '/events' });
     await expect(mentor.getByRole('button', { name: 'More event actions' })).toBeHidden();
+    const published = await mentor.request.get('/api/events');
+    const practice = (await published.json()).find(
+      (event: { name: string }) => event.name === 'Team practice',
+    );
+    expect((await mentor.request.delete(`/api/events/${practice.id}`)).status()).toBe(403);
     for (const path of ['/api/events/recurring/preview', '/api/events/recurring']) {
       expect((await mentor.request.post(path, { data: schedule })).status()).toBe(403);
     }
@@ -849,6 +863,18 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
       hourCategory: 'meeting',
     }),
   ]);
+
+  const practice = upcoming.locator('[data-slot=card]').filter({ hasText: 'Team practice' });
+  await practice.nth(1).getByRole('button', { name: 'Added by mistake?' }).click();
+  const confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toContainText('Cancel event');
+  await expect(confirmation.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await confirmation.getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(practice).toHaveCount(2);
+  const remaining = await page.request.get('/api/events');
+  expect(
+    (await remaining.json()).filter((event: { name: string }) => event.name === 'Team practice'),
+  ).toEqual([meetings[0], meetings[2]]);
 });
 
 test('outreach signups enforce permissions and serialize the last available spot', async ({

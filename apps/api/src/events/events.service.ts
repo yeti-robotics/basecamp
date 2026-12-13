@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -11,7 +12,7 @@ import type {
   PublishResult,
   TeamEvent,
 } from '@repo/contracts/events';
-import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { eventHourCategory, eventType } from '../database/schema/enums.js';
 import { events } from '../database/schema/events.js';
@@ -181,6 +182,36 @@ export class EventsService {
       .set({ ...update, updated_at: new Date() })
       .where(eq(events.id, id));
     return this.findById(id);
+  }
+
+  async removeMeeting(id: number, actorId: string) {
+    await this.requireTeamAdmin(actorId);
+    // Keep eligibility in the delete so a concurrent cancellation wins if it commits first.
+    try {
+      const [removed] = await this.database.db
+        .delete(events)
+        .where(
+          and(
+            eq(events.id, id),
+            inArray(events.event_type, ['meeting', 'extra_meeting']),
+            eq(events.status, 'scheduled'),
+            isNull(events.outreach_capacity),
+          ),
+        )
+        .returning({ id: events.id });
+      if (removed) return removed;
+    } catch (error) {
+      // PostgreSQL rejects linked records, including attendance added during confirmation.
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (cause && typeof cause === 'object' && 'code' in cause && cause.code === '23503') {
+        throw new ConflictException(
+          'This meeting has linked records and cannot be removed. Attendance and absence history must be preserved.',
+        );
+      }
+      throw error;
+    }
+    await this.findRawById(id);
+    throw new ConflictException('Only scheduled meetings can be removed.');
   }
 
   async cancel(id: number, actorId: string) {
