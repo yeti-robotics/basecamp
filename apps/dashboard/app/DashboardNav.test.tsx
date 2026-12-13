@@ -3,7 +3,11 @@ import { expect, it, vi } from 'vitest';
 import { DashboardNav } from './DashboardNav';
 
 let mockPathname = '/profile';
-vi.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
+const push = vi.fn();
+vi.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push }),
+}));
 vi.mock('./SignOutButton', () => ({ SignOutButton: () => null }));
 
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
@@ -80,14 +84,17 @@ it('filters search results using the same permissions as the sidebar', () => {
       {null}
     </DashboardNav>,
   );
-  const search = screen.getByRole('searchbox', { name: 'Find a page' });
+  fireEvent.click(screen.getByRole('button', { name: 'Find a page' }));
+  const search = screen.getByRole('combobox', { name: 'Find a page' });
   fireEvent.change(search, { target: { value: 'disco' } });
-  expect(screen.getByRole('status')).toHaveTextContent('No matching pages');
+  expect(screen.getByText('No matching pages')).toBeVisible();
   fireEvent.change(search, { target: { value: 'event' } });
-  expect(screen.getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/events');
+  fireEvent.click(screen.getByRole('option', { name: 'Calendar' }));
+  expect(push).toHaveBeenCalledWith('/events');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('clears search on collapse and route changes while keeping group preferences', () => {
+it('clears search on dismissal and route changes while keeping group preferences', () => {
   mockPathname = '/profile';
   const navigation = () => (
     <DashboardNav user={user} seasonAccess={access} hasOwnRosterMembership>
@@ -95,23 +102,20 @@ it('clears search on collapse and route changes while keeping group preferences'
     </DashboardNav>
   );
   const { rerender } = render(navigation());
-  const toggle = screen.getByRole('button', { name: 'Toggle navigation' });
-  const search = () => screen.getByRole('searchbox', { name: 'Find a page' });
+  const search = () => screen.getByRole('combobox', { name: 'Find a page' });
 
   fireEvent.click(screen.getByRole('button', { name: 'Membership' }));
+  fireEvent.keyDown(document, { key: 'k', metaKey: true });
   fireEvent.change(search(), { target: { value: 'events' } });
-  fireEvent.click(toggle);
-  fireEvent.click(toggle);
+  fireEvent.keyDown(search(), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
   expect(search()).toHaveValue('');
 
   fireEvent.change(search(), { target: { value: 'outreach' } });
   mockPathname = '/outreach';
   rerender(navigation());
-  expect(search()).toHaveValue('');
-
-  mockPathname = '/profile';
-  rerender(navigation());
-  expect(search()).toHaveValue('');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Membership' })).toHaveAttribute(
     'aria-expanded',
     'false',

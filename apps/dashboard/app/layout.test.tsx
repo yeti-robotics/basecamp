@@ -10,7 +10,10 @@ vi.mock('next/font/local', () => ({
   default: ({ variable }: { variable: string }) => ({ variable }),
 }));
 vi.mock('next/headers', () => ({ headers: vi.fn() }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock('../lib/auth', () => ({ getSession: vi.fn() }));
 vi.mock('./SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out of Basecamp</button>,

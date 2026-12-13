@@ -1,5 +1,6 @@
 'use client';
 
+import { Command } from 'cmdk';
 import {
   CalendarDays,
   CalendarRange,
@@ -14,12 +15,13 @@ import {
   ShieldCheck,
   UserRound,
   Users,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Collapsible } from 'radix-ui';
+import { usePathname, useRouter } from 'next/navigation';
+import { Collapsible, Dialog } from 'radix-ui';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import {
   Sidebar,
   SidebarContent,
@@ -347,13 +349,6 @@ function DashboardShell({
 }) {
   const { open, isMobile, setOpenMobile } = useSidebar();
   const [closedGroups, setClosedGroups] = useState(() => new Set<string>());
-  const [searchDraft, setSearchDraft] = useState<{ pathname: string; value: string }>();
-
-  // Clear the draft without remounting the sidebar or resetting its groups.
-  if (searchDraft && (searchDraft.pathname !== pathname || (!open && !isMobile))) {
-    setSearchDraft(undefined);
-  }
-  const search = searchDraft?.value ?? '';
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Dismiss the mobile drawer on route changes.
   useEffect(() => {
@@ -362,15 +357,6 @@ function DashboardShell({
 
   const { mainSections, accountSection } = visibleNavigation(seasonAccess, hasOwnRosterMembership);
   const visibleSections = [...mainSections, accountSection];
-  const query = search.trim().toLowerCase();
-  const results = query
-    ? visibleSections
-        .flatMap(({ items }) => linksIn(items))
-        .filter(({ label, keywords = [] }) =>
-          [label, ...keywords].some((term) => term.toLowerCase().includes(query)),
-        )
-    : [];
-
   function setGroupOpen(label: string, expanded: boolean) {
     setClosedGroups((closed) => {
       const next = new Set(closed);
@@ -405,53 +391,22 @@ function DashboardShell({
               <span className="truncate text-xs text-muted-foreground">YETI Robotics</span>
             </span>
           </Link>
-          <div className="relative group-data-[state=collapsed]/sidebar:hidden">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              aria-label="Find a page"
-              placeholder="Find a page"
-              value={search}
-              onChange={(event) => setSearchDraft({ pathname, value: event.target.value })}
-              className="h-10 pl-8 md:h-8"
-            />
-          </div>
+          {!isMobile && <PageSearch key={pathname} sections={visibleSections} />}
         </SidebarHeader>
         <SidebarContent>
           <nav aria-label="Dashboard">
-            {query ? (
-              <SidebarGroup>
-                {results.length ? (
-                  <SidebarMenu>
-                    {results.map((link) => (
-                      <SidebarMenuItem key={link.href}>
-                        <NavigationLink link={link} pathname={pathname} />
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                ) : (
-                  <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
-                    No matching pages
-                  </p>
-                )}
-              </SidebarGroup>
-            ) : (
-              mainSections.map((section) => (
-                <NavigationSection
-                  key={section.label}
-                  section={section}
-                  pathname={pathname}
-                  closedGroups={closedGroups}
-                  setGroupOpen={setGroupOpen}
-                />
-              ))
-            )}
+            {mainSections.map((section) => (
+              <NavigationSection
+                key={section.label}
+                section={section}
+                pathname={pathname}
+                closedGroups={closedGroups}
+                setGroupOpen={setGroupOpen}
+              />
+            ))}
           </nav>
         </SidebarContent>
-        {!query && accountSection.items.length > 0 && (
+        {accountSection.items.length > 0 && (
           <SidebarFooter className="border-t border-sidebar-border p-0">
             <nav aria-label="Account">
               <NavigationSection
@@ -480,6 +435,7 @@ function DashboardShell({
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />
             <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
             <PageBreadcrumb sections={visibleSections} pathname={pathname} />
+            {isMobile && <PageSearch key={pathname} sections={visibleSections} />}
           </header>
         </div>
         {children}
@@ -508,5 +464,110 @@ function PageBreadcrumb({ sections, pathname }: { sections: NavSection[]; pathna
     </nav>
   ) : (
     <span className="text-sm font-medium">Basecamp</span>
+  );
+}
+
+function PageSearch({ sections }: { sections: NavSection[] }) {
+  const router = useRouter();
+  const { isMobile, open: sidebarOpen } = useSidebar();
+  const [open, setOpen] = useState(false);
+  const [shortcut, setShortcut] = useState('Ctrl K');
+  const iconOnly = isMobile || !sidebarOpen;
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut('⌘ K');
+
+    function handleShortcut(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== 'k' ||
+        event.altKey ||
+        event.shiftKey ||
+        event.defaultPrevented ||
+        event.isComposing
+      )
+        return;
+      if (!open && document.querySelector('[role="dialog"][data-state="open"]')) return;
+      event.preventDefault();
+      if (!event.repeat) setOpen((current) => !current);
+    }
+
+    document.addEventListener('keydown', handleShortcut);
+    return () => document.removeEventListener('keydown', handleShortcut);
+  }, [open]);
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <Button
+          type="button"
+          aria-label="Find a page"
+          aria-keyshortcuts="Meta+K Control+K"
+          title="Find a page"
+          variant={iconOnly ? 'ghost' : 'outline'}
+          size={iconOnly ? 'icon' : 'default'}
+          className={isMobile ? 'ml-auto size-11' : 'w-full gap-2 text-muted-foreground'}
+        >
+          <Search aria-hidden="true" />
+          {!iconOnly && (
+            <>
+              Find a page
+              <kbd className="ml-auto rounded border px-1.5 font-sans text-xs">{shortcut}</kbd>
+            </>
+          )}
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 supports-backdrop-filter:backdrop-blur-xs" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl md:top-[15dvh]"
+        >
+          <Dialog.Title className="sr-only">Find a page</Dialog.Title>
+          <Command label="Find a page" loop>
+            <div className="flex items-center gap-3 border-b pr-1 pl-4">
+              <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <Command.Input
+                placeholder="Find a page"
+                className="h-13 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
+              />
+              <Dialog.Close asChild>
+                <Button variant="ghost" size="icon" className="size-11" aria-label="Close search">
+                  <X aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+            <Command.List className="max-h-[min(45dvh,24rem)] overflow-y-auto overscroll-contain p-1.5 md:max-h-[min(65dvh,24rem)]">
+              <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
+                No matching pages
+              </Command.Empty>
+              {sections.map(({ label, items }) => (
+                <Command.Group
+                  key={label}
+                  heading={label}
+                  className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
+                >
+                  {linksIn(items).map(({ href, label, icon: Icon, keywords }) => (
+                    <Command.Item
+                      key={href}
+                      value={label}
+                      keywords={keywords}
+                      onSelect={() => {
+                        setOpen(false);
+                        router.push(href);
+                      }}
+                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm aria-selected:bg-yeti-blue/15 aria-selected:text-yeti-blue md:min-h-9"
+                    >
+                      <Icon aria-hidden="true" className="size-4" />
+                      {label}
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              ))}
+            </Command.List>
+          </Command>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
