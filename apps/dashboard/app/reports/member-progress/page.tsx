@@ -3,6 +3,7 @@ import { meetingDateTime } from '@/lib/absence-requests';
 import { getMemberProgress, getPendingAbsenceRequests, type Progress } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { ProgressTable } from './ProgressTable';
 import { ReviewAbsence } from './ReviewAbsence';
 
@@ -56,6 +57,7 @@ function PendingRequests({
   members: Progress[];
 }) {
   const pending = use(data);
+  const teamZone = use(getTeamTimeZone());
   const standings = new Map(members.map((member) => [member.id, member.behind]));
   return (
     <section
@@ -81,7 +83,7 @@ function PendingRequests({
                 <div className="min-w-0">
                   <p className="font-medium">{request.preferredName?.trim() || request.name}</p>
                   <p className="text-sm text-muted-foreground">
-                    {request.eventName} · {meetingDateTime(request)}
+                    {request.eventName} · {meetingDateTime(request, teamZone)}
                   </p>
                   {behind !== undefined && (
                     <p className="text-sm">{behind ? formatBehind(behind) : 'On track'}</p>

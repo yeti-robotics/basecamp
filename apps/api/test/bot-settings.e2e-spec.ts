@@ -25,7 +25,6 @@ describe('Bot settings API (e2e)', () => {
     'ATTENDANCE_TOTP_SECRET',
     'BASECAMP_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
-    'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
   ];
@@ -40,7 +39,6 @@ describe('Bot settings API (e2e)', () => {
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
-      BASECAMP_TIME_ZONE: 'America/New_York',
       DISCORD_DEVELOPMENT_GUILD_ID: '',
       PORT: '8000',
     });
@@ -90,7 +88,6 @@ describe('Bot settings API (e2e)', () => {
           BETTER_AUTH_URL: 'http://localhost:3000',
           ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
           BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
-          BASECAMP_TIME_ZONE: 'America/New_York',
         }),
       )
       .compile();

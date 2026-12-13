@@ -38,8 +38,9 @@ import { type OutreachView, outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
 import type { Season } from '@/lib/seasons';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { eventLabels, hourLabels } from './events/calendar-utils';
 import { EventTimeZone } from './events/EventTimeZone';
 import { OpportunityForm } from './outreach/OpportunityForm';
@@ -61,12 +62,12 @@ type EventForm = Omit<EventInput, 'seasonId' | 'description'> & {
   description: string;
 };
 
-const emptyForm = (seasonId: string): EventForm => ({
+const emptyForm = (teamZone: string, seasonId: string): EventForm => ({
   seasonId,
   name: '',
   description: '',
   location: '',
-  timeZone: TEAM_TIME_ZONE,
+  timeZone: teamZone,
   startsAt: '',
   endsAt: '',
   eventType: 'meeting',
@@ -133,9 +134,10 @@ function EventCard({
   onEdit: () => void;
   onCancel: () => void;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const [confirming, setConfirming] = useState(false);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
-  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const timeZone = event.timeZone ?? teamZone;
   const eventDate = eventDateByZone(timeZone);
   const eventTime = eventTimeByZone(timeZone);
 
@@ -229,6 +231,7 @@ export function EventsList({
   heading?: ReactNode;
   children?: ReactNode;
 }) {
+  const { teamZone } = useTeamTimeZone();
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -255,7 +258,7 @@ export function EventsList({
     const currentSeasonId =
       seasons.find((season) => season.period === 'current')?.id ?? seasons[0]?.id;
     setEditingId(null);
-    form.reset(emptyForm(String(currentSeasonId ?? '')), { keepDefaultValues: true });
+    form.reset(emptyForm(teamZone, String(currentSeasonId ?? '')), { keepDefaultValues: true });
     setError('');
     setShowForm(true);
   }
@@ -268,9 +271,9 @@ export function EventsList({
         name: event.name,
         description: event.description ?? '',
         location: event.location,
-        timeZone: event.timeZone ?? TEAM_TIME_ZONE,
-        startsAt: toLocalDateTimeInput(event.startsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
-        endsAt: toLocalDateTimeInput(event.endsAt, 16, event.timeZone ?? TEAM_TIME_ZONE),
+        timeZone: event.timeZone ?? teamZone,
+        startsAt: toLocalDateTimeInput(event.startsAt, 16, event.timeZone ?? teamZone),
+        endsAt: toLocalDateTimeInput(event.endsAt, 16, event.timeZone ?? teamZone),
         eventType: event.eventType,
         hourCategory: event.hourCategory,
       },
@@ -296,7 +299,7 @@ export function EventsList({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...draft,
-          timeZone: draft.timeZone === TEAM_TIME_ZONE ? null : draft.timeZone,
+          timeZone: draft.timeZone === teamZone ? null : draft.timeZone,
           seasonId: Number(draft.seasonId),
           description: draft.description.trim() || null,
           startsAt: teamTimeToIso(draft.startsAt, draft.timeZone, original?.startsAt),
@@ -444,8 +447,9 @@ function useEventForm({
   onSave: (draft: EventForm) => void;
   onError: (message: string) => void;
 }) {
+  const { teamZone } = useTeamTimeZone();
   return useForm({
-    defaultValues: emptyForm(''),
+    defaultValues: emptyForm(teamZone, ''),
     onSubmit: ({ value }) => {
       if (pending) return;
       if (!isCompleteLocalDateTime(value.startsAt) || !isCompleteLocalDateTime(value.endsAt)) {

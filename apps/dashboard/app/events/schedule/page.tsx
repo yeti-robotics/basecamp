@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { requireMember } from '@/lib/require-member';
 import { getSeasons } from '@/lib/seasons';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { getTeamDateKey } from '../calendar-utils';
 import { MeetingScheduleForm } from './MeetingScheduleForm';
 
@@ -12,7 +13,6 @@ export default async function SchedulePage() {
   await requireMember();
   const result = await getSeasons();
   const view = result.status === 'ok' ? result.view : null;
-  const today = getTeamDateKey(Date.now());
   return (
     <main id="main-content" tabIndex={-1} className="dashboard-page space-y-7 [&>*]:max-w-4xl">
       <Link
@@ -25,7 +25,7 @@ export default async function SchedulePage() {
         <MeetingScheduleForm
           seasons={view.seasons}
           preferredSeasonId={view.currentSeasonId}
-          today={today}
+          today={getTeamDateKey(Date.now(), await getTeamTimeZone())}
         />
       ) : (
         <div className="space-y-4">

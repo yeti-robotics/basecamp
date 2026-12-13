@@ -1,7 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
-  "globalEnv": ["BASECAMP_TIME_ZONE"],
 
   "tasks": {
     "build": {

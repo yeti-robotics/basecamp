@@ -33,7 +33,6 @@ services:
       BASECAMP_ENCRYPTION_KEY: ${BASECAMP_ENCRYPTION_KEY:?Generate a 32-byte base64 key}
       ATTENDANCE_TOTP_SECRET: ${ATTENDANCE_TOTP_SECRET:?Generate a Base32 seed}
       ATTENDANCE_TRUSTED_PROXY: ${ATTENDANCE_TRUSTED_PROXY:-}
-      BASECAMP_TIME_ZONE: ${BASECAMP_TIME_ZONE:?Set the team time zone}
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: ${BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/health').then(r => process.exit(r.ok ? 0 : 1))"]
@@ -46,8 +45,6 @@ services:
     build:
       context: .
       target: dashboard
-      args:
-        BASECAMP_TIME_ZONE: ${BASECAMP_TIME_ZONE:?Set the team time zone}
     init: true
     restart: unless-stopped
     depends_on:

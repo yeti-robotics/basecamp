@@ -16,8 +16,8 @@ import { Input } from '@/components/ui/input';
 import { useHydrated } from '@/hooks/use-hydrated';
 import type { Season } from '@/lib/seasons';
 import { stringField } from '@/lib/submit-form';
-import { zoneLabel, zoneName } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { type MeetingPreview, SchedulePreview, SchedulePublished } from './SchedulePreview';
 
 type WeeklyTime = Time & { id: number };
@@ -88,6 +88,7 @@ function isCompletePeriod(period: Period, season: Season) {
 }
 
 function PeriodWeeklySummary({ times }: { times: WeeklyTime[] }) {
+  const { zoneLabel } = useTeamTimeZone();
   return (
     <ul className="space-y-2 border-t pt-3 text-sm">
       {times.map((time) => (
@@ -186,6 +187,7 @@ function WeeklyTimeFields({
   onRemove?: () => void;
   attempted: boolean;
 }) {
+  const { zoneLabel } = useTeamTimeZone();
   const id = useId();
   const missingDays = attempted && time.days.length === 0;
   const invalidEnd = attempted && time.endsAt === time.startsAt;
@@ -592,6 +594,7 @@ export function MeetingScheduleForm({
   preferredSeasonId: number | null;
   today: string;
 }) {
+  const { zoneName } = useTeamTimeZone();
   const initialSeason = seasons.find((item) => item.id === preferredSeasonId) ?? seasons[0]!;
   const nextId = useRef(2);
   function suggestedStart(item: Season) {

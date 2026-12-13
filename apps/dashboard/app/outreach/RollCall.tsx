@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import { formatOutreachDate, type OutreachOpportunity, writeOutreach } from '@/lib/outreach';
 import { stringField } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
@@ -19,6 +19,7 @@ type Props = {
 };
 
 export function RollCall({ session, ended, onSaved }: Props) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const query = useOpportunityPanel(session.id, 'roll');
   const roll = query.data;
   const { run, pending, error } = useOutreachAction();
@@ -78,7 +79,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
                   · {entry.before?.outcome ?? 'unmarked'} → {entry.after?.outcome ?? 'unmarked'}
                 </p>
                 <p className="text-muted-foreground">
-                  {formatOutreachDate(entry.createdAt)} {zoneLabel} ·{' '}
+                  {formatOutreachDate(entry.createdAt, teamZone)} {zoneLabel} ·{' '}
                   {entry.actorName ?? 'Former staff member'}
                   {entry.reason && ` · ${entry.reason}`}
                 </p>
@@ -99,6 +100,7 @@ type EditorProps = Pick<Props, 'session' | 'ended'> & {
 };
 
 function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const initialRows: Participant[] = roll.participants;
   const originals = new Map(roll.participants.map((r) => [r.userId, r]));
   const form = useForm({
@@ -323,7 +325,7 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         )}
         <p className="text-muted-foreground">
           {ended
-            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt, session.timeZone ?? TEAM_TIME_ZONE)} to ${formatOutreachDate(session.endsAt, session.timeZone ?? TEAM_TIME_ZONE)} ${session.timeZone ?? zoneLabel}, except for individual time adjustments.`
+            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt, session.timeZone ?? teamZone)} to ${formatOutreachDate(session.endsAt, session.timeZone ?? teamZone)} ${session.timeZone ?? zoneLabel}, except for individual time adjustments.`
             : 'Hours can be approved after the session ends.'}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -352,8 +354,9 @@ function ParticipantRow({
   onChange: (patch: Partial<Participant>) => void;
   onRemove: () => void;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   function updateTime(field: 'checkedInAt' | 'checkedOutAt', input: HTMLInputElement) {
-    const zone = session.timeZone ?? TEAM_TIME_ZONE;
+    const zone = session.timeZone ?? teamZone;
     try {
       onChange({ [field]: input.value ? teamTimeToIso(input.value, zone) : null });
       input.setCustomValidity('');
@@ -413,7 +416,7 @@ function ParticipantRow({
                   defaultValue={toLocalDateTimeInput(
                     row[key] ?? fallback,
                     23,
-                    session.timeZone ?? TEAM_TIME_ZONE,
+                    session.timeZone ?? teamZone,
                   )}
                   onChange={(e) => updateTime(key, e.currentTarget)}
                 />

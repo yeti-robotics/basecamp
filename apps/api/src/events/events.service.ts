@@ -135,7 +135,7 @@ export class EventsService {
       .limit(1);
     if (!season) throw new NotFoundException('Season not found');
 
-    const plan = expandMeetingSchedule(details, season, this.authorization.timeZone());
+    const plan = expandMeetingSchedule(details, season, await this.authorization.timeZone(db));
     const first = plan.meetings[0]!;
     const last = plan.meetings.at(-1)!;
 

@@ -1,14 +1,13 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, gt, gte, lte } from 'drizzle-orm';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
-
 import { AccessService } from '../access/access.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { attendance, attendanceAudit } from '../database/schema/attendance.js';
 import { user } from '../database/schema/auth.js';
 import { events } from '../database/schema/events.js';
 import { season_memberships, seasons } from '../database/schema/seasons.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import { RosterService } from '../roster/roster.service.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
@@ -47,7 +46,7 @@ export class AttendanceService {
     private readonly access: AccessService,
     private readonly seasonAuthorization: SeasonAuthorizationService,
     private readonly roster: RosterService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   public signInWithCode(discordId: string, code: string): ResultAsync<void, Error> {
@@ -165,10 +164,11 @@ export class AttendanceService {
     actorUserId?: string,
   ): ResultAsync<void, Error> {
     return this.attendanceRepository.withUserTransition(userId, async (tx) => {
-      await this.assertEligibleUserId(tx, userId, checkedInAt);
+      const zone = await this.zones.get(tx);
+      await this.assertEligibleUserId(tx, zone, userId, checkedInAt);
       const last = await this.attendanceRepository.readLast(tx, userId);
       if (last?.checkedOutAt === null) {
-        const stale = this.isStaleSession(new Date(last.checkedInAt), checkedInAt);
+        const stale = this.isStaleSession(zone, new Date(last.checkedInAt), checkedInAt);
         if (!stale) throw new Error('User is already signed in');
         const credited = await this.attendanceRepository.updateRecordInTransaction(
           tx,
@@ -213,7 +213,8 @@ export class AttendanceService {
   ): ResultAsync<void, Error> {
     return this.attendanceRepository
       .withUserTransition(userId, async (tx) => {
-        await this.assertEligibleUserId(tx, userId, now);
+        const zone = await this.zones.get(tx);
+        await this.assertEligibleUserId(tx, zone, userId, now);
         const last = await this.attendanceRepository.readLast(tx, userId);
         if (!last) throw new Error('User was not signed out because they have not signed in yet');
         if (updates.checkedOutAt != null && last.checkedOutAt !== null) {
@@ -222,7 +223,7 @@ export class AttendanceService {
         const closing = updates.checkedOutAt != null;
         let appliedUpdates = updates;
         if (closing && applyMissedCheckoutCredit) {
-          const stale = this.isStaleSession(new Date(last.checkedInAt), now);
+          const stale = this.isStaleSession(zone, new Date(last.checkedInAt), now);
           if (stale) {
             appliedUpdates = { ...updates, checkedOutAt: missedCheckoutTime(last.checkedInAt) };
           }
@@ -289,6 +290,7 @@ export class AttendanceService {
 
   private async assertEligibleUserId(
     tx: AttendanceTransaction,
+    zone: string,
     userId: string,
     now: Date,
   ): Promise<void> {
@@ -299,7 +301,7 @@ export class AttendanceService {
       .limit(1);
     if (!account || account.banned) throw new Error('Account is suspended');
 
-    const localToday = localDateInTimeZone(now, this.configuredTimeZone());
+    const localToday = localDateInTimeZone(now, zone);
     const [currentSeason] = await tx
       .select({ id: seasons.id })
       .from(seasons)
@@ -322,10 +324,6 @@ export class AttendanceService {
     this.assertMembershipEligible(membership, now);
   }
 
-  private configuredTimeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
-  }
-
   private assertMembershipEligible(
     membership: typeof season_memberships.$inferSelect | null | undefined,
     now: Date,
@@ -343,8 +341,7 @@ export class AttendanceService {
     }
   }
 
-  private isStaleSession(signInTime: Date, now: Date): boolean {
-    const zone = this.configuredTimeZone();
+  private isStaleSession(zone: string, signInTime: Date, now: Date) {
     return (
       now.getTime() - signInTime.getTime() > STALE_SIGNIN_MIN_HOURS_MS &&
       localDateInTimeZone(signInTime, zone) !== localDateInTimeZone(now, zone)

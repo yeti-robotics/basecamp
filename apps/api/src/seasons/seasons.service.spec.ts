@@ -1,5 +1,4 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../access/access.service.js';
 import { SeasonsService } from './seasons.service.js';
@@ -32,7 +31,7 @@ const access = { assertTeamAdmin: vi.fn(), assertEffectiveAdminRemains: vi.fn() 
 function makeService(adminAccess = access as unknown as AccessService) {
   return new SeasonsService(
     { db: database } as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/New_York' }),
+    { get: async () => 'America/New_York' },
     authorization as never,
     bootstrap as never,
     adminAccess,
@@ -165,7 +164,7 @@ describe('SeasonsService', () => {
       admitted: true,
     };
     const { tx } = transaction();
-    const adminAccess = new AccessService({ db: database } as never, new ConfigService());
+    const adminAccess = new AccessService({ db: database } as never, { get: async () => 'UTC' });
     tx.select
       .mockReturnValueOnce(query([{ banned: false }]))
       .mockReturnValueOnce(query([previous]))
@@ -191,7 +190,7 @@ describe('SeasonsService', () => {
         admitted: true,
       };
       const { tx, returning } = transaction([], emptySeason);
-      const adminAccess = new AccessService({ db: database } as never, new ConfigService());
+      const adminAccess = new AccessService({ db: database } as never, { get: async () => 'UTC' });
       tx.select
         .mockReturnValueOnce(query([{ banned: false }]))
         .mockReturnValueOnce(query([previous]))

@@ -1,3 +1,8 @@
+vi.mock('@/lib/team-time-zone-server', () => {
+  const zone = Promise.resolve('America/New_York');
+  return { getTeamTimeZone: () => zone };
+});
+
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';

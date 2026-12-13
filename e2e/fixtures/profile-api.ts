@@ -68,6 +68,7 @@ createServer(async (request, response) => {
   if (request.url === '/health') return json(200, 'ok');
   const cookies = request.headers.cookie?.split(/;\s*/) ?? [];
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+  if (path === '/api/access/time-zone') return json(200, { timeZone: 'America/New_York' });
   const run = cookies.find((cookie) => cookie.startsWith('stream-run='));
   if (run && cookies.includes('better-auth.session_token=stream')) {
     const log = timings.get(run) ?? [];

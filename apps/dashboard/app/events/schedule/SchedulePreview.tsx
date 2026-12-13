@@ -13,7 +13,8 @@ import {
 import Link from 'next/link';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 
 export type { MeetingPreview } from '@repo/contracts/events';
 
@@ -24,8 +25,7 @@ type TimelineEntry =
   | { date: string; kind: 'break'; item: ScheduleBreak };
 
 const buttonStyle = 'min-h-11 motion-reduce:transition-none';
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: TEAM_TIME_ZONE,
+const clock = dateFormatterByZone('en-US', {
   hour: 'numeric',
   minute: '2-digit',
 });
@@ -143,6 +143,7 @@ export function SchedulePreview({
   onPublish: () => void;
   onEdit: () => void;
 }) {
+  const { teamZone, zoneName } = useTeamTimeZone();
   const heading = useScheduleHeading();
   const { months, periods, scheduled } = useMemo(() => groupSchedule(preview), [preview]);
   const pendingCount = preview.meetings.length - scheduled;
@@ -276,8 +277,8 @@ export function SchedulePreview({
                         </time>
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                           <span className="text-muted-foreground tabular-nums">
-                            {clock.format(new Date(meeting.startsAt))} –{' '}
-                            {clock.format(new Date(meeting.endsAt))}
+                            {clock(teamZone).format(new Date(meeting.startsAt))} –{' '}
+                            {clock(teamZone).format(new Date(meeting.endsAt))}
                           </span>
                           {scheduled > 0 && (
                             <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">

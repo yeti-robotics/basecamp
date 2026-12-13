@@ -12,3 +12,4 @@ export * from './programs.js';
 export * from './requirements.js';
 export * from './roster-audit.js';
 export * from './seasons.js';
+export * from './team-settings.js';

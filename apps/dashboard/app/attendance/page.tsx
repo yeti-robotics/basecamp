@@ -6,6 +6,7 @@ import {
   recordQuery,
 } from '@/lib/attendance-records';
 import { requireMember } from '@/lib/require-member';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { AttendanceManager } from './AttendanceManager';
 
 export const metadata = { title: 'Attendance | Basecamp' };
@@ -29,10 +30,11 @@ export default async function AttendancePage({
     status: typeof params.status === 'string' ? params.status : undefined,
   };
 
-  const result = await getAttendanceRecords(search);
+  const zone = await getTeamTimeZone();
+  const result = await getAttendanceRecords(search, zone);
 
   // Use the same normalized filters for the attendance export.
-  const exportQuery = recordQuery(search).toString();
+  const exportQuery = recordQuery(search, zone).toString();
 
   return (
     <div className="min-h-svh bg-background text-foreground">

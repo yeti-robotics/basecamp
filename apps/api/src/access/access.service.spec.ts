@@ -1,5 +1,4 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from './access.service.js';
@@ -28,10 +27,7 @@ function mockTransaction<T>(tx: T) {
 }
 
 function makeService() {
-  return new AccessService(
-    database as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/Los_Angeles' }),
-  );
+  return new AccessService(database as never, { get: async () => 'America/Los_Angeles' });
 }
 
 function makeAuthorizedService() {

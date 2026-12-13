@@ -10,14 +10,15 @@ import { Button } from '@/components/ui/button';
 import { chronologicalEvents, formatOutreachDate, type OutreachView } from '@/lib/outreach';
 import type { OutreachResult } from '@/lib/outreach-server';
 import { missingAttendance, type Program, type ProgramsView, programUrl } from '@/lib/programs';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { ProgramAttendance } from './ProgramAttendance';
 import { ProgramForm, panelStyle, Roster } from './ProgramForms';
 import { ProgramSchedule } from './ProgramSchedule';
 import { ProgramTotals } from './ProgramTotals';
 
 const types = { school: 'School program', mentorship: 'Team mentorship', other: 'Other' };
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: TEAM_TIME_ZONE });
+const today = dateFormatterByZone('en-CA', {});
 
 function ProgramInfo({ program }: { program: Program }) {
   return (
@@ -55,6 +56,7 @@ export function Programs({
   result: OutreachResult<ProgramsView>;
   initialTab: 'Attendance' | 'Schedule';
 }) {
+  const { teamZone } = useTeamTimeZone();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<string>(initialTab);
@@ -161,7 +163,7 @@ export function Programs({
                 program={program}
                 data={data}
                 refresh={refresh}
-                today={today.format(new Date(now))}
+                today={today(teamZone).format(new Date(now))}
               />
             </Tabs.Content>
             <Tabs.Content value="Attendance">
@@ -195,6 +197,7 @@ function ProgramDirectory({
   create: () => void;
   open: (id: number, tab: 'Schedule' | 'Attendance') => void;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const missing = new Map<number, number>();
   if (view.canManage) {
     for (const event of missingAttendance(chronological, data.marks, now)) {
@@ -256,7 +259,7 @@ function ProgramDirectory({
                 {next ? (
                   <>
                     <p className="font-medium">
-                      Next · {formatOutreachDate(next.startsAt)} {zoneLabel}
+                      Next · {formatOutreachDate(next.startsAt, teamZone)} {zoneLabel}
                     </p>
                     <span className="text-muted-foreground">
                       {needed > 0

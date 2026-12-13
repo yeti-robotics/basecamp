@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { type SeasonInput, seasonDates } from '@repo/contracts/forms';
 import type { Season, SeasonView } from '@repo/contracts/seasons';
 import { and, eq, gte, lte, ne, sql } from 'drizzle-orm';
@@ -14,6 +13,7 @@ import { authorizationLock } from '../access/authorization-lock.js';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { rosterAudit, seasons } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import { ensureDefaultSet } from './requirements.js';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { defaultSeasonDates, isCurrentSeason } from './season-dates.js';
@@ -38,7 +38,7 @@ function addDays(date: string, days: number): string {
 export class SeasonsService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly authorization: SeasonAuthorizationService,
     private readonly bootstrap: BootstrapService,
     private readonly access: AccessService,
@@ -74,7 +74,7 @@ export class SeasonsService {
     if (!access.has('season.view'))
       throw new ForbiddenException('Season access is limited to Team Admins and Mentors');
     const seasonList = await this.list();
-    const localToday = localDateInTimeZone(new Date(), this.timeZone());
+    const localToday = localDateInTimeZone(new Date(), await this.zones.get(this.database.db));
     const currentSeason = seasonList.find((season) => isCurrentSeason(season, localToday));
     return {
       seasons: seasonList.map((season) => ({
@@ -116,7 +116,7 @@ export class SeasonsService {
       await this.assertNoOverlap(tx, normalized);
       const [created] = await tx
         .insert(seasons)
-        .values(this.dateColumns(normalized))
+        .values(this.dateColumns(normalized, await this.zones.get(tx)))
         .returning(seasonColumns);
       if (!created) throw new Error('Season insert did not return a row');
       if (bootstrapDiscordId) {
@@ -160,7 +160,7 @@ export class SeasonsService {
       await this.assertNoOverlap(tx, normalized, id);
       const [updated] = await tx
         .update(seasons)
-        .set(this.dateColumns(normalized))
+        .set(this.dateColumns(normalized, await this.zones.get(tx)))
         .where(eq(seasons.id, id))
         .returning(seasonColumns);
       if (!updated) throw new NotFoundException('Season not found');
@@ -177,8 +177,7 @@ export class SeasonsService {
     });
   }
 
-  private dateColumns({ startsOn, endsOn }: SeasonInput) {
-    const zone = this.timeZone();
+  private dateColumns({ startsOn, endsOn }: SeasonInput, zone: string) {
     return {
       starts_on: startsOn,
       ends_on: endsOn,
@@ -209,9 +208,5 @@ export class SeasonsService {
       .where(and(...conditions))
       .limit(1);
     if (overlaps.length) throw new ConflictException('Season dates overlap an existing season');
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

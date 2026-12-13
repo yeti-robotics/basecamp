@@ -31,9 +31,9 @@ if [ ! -e apps/dashboard/.env.local ]; then
 fi
 ```
 
-For the included Postgres service, keep the example `DATABASE_URL`. Keep `BETTER_AUTH_URL=http://localhost:3000` and `API_INTERNAL_URL=http://localhost:8000`. Set `BASECAMP_TIME_ZONE` to the team's IANA time zone.
+For the included Postgres service, keep the example `DATABASE_URL`. Keep `BETTER_AUTH_URL=http://localhost:3000` and `API_INTERNAL_URL=http://localhost:8000`.
 
-The dashboard reads `BASECAMP_TIME_ZONE` at build time from the environment or the local API configuration. Rebuild it after changing that setting. Seasons and reports use the team calendar. For an away event, select the venue’s IANA time zone before entering its local start and end times. The calendar places it on the venue date.
+Team Admins can change the time zone in **Administration → Team time zone**. It defaults to `America/New_York`. Reload open dashboards after a change. Seasons and reports use the team calendar. For an away event, select the venue’s IANA time zone before entering its local start and end times. The calendar places it on the venue date.
 
 PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an explicit offset to the API. Responses use UTC. Calendar dates such as season boundaries remain `YYYY-MM-DD`. During a daylight saving change, skipped times are rejected and repeated times use the earlier occurrence. See the [date and time zone convention](docs/time-zones.md).
 

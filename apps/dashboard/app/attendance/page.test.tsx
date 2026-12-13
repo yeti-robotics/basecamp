@@ -1,3 +1,5 @@
+vi.mock('@/lib/team-time-zone-server', () => ({ getTeamTimeZone: async () => 'America/Chicago' }));
+
 import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
@@ -100,12 +102,15 @@ it('sends members without a preferred name to onboarding', async () => {
 it('loads records for the search filters and offers active members to add', async () => {
   await renderPage({ q: 'ada', from: '2026-11-01', status: ['excused', 'manual'] });
 
-  expect(getAttendanceRecords).toHaveBeenCalledWith({
-    q: 'ada',
-    from: '2026-11-01',
-    to: undefined,
-    status: undefined,
-  });
+  expect(getAttendanceRecords).toHaveBeenCalledWith(
+    {
+      q: 'ada',
+      from: '2026-11-01',
+      to: undefined,
+      status: undefined,
+    },
+    'America/Chicago',
+  );
   expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
   expect(screen.getByText('2h 15m')).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));

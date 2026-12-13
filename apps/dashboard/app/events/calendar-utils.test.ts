@@ -127,3 +127,16 @@ it('places an away event on the venue date and excludes its midnight end', () =>
   expect(groupEventsByDay([away], 2026, 11)[6]).toEqual([]);
   expect(groupEventsByDay([{ ...away, timeZone: null }], 2026, 11)[6]).toHaveLength(1);
 });
+
+it('uses the configured team day only for events without a venue zone', () => {
+  const home = {
+    ...mockEvent,
+    timeZone: null,
+    startsAt: '2026-12-06T06:30:00Z',
+    endsAt: '2026-12-06T07:00:00Z',
+  };
+  const away = { ...home, timeZone: 'America/Chicago' };
+  const days = groupEventsByDay([home, away], 2026, 11, 'America/Los_Angeles');
+  expect(days[5]).toEqual([home]);
+  expect(days[6]).toEqual([away]);
+});

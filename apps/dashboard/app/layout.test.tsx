@@ -59,7 +59,13 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Admission settings', 'Attendance settings', 'Discord'],
+    links: [
+      ...mentorLinks,
+      'Team time zone',
+      'Admission settings',
+      'Attendance settings',
+      'Discord',
+    ],
   },
   {
     role: 'Team Admin viewed through impersonation',
@@ -106,6 +112,8 @@ it.each([
   }
   fetchApi.mockImplementation((url: string) => {
     switch (new URL(url).pathname) {
+      case '/api/access/time-zone':
+        return { ok: true, json: async () => ({ timeZone: 'America/New_York' }) };
       case '/api/seasons':
         return access
           ? { ok: true, json: async () => access }

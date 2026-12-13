@@ -5,7 +5,6 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDatabase } from '../database/database.service.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
@@ -55,7 +54,7 @@ function membership(overrides: Record<string, unknown> = {}) {
 function makeService() {
   return new RosterService(
     { db: database } as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/Los_Angeles' }),
+    { get: async () => 'America/Los_Angeles' },
     admission as never,
     access as never,
   );

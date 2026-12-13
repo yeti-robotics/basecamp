@@ -14,7 +14,6 @@ const valid = {
   BETTER_AUTH_URL: 'http://localhost:3000',
   ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678, 234567890123456789',
-  BASECAMP_TIME_ZONE: 'America/New_York',
 };
 
 describe('API environment schema', () => {
@@ -58,7 +57,6 @@ describe('API environment schema', () => {
     ['BASECAMP_ENCRYPTION_KEY', 'not-base64'],
     ['BASECAMP_ENCRYPTION_KEY', Buffer.alloc(16, 1).toString('base64')],
     ['BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS', 'not-a-snowflake'],
-    ['BASECAMP_TIME_ZONE', 'Mars/Olympus'],
     ['PORT', '0'],
     ['PORT', '65536'],
     ['PORT', '3.5'],
@@ -82,7 +80,6 @@ describe('ConfigModule environment validation', () => {
     'ATTENDANCE_TOTP_SECRET',
     'BASECAMP_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
-    'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
   ];
@@ -98,7 +95,6 @@ describe('ConfigModule environment validation', () => {
       ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
       BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
-      BASECAMP_TIME_ZONE: 'America/New_York',
     });
   });
 

@@ -15,7 +15,7 @@ import {
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
@@ -30,7 +30,8 @@ export function Participants({
   canCredit: boolean;
   onChanged: () => void;
 }) {
-  const timeZone = opportunity.timeZone ?? TEAM_TIME_ZONE;
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const timeZone = opportunity.timeZone ?? teamZone;
   const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const path = `/${opportunity.id}`;
@@ -245,17 +246,20 @@ export function Participants({
                         {history.data.map((entry) => (
                           <li key={entry.id}>
                             {entry.reason} · {entry.actorName ?? 'Former member'} ·{' '}
-                            {formatOutreachDate(entry.createdAt)}
+                            {formatOutreachDate(entry.createdAt, teamZone)}
                             {entry.before?.checkedOutAt && (
                               <p>
-                                Previous time: {formatOutreachDate(entry.before.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.before.checkedOutAt)} {zoneLabel}
+                                Previous time:{' '}
+                                {formatOutreachDate(entry.before.checkedInAt, teamZone)} –{' '}
+                                {formatOutreachDate(entry.before.checkedOutAt, teamZone)}{' '}
+                                {zoneLabel}
                               </p>
                             )}
                             {entry.after?.checkedOutAt && (
                               <p>
-                                Approved time: {formatOutreachDate(entry.after.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.after.checkedOutAt)} {zoneLabel}
+                                Approved time:{' '}
+                                {formatOutreachDate(entry.after.checkedInAt, teamZone)} –{' '}
+                                {formatOutreachDate(entry.after.checkedOutAt, teamZone)} {zoneLabel}
                               </p>
                             )}
                           </li>
@@ -287,17 +291,18 @@ function CreditForm({
   close: () => void;
   approve: (person: OutreachParticipant, value: CreditValues) => void;
 }) {
+  const { teamZone } = useTeamTimeZone();
   const form = useForm({
     defaultValues: {
       start: toLocalDateTimeInput(
         person.checkedInAt ?? opportunity.startsAt,
         23,
-        opportunity.timeZone ?? TEAM_TIME_ZONE,
+        opportunity.timeZone ?? teamZone,
       ),
       end: toLocalDateTimeInput(
         person.checkedOutAt ?? opportunity.endsAt,
         23,
-        opportunity.timeZone ?? TEAM_TIME_ZONE,
+        opportunity.timeZone ?? teamZone,
       ),
       reason: '',
     },

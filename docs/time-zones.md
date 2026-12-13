@@ -21,8 +21,8 @@ Changing the zone in the form keeps the entered clock readings and recalculates 
 
 ## Implementation and review
 
-- Supply the same `BASECAMP_TIME_ZONE` to the API and dashboard build. See [self-hosting](self-hosting.md) for build and restart requirements.
-- Use [the dashboard date helpers](../apps/dashboard/lib/dates.ts) to populate and submit local inputs. Resolve the zone as `event.timeZone ?? TEAM_TIME_ZONE`. Pass the original instant on edit to preserve seconds and repeated hours.
+- Team Admins set the IANA zone under **Administration → Team time zone**. The API reads `team_settings.time_zone` and defaults to `America/New_York` until a zone is saved. Server components use `getTeamTimeZone()` and client components use `useTeamTimeZone()`.
+- Use [the dashboard date helpers](../apps/dashboard/lib/dates.ts) to populate and submit local inputs. Resolve the zone as `event.timeZone ?? teamZone`. Pass the original instant on edit to preserve seconds and repeated hours.
 - Use [the API timestamp parser](../apps/api/src/instant.ts) for explicit instants and [the season helpers](../apps/api/src/seasons/season-timezone.ts) for local calendar boundaries. Compute the next local midnight from the next calendar date. A local day can span 23 or 25 hours.
 - Reject skipped clock times. For a new entry in a repeated hour, use the earlier occurrence. Preserve the original instant when the user leaves an existing time unchanged.
 - Test a browser outside the team zone, a venue across a date boundary, and both daylight saving transitions. Check that saving and reopening preserves the intended time.

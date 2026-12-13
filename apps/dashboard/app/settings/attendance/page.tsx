@@ -4,13 +4,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { attendanceDay, attendanceTime } from '@/lib/attendance-format';
 import { getAttendanceSettings } from '@/lib/attendance-settings';
 import { requireMember } from '@/lib/require-member';
-import { zoneLabel } from '@/lib/team-time-zone';
+import { teamZoneLabel } from '@/lib/team-time-zone';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { DisplayPasswordDialog } from './DisplayPasswordDialog';
 
 export const metadata = { title: 'Attendance settings | Basecamp' };
 
 export default async function AttendanceSettingsPage() {
   await requireMember();
+  const teamZone = await getTeamTimeZone();
   const settings = await getAttendanceSettings();
   const changed = settings?.updatedAt ? new Date(settings.updatedAt) : null;
 
@@ -45,8 +47,8 @@ export default async function AttendanceSettingsPage() {
                   <dt className="text-muted-foreground">Last changed</dt>
                   <dd>
                     <time dateTime={changed.toISOString()}>
-                      {attendanceDay.format(changed)} at {attendanceTime.format(changed)}{' '}
-                      {zoneLabel}
+                      {attendanceDay(teamZone).format(changed)} at{' '}
+                      {attendanceTime(teamZone).format(changed)} {teamZoneLabel(teamZone)}
                     </time>
                   </dd>
                 </>

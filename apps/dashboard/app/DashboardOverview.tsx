@@ -21,20 +21,20 @@ import {
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
 import { formatBehind } from '@/lib/attendance-format';
-import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { AttendanceError } from './AttendanceError';
 import { CompetitionEligibility } from './CompetitionEligibility';
 
 type DashboardOverviewProps = {
+  teamZone?: string;
   firstName: string;
   checkIn?: React.ReactNode;
   justOnboarded?: boolean;
   attendance: AttendanceOverview | null;
 };
-const activityDate = new Intl.DateTimeFormat('en-US', {
+const activityDate = dateFormatterByZone('en-US', {
   month: 'short',
   day: 'numeric',
-  timeZone: TEAM_TIME_ZONE,
 });
 
 function ProgressRow({
@@ -168,7 +168,13 @@ function MeetingPace({
   );
 }
 
-function RecentActivity({ activities }: { activities?: AttendanceOverview['recentActivity'] }) {
+function RecentActivity({
+  teamZone,
+  activities,
+}: {
+  teamZone: string;
+  activities?: AttendanceOverview['recentActivity'];
+}) {
   return (
     <Card
       id="activity"
@@ -203,7 +209,7 @@ function RecentActivity({ activities }: { activities?: AttendanceOverview['recen
                     <p className="break-words text-sm font-medium">{activity.name}</p>
                     <p className="mt-1.5 text-xs text-muted-foreground">
                       <time dateTime={activity.checkedInAt}>
-                        {activityDate.format(new Date(activity.checkedInAt))}
+                        {activityDate(teamZone).format(new Date(activity.checkedInAt))}
                       </time>
                       <span aria-hidden="true"> · </span>
                       {activity.category === 'meeting' ? 'Meeting' : 'Outreach'}
@@ -310,6 +316,7 @@ function SeasonProgress({ attendance }: { attendance: AttendanceOverview | null 
 }
 
 export function DashboardOverview({
+  teamZone = TEAM_TIME_ZONE,
   firstName,
   justOnboarded,
   checkIn,
@@ -390,7 +397,7 @@ export function DashboardOverview({
           </div>
         )}
         <div className="mt-6 grid items-start gap-6 xl:grid-cols-3">
-          <RecentActivity activities={attendance?.recentActivity} />
+          <RecentActivity teamZone={teamZone} activities={attendance?.recentActivity} />
           <SeasonProgress attendance={attendance} />
         </div>
       </main>

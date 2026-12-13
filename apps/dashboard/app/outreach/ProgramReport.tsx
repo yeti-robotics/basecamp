@@ -2,7 +2,8 @@ import { Button } from '@/components/ui/button';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
 import { activeVolunteers, approvedHours, type Mark } from '@/lib/programs';
-import { TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 
 type Session = Pick<
   OutreachOpportunity,
@@ -34,10 +35,9 @@ function label(outcome: Mark['outcome']) {
   return outcome ? outcome.charAt(0).toUpperCase() + outcome.slice(1) : 'Unmarked';
 }
 
-const month = new Intl.DateTimeFormat('en-US', {
+const month = dateFormatterByZone('en-US', {
   month: 'short',
   year: 'numeric',
-  timeZone: TEAM_TIME_ZONE,
 });
 
 const tone = {
@@ -48,6 +48,7 @@ const tone = {
 };
 
 export function ProgramReport({ sessions, marks, select, programId, peopleReached }: Props) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const volunteers = new Map<string, { name: string; dates: Map<number, Mark> }>();
   const bySession = new Map<number, Mark[]>(sessions.map((session) => [session.id, []]));
   for (const mark of marks) {
@@ -67,7 +68,7 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
 
   const monthly = new Map<string, Mark[]>();
   for (const session of sessions) {
-    const key = month.format(new Date(session.startsAt));
+    const key = month(teamZone).format(new Date(session.startsAt));
     const group = monthly.get(key) ?? [];
     group.push(...(bySession.get(session.id) ?? []));
     monthly.set(key, group);
@@ -189,7 +190,7 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
                     className="h-auto max-w-32 whitespace-normal py-2"
                     onClick={() => select(s.id)}
                   >
-                    {formatOutreachDate(s.startsAt)} {zoneLabel}
+                    {formatOutreachDate(s.startsAt, teamZone)} {zoneLabel}
                   </Button>
                 </th>
               ))}

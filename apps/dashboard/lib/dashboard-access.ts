@@ -12,7 +12,7 @@ export async function getDashboardAccess(impersonatedBy?: string | null) {
   const navigation = seasonAccess && {
     canView: seasonAccess.canView,
     canManage: seasonAccess.canManage,
-    canManageAdmission: seasonAccess.canManage && !impersonatedBy,
+    canManageTeamSettings: seasonAccess.canManage && !impersonatedBy,
     canManageAttendance: seasonAccess.canManageAttendance,
   };
   return {

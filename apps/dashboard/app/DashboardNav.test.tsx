@@ -11,7 +11,7 @@ const access = {
   canView: true,
   canManage: true,
   canManageAttendance: true,
-  canManageAdmission: true,
+  canManageTeamSettings: true,
 };
 
 function renderRoute(pathname: string, signedIn = true) {

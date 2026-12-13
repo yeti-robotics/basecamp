@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
@@ -15,6 +14,7 @@ import {
   rosterAudit,
   season_memberships,
 } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import {
   authorizationSeasonIds,
   effectiveSeasonMembership,
@@ -28,7 +28,7 @@ type AccessTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'del
 export class AccessService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   async isSuspended(userId: string): Promise<boolean> {
@@ -131,7 +131,7 @@ export class AccessService {
       throw new ForbiddenException('An active Team Admin account is required');
     }
 
-    const seasonIds = await authorizationSeasonIds(tx, this.timeZone(), now);
+    const seasonIds = await authorizationSeasonIds(tx, await this.zones.get(tx), now);
     const membership = await effectiveSeasonMembership(tx, userId, seasonIds);
     if (!seasonPermissions(membership).has('team.manage')) {
       throw new ForbiddenException('An active Team Admin assignment is required');
@@ -139,7 +139,11 @@ export class AccessService {
   }
 
   private async effectiveAdminCount(tx: AccessTransaction, now: Date): Promise<number> {
-    const { primaryId, fallbackId } = await authorizationSeasonIds(tx, this.timeZone(), now);
+    const { primaryId, fallbackId } = await authorizationSeasonIds(
+      tx,
+      await this.zones.get(tx),
+      now,
+    );
     if (primaryId === undefined) return 0;
 
     const membershipsIn = (seasonId: number) =>
@@ -175,9 +179,5 @@ export class AccessService {
 
   private rosterLock() {
     return authorizationLock();
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

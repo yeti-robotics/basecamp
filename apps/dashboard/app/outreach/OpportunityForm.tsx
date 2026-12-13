@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import { type OutreachOpportunity, type OutreachPerson, writeOutreach } from '@/lib/outreach';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { EventTimeZone } from '../events/EventTimeZone';
 import { useOutreachAction } from './queries';
 
@@ -20,6 +20,7 @@ type OpportunityDefaults = Partial<
 >;
 
 function initialValues(
+  teamZone: string,
   opportunity: OutreachOpportunity | null,
   defaults: OpportunityDefaults = {},
 ) {
@@ -28,17 +29,13 @@ function initialValues(
     location: opportunity?.location ?? defaults.location ?? '',
     description: opportunity?.description ?? defaults.description ?? '',
     startsAt: opportunity
-      ? toLocalDateTimeInput(opportunity.startsAt, 16, opportunity.timeZone ?? TEAM_TIME_ZONE)
+      ? toLocalDateTimeInput(opportunity.startsAt, 16, opportunity.timeZone ?? teamZone)
       : (defaults.startsAt ?? ''),
     endsAt: opportunity
-      ? toLocalDateTimeInput(opportunity.endsAt, 16, opportunity.timeZone ?? TEAM_TIME_ZONE)
+      ? toLocalDateTimeInput(opportunity.endsAt, 16, opportunity.timeZone ?? teamZone)
       : (defaults.endsAt ?? ''),
     registrationClosesAt: opportunity
-      ? toLocalDateTimeInput(
-          opportunity.registrationClosesAt,
-          16,
-          opportunity.timeZone ?? TEAM_TIME_ZONE,
-        )
+      ? toLocalDateTimeInput(opportunity.registrationClosesAt, 16, opportunity.timeZone ?? teamZone)
       : '',
     capacity: String(opportunity?.capacity ?? ''),
     supervisor: opportunity?.supervisorUserId ?? '',
@@ -58,20 +55,19 @@ export function OpportunityForm({
   onSaved: () => void;
   onClose: () => void;
 }) {
+  const { teamZone } = useTeamTimeZone();
   const { run, pending, error } = useOutreachAction();
-  const [timeZone, setTimeZone] = useState(
-    opportunity?.timeZone ?? defaults?.timeZone ?? TEAM_TIME_ZONE,
-  );
+  const [timeZone, setTimeZone] = useState(opportunity?.timeZone ?? defaults?.timeZone ?? teamZone);
   const currentSupervisorId = opportunity?.supervisorUserId;
   const currentSupervisorIsListed = supervisors.some(({ id }) => id === currentSupervisorId);
 
   const form = useForm({
-    defaultValues: initialValues(opportunity, defaults),
+    defaultValues: initialValues(teamZone, opportunity, defaults),
     onSubmit: ({ value }) => {
       const supervisorId = value.supervisor || null;
       run(async () => {
         await writeOutreach(opportunity ? `/${opportunity.id}` : '', opportunity ? 'PUT' : 'POST', {
-          timeZone: timeZone === TEAM_TIME_ZONE ? null : timeZone,
+          timeZone: timeZone === teamZone ? null : timeZone,
           name: value.name,
           location: value.location,
           description: value.description,

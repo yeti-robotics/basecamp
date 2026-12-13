@@ -38,9 +38,8 @@ export function generateCalendarDays(year: number, month: number) {
   });
 }
 
-const teamDates = dateFormatter(TEAM_TIME_ZONE);
-export function getTeamDateKey(timestamp: string | number, formatter = teamDates) {
-  const parts = formatter.formatToParts(new Date(timestamp));
+export function getTeamDateKey(timestamp: string | number, timeZone = TEAM_TIME_ZONE) {
+  const parts = dateFormatter(timeZone).formatToParts(new Date(timestamp));
   const part = (type: string) => {
     const value = parts.find((entry) => entry.type === type)?.value;
     if (!value) throw new RangeError(`Missing calendar ${type}`);
@@ -50,15 +49,20 @@ export function getTeamDateKey(timestamp: string | number, formatter = teamDates
 }
 
 // Bucket by one-based day, clipping long events to the visible month. The end is exclusive.
-export function groupEventsByDay(events: TeamEvent[], year: number, month: number) {
+export function groupEventsByDay(
+  events: TeamEvent[],
+  year: number,
+  month: number,
+  teamZone = TEAM_TIME_ZONE,
+) {
   const last = getDaysInMonth(year, month);
   const days = Array.from({ length: last + 1 }, (): TeamEvent[] => []);
   const prefix = `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}-`;
   for (const event of events) {
-    const formatter = event.timeZone ? dateFormatter(event.timeZone) : teamDates;
-    const start = getTeamDateKey(event.startsAt, formatter);
+    const zone = event.timeZone ?? teamZone;
+    const start = getTeamDateKey(event.startsAt, zone);
     if (start > `${prefix}${last}`) continue;
-    const end = getTeamDateKey(Date.parse(event.endsAt) - 1, formatter);
+    const end = getTeamDateKey(Date.parse(event.endsAt) - 1, zone);
     if (end < prefix) continue;
     const firstDay = start.startsWith(prefix) ? Number(start.slice(-2)) : 1;
     const lastDay = end.startsWith(prefix) ? Number(end.slice(-2)) : last;

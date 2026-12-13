@@ -24,7 +24,6 @@ RUN pnpm --filter api build && node apps/api/scripts/trace-runtime.ts
 
 FROM builder AS dashboard-build
 COPY apps/dashboard/ apps/dashboard/
-ARG BASECAMP_TIME_ZONE=America/New_York
 ENV API_INTERNAL_URL=http://api:8000
 RUN BASECAMP_STANDALONE=true pnpm --filter web build
 

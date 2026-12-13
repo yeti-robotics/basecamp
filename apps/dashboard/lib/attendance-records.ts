@@ -50,13 +50,16 @@ export function dayBoundary(day: string, edge: 'start' | 'end', timeZone = ATTEN
   }
 }
 
-export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
+export function recordQuery(
+  search: AttendanceRecordSearch,
+  zone = TEAM_TIME_ZONE,
+): URLSearchParams {
   const query = new URLSearchParams();
   const q = search.q?.trim();
   if (q) query.set('q', q);
-  const from = search.from ? dayBoundary(search.from, 'start') : null;
+  const from = search.from ? dayBoundary(search.from, 'start', zone) : null;
   if (from) query.set('from', from.toISOString());
-  const to = search.to ? dayBoundary(search.to, 'end') : null;
+  const to = search.to ? dayBoundary(search.to, 'end', zone) : null;
   if (to) query.set('to', to.toISOString());
   if (search.status === 'normal' || search.status === 'manual' || search.status === 'excused') {
     query.set('status', search.status);
@@ -69,8 +72,9 @@ export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
 
 export async function getAttendanceRecords(
   search: AttendanceRecordSearch,
+  zone = TEAM_TIME_ZONE,
 ): Promise<AttendanceRecordsResult> {
-  const query = recordQuery(search).toString();
+  const query = recordQuery(search, zone).toString();
   try {
     const response = await apiFetch(`/api/attendance/records${query ? `?${query}` : ''}`);
     if (response.status === 403) return 'forbidden';
