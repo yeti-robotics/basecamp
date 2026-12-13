@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AuthModule, type UserSession } from '@thallesp/nestjs-better-auth';
 import request from 'supertest';
@@ -81,6 +81,89 @@ describe('RosterController', () => {
     await expect(makeController().season(session, 2)).resolves.toEqual({
       season: current.season,
       members: current.members,
+    });
+  });
+
+  describe('roster view', () => {
+    const teamAdmin = new Set(['roster.view', 'season.view', 'team.manage']);
+    const pastSeason = { ...current.season, id: 2, name: '2025–26', readOnly: true };
+    const seasons = [current.season, pastSeason];
+
+    it('gives a Team Admin the selected past season, season choices, and removed members at once', async () => {
+      authorization.accessFor.mockResolvedValue(teamAdmin);
+      roster.listSeasons.mockResolvedValue(seasons);
+      roster.seasonRoster.mockResolvedValue({ season: pastSeason, members: current.members });
+
+      await expect(makeController().view(session, '2')).resolves.toEqual({
+        season: pastSeason,
+        members: current.members,
+        canManage: true,
+        seasons,
+        selectedSeasonId: 2,
+      });
+      expect(roster.seasonRoster).toHaveBeenCalledWith(2, {
+        includeRemoved: true,
+        includeLinkedProviders: true,
+      });
+      expect(roster.currentRoster).not.toHaveBeenCalled();
+    });
+
+    it('gives a Team Admin the current season with removed members when none is selected', async () => {
+      authorization.accessFor.mockResolvedValue(teamAdmin);
+      roster.listSeasons.mockResolvedValue(seasons);
+
+      await expect(makeController().view(session)).resolves.toEqual({
+        ...current,
+        canManage: true,
+        seasons,
+      });
+      expect(roster.currentRoster).toHaveBeenCalledWith({
+        includeRemoved: true,
+        includeLinkedProviders: true,
+      });
+      expect(roster.seasonRoster).not.toHaveBeenCalled();
+    });
+
+    it('limits a Mentor to current active members and no past seasons', async () => {
+      await expect(makeController().view(session)).resolves.toEqual({
+        ...current,
+        canManage: false,
+        seasons: [],
+      });
+      expect(roster.currentRoster).toHaveBeenCalledWith({
+        includeRemoved: false,
+        includeLinkedProviders: false,
+      });
+      expect(roster.listSeasons).not.toHaveBeenCalled();
+      await expect(makeController().view(session, '2')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(roster.seasonRoster).not.toHaveBeenCalled();
+    });
+
+    it('keeps Students and Student Leaders on their own assignment view', async () => {
+      authorization.accessFor.mockResolvedValue(new Set(['season.view']));
+
+      await expect(makeController().view(session)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(makeController().view(session, '2')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(roster.currentRoster).not.toHaveBeenCalled();
+      expect(roster.seasonRoster).not.toHaveBeenCalled();
+    });
+
+    it.each(['0', '-1', '2.5', 'abc', ''])(
+      'rejects the season id %j before looking anything up',
+      async (seasonId) => {
+        await expect(makeController().view(session, seasonId)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(memberContext.ensureMembership).not.toHaveBeenCalled();
+      },
+    );
+
+    it('fails instead of falling back to the current season when the selected one is missing', async () => {
+      authorization.accessFor.mockResolvedValue(teamAdmin);
+      roster.seasonRoster.mockRejectedValue(new NotFoundException('Season not found'));
+
+      await expect(makeController().view(session, '9')).rejects.toBeInstanceOf(NotFoundException);
+      expect(roster.currentRoster).not.toHaveBeenCalled();
     });
   });
 

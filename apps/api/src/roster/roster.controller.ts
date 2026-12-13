@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -53,6 +54,37 @@ export class RosterController {
       canManage ? this.roster.listSeasons() : Promise.resolve([]),
     ]);
     return { ...roster, canManage, seasons };
+  }
+
+  /** Everything the roster page needs for the current or a selected past season, in one request. */
+  @Get('view')
+  @Header('Cache-Control', 'private, no-store')
+  async view(
+    @Session() session: UserSession,
+    @Query('seasonId') seasonIdParam?: string,
+  ): Promise<CurrentRoster<Date> & { selectedSeasonId?: number }> {
+    const seasonId = seasonIdParam === undefined ? undefined : Number(seasonIdParam);
+    if (seasonId !== undefined && (!Number.isSafeInteger(seasonId) || seasonId < 1)) {
+      throw new BadRequestException('Choose a valid season');
+    }
+    const userId = await this.memberContext.ensureMembership(session);
+    const access = await this.authorization.accessFor(userId);
+    if (!access.has('roster.view'))
+      throw new ForbiddenException('Roster access is limited to Team Admins and Mentors');
+    const canManage = access.has('team.manage');
+    if (seasonId === undefined) {
+      const [roster, seasons] = await Promise.all([
+        this.roster.currentRoster({ includeRemoved: canManage, includeLinkedProviders: canManage }),
+        canManage ? this.roster.listSeasons() : Promise.resolve([]),
+      ]);
+      return { ...roster, canManage, seasons };
+    }
+    if (!canManage) throw new ForbiddenException('Only Team Admins can view past rosters');
+    const [roster, seasons] = await Promise.all([
+      this.roster.seasonRoster(seasonId, { includeRemoved: true, includeLinkedProviders: true }),
+      this.roster.listSeasons(),
+    ]);
+    return { ...roster, canManage, seasons, selectedSeasonId: seasonId };
   }
 
   @Get('seasons/:seasonId')
