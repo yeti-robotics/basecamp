@@ -42,7 +42,7 @@ import { instant } from '../instant.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
 
-const creditedHours = sql<number>`coalesce(round(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 2), 0)::float8`;
+const creditedHours = sql<number>`coalesce(round(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 2), 0)::float8`;
 
 export type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
 

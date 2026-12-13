@@ -103,6 +103,7 @@ export function attendanceHistory(db: AppDatabase, userIds: string[], start: Dat
       category: attendance.category,
       checkedInAt: attendance.checked_in_at,
       checkedOutAt: attendance.checked_out_at,
+      creditedSeconds: attendance.credited_seconds,
       eventId: attendance.event_id,
       status: attendance.status,
       name: events.name,

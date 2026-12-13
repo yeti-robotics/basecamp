@@ -30,6 +30,7 @@ export function attendanceThroughDate(seasonStart: Date, now: Date) {
     lte(attendance.checked_in_at, now),
     or(
       gt(attendance.checked_out_at, seasonStart),
+      and(gt(attendance.credited_seconds, 0), gte(attendance.checked_in_at, seasonStart)),
       and(isNull(attendance.checked_out_at), gte(attendance.checked_in_at, seasonStart)),
     ),
   );

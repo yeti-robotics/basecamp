@@ -92,6 +92,7 @@ export async function writeOutreachCredit(
     (linked ||
       duplicate.category !== 'outreach' ||
       duplicate.status !== 'manual' ||
+      duplicate.credited_seconds != null ||
       !duplicate.checked_out_at ||
       +duplicate.checked_in_at !== +duplicate.checked_out_at)
   )
@@ -100,7 +101,11 @@ export async function writeOutreachCredit(
     );
 
   const before = linked ?? duplicate;
-  const times = { checked_in_at: start, checked_out_at: end };
+  const times = {
+    checked_in_at: start,
+    checked_out_at: end,
+    ...(before?.credited_seconds == null ? {} : { credited_seconds: null }),
+  };
   const [after] = before
     ? await tx.update(attendance).set(times).where(eq(attendance.id, before.id)).returning()
     : await tx
@@ -158,7 +163,10 @@ export async function reverseOutreachCredit(
   }
   const [after] = await tx
     .update(attendance)
-    .set({ checked_out_at: before.checked_in_at })
+    .set({
+      checked_out_at: before.checked_in_at,
+      ...(before.credited_seconds == null ? {} : { credited_seconds: null }),
+    })
     .where(eq(attendance.id, attendanceId))
     .returning();
   await tx.insert(attendanceAudit).values({

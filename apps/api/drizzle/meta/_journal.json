@@ -225,6 +225,13 @@
       "when": 1797134437152,
       "tag": "0031_attendance_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797199208849,
+      "tag": "0032_duration_credit",
+      "breakpoints": true
     }
   ]
 }

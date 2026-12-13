@@ -13,11 +13,17 @@ type AttendanceRecord = {
   category: 'meeting' | 'outreach';
   checkedInAt: Date;
   checkedOutAt: Date | null;
+  creditedSeconds?: number | null;
   name: string | null;
 };
 
 // Count completed sessions only; an open sign-in is shown as in progress.
 export function completedHours(record: AttendanceRecord, start: Date, end: Date): number {
+  if (record.creditedSeconds != null) {
+    return record.checkedInAt >= start && record.checkedInAt <= end
+      ? record.creditedSeconds / 3600
+      : 0;
+  }
   if (!record.checkedOutAt) {
     return 0;
   }

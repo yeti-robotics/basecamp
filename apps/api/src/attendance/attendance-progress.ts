@@ -12,6 +12,7 @@ export interface ProgressMeeting {
 }
 
 export interface ProgressRecord extends Omit<AttendanceRecordSnapshot<Date>, 'userId'> {
+  creditedSeconds?: number | null;
   /** A record attached to a cancelled event is not attendance credit. */
   eventStatus?: 'scheduled' | 'cancelled' | null;
 }
@@ -68,6 +69,7 @@ export function calculateRecordedTime(records: ProgressRecord[], start: Date, en
       .filter(
         (record) =>
           record.category === category &&
+          record.creditedSeconds == null &&
           record.status !== 'excused' &&
           record.eventStatus !== 'cancelled' &&
           record.checkedOutAt !== null,
@@ -88,8 +90,21 @@ export function calculateRecordedTime(records: ProgressRecord[], start: Date, en
     return milliseconds;
   };
 
+  // Imported totals are independent credits on a date, not overlapping visits.
+  const durationCredit = records.reduce((sum, record) => {
+    if (
+      record.category !== 'outreach' ||
+      record.status !== 'manual' ||
+      record.eventStatus === 'cancelled' ||
+      !record.creditedSeconds ||
+      record.checkedInAt < start ||
+      record.checkedInAt > end
+    )
+      return sum;
+    return sum + record.creditedSeconds * 1000;
+  }, 0);
   const meeting = totalFor('meeting');
-  const outreach = totalFor('outreach');
+  const outreach = totalFor('outreach') + durationCredit;
   return { meeting, outreach };
 }
 

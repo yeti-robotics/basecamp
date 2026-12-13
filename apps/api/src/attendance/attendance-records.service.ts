@@ -55,7 +55,7 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 type AttendanceRow = typeof attendance.$inferSelect;
 
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
-export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
+export const visibleAttendance = sql`(${attendance.credited_seconds} is not null or ${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
 
 // Match AttendanceService.isStaleSession before applying either result limit.
 function sessionState(zone: string) {
@@ -79,10 +79,11 @@ const recordColumns = {
   status: attendance.status,
   checkedInAt: attendance.checked_in_at,
   checkedOutAt: attendance.checked_out_at,
+  creditedSeconds: attendance.credited_seconds,
   edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
 };
 
-type RecordRow = Omit<AttendanceRecord<Date>, 'hours'>;
+type RecordRow = Omit<AttendanceRecord<Date>, 'hours'> & { creditedSeconds?: number | null };
 
 function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
   if (!checkedOutAt) return 0;
@@ -94,12 +95,16 @@ function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
-    hours: hoursFor(row.checkedInAt, row.checkedOutAt),
+    hours:
+      row.creditedSeconds == null
+        ? hoursFor(row.checkedInAt, row.checkedOutAt)
+        : row.creditedSeconds / 3600,
   };
 }
 
 export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
   return {
+    ...(row.credited_seconds == null ? {} : { creditedSeconds: row.credited_seconds }),
     userId: row.user_id,
     checkedInAt: row.checked_in_at.toISOString(),
     checkedOutAt: row.checked_out_at?.toISOString() ?? null,
@@ -137,6 +142,7 @@ export class AttendanceRecordsService {
         status: attendance.status,
         checkedInAt: attendance.checked_in_at,
         checkedOutAt: attendance.checked_out_at,
+        creditedSeconds: attendance.credited_seconds,
       })
       .from(attendance)
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -156,7 +162,9 @@ export class AttendanceRecordsService {
         hours:
           row.status === 'excused' || row.cancelled
             ? 0
-            : hoursFor(row.checkedInAt, row.checkedOutAt),
+            : row.creditedSeconds == null
+              ? hoursFor(row.checkedInAt, row.checkedOutAt)
+              : row.creditedSeconds / 3600,
       })),
       hasMore: rows.length > pageSize,
     };
@@ -282,6 +290,8 @@ export class AttendanceRecordsService {
     await this.database.db.transaction(async (tx) => {
       const [before] = await tx.select().from(attendance).where(eq(attendance.id, id)).limit(1);
       if (!before) throw new NotFoundException('Attendance record not found');
+      if (before.credited_seconds != null)
+        throw new BadRequestException('Correct duration credits through outreach.');
       if (before.event_id !== null) await this.requireEvent(tx, before.event_id);
 
       const changes: Partial<typeof attendance.$inferInsert> = {};
