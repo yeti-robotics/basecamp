@@ -7,7 +7,7 @@ import { seasons } from '../database/schema/seasons.js';
 import { MS_PER_HOUR } from './attendance.constants.js';
 
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
-export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
+export const visibleAttendance = sql`(${attendance.credited_seconds} is not null or ${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
 
 export const attendanceRecordColumns = {
   id: attendance.id,
@@ -18,10 +18,16 @@ export const attendanceRecordColumns = {
   status: attendance.status,
   checkedInAt: attendance.checked_in_at,
   checkedOutAt: attendance.checked_out_at,
+  creditedSeconds: attendance.credited_seconds,
   edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
 };
 
-export function recordedHours(checkedInAt: Date, checkedOutAt: Date | null): number {
+export function recordedHours(
+  checkedInAt: Date,
+  checkedOutAt: Date | null,
+  creditedSeconds: number | null,
+): number {
+  if (creditedSeconds != null) return creditedSeconds / 3600;
   if (!checkedOutAt) return 0;
   const hours = (checkedOutAt.getTime() - checkedInAt.getTime()) / MS_PER_HOUR;
   return Math.max(0, Math.round(hours * 100) / 100);
@@ -53,6 +59,7 @@ export function attendanceThroughDate(seasonStart: Date, now: Date) {
     lte(attendance.checked_in_at, now),
     or(
       gt(attendance.checked_out_at, seasonStart),
+      and(gt(attendance.credited_seconds, 0), gte(attendance.checked_in_at, seasonStart)),
       and(isNull(attendance.checked_out_at), gte(attendance.checked_in_at, seasonStart)),
     ),
   );

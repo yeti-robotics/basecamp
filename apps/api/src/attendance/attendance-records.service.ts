@@ -66,18 +66,19 @@ function sessionState(zone: string) {
   end`;
 }
 
-type RecordRow = Omit<AttendanceRecord<Date>, 'hours'>;
+type RecordRow = Omit<AttendanceRecord<Date>, 'hours'> & { creditedSeconds: number | null };
 
 function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
-    hours: recordedHours(row.checkedInAt, row.checkedOutAt),
+    hours: recordedHours(row.checkedInAt, row.checkedOutAt, row.creditedSeconds),
   };
 }
 
 export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
   return {
+    ...(row.credited_seconds == null ? {} : { creditedSeconds: row.credited_seconds }),
     userId: row.user_id,
     checkedInAt: row.checked_in_at.toISOString(),
     checkedOutAt: row.checked_out_at?.toISOString() ?? null,
@@ -120,6 +121,7 @@ export class AttendanceRecordsService {
         status: attendance.status,
         checkedInAt: attendance.checked_in_at,
         checkedOutAt: attendance.checked_out_at,
+        creditedSeconds: attendance.credited_seconds,
       })
       .from(attendance)
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -139,7 +141,7 @@ export class AttendanceRecordsService {
         hours:
           row.status === 'excused' || row.cancelled
             ? 0
-            : recordedHours(row.checkedInAt, row.checkedOutAt),
+            : recordedHours(row.checkedInAt, row.checkedOutAt, row.creditedSeconds),
       })),
       hasMore: rows.length > pageSize,
     };
@@ -265,6 +267,8 @@ export class AttendanceRecordsService {
     await this.database.db.transaction(async (tx) => {
       const [before] = await tx.select().from(attendance).where(eq(attendance.id, id)).limit(1);
       if (!before) throw new NotFoundException('Attendance record not found');
+      if (before.credited_seconds != null)
+        throw new BadRequestException('Correct duration credits through outreach.');
       if (before.event_id !== null) await this.requireEvent(tx, before.event_id);
 
       const changes: Partial<typeof attendance.$inferInsert> = {};

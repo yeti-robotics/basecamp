@@ -25,11 +25,19 @@ export const attendance = pgTable(
     event_id: integer('event_id').references(() => events.id),
     checked_in_at: timestamp('checked_in_at', { withTimezone: true }).notNull(),
     checked_out_at: timestamp('checked_out_at', { withTimezone: true }),
+    // Duration-only outreach uses equal timestamps as a date marker.
+    credited_seconds: integer('credited_seconds'),
     category: eventCategory('category').notNull(),
     // normal: recorded by sign-in; manual: added by a mentor; excused: mentor-credited absence.
     status: attendanceStatus('status').notNull().default('normal'),
   },
   (table) => [
+    check(
+      'attendance_duration_credit',
+      sql`${table.credited_seconds} is null or
+      (${table.credited_seconds} > 0 and ${table.category} = 'outreach' and ${table.status} = 'manual'
+       and ${table.checked_out_at} is not null and ${table.checked_in_at} = ${table.checked_out_at})`,
+    ),
     unique('attendance_id_event_user_unique').on(table.id, table.event_id, table.user_id),
   ],
 );

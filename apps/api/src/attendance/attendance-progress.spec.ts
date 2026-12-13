@@ -198,3 +198,28 @@ describe('calculateRecordedHours', () => {
     });
   });
 });
+
+describe('historical outreach credits', () => {
+  const marker = new Date('2026-11-03T05:00:00Z');
+  const credit = record({
+    category: 'outreach',
+    status: 'manual',
+    checkedInAt: marker,
+    checkedOutAt: marker,
+    creditedSeconds: 10800,
+  });
+  it('counts independent totals alongside overlapping timed visits', () => {
+    const visit = record({ category: 'outreach' });
+    expect(calculateRecordedHours([credit, credit, visit, visit], marker, now).outreach).toBe(9);
+  });
+  it('honors date boundaries, cancellation and reversal', () => {
+    const credits = [
+      credit,
+      { ...credit, eventStatus: 'cancelled' as const },
+      { ...credit, creditedSeconds: null },
+    ];
+    expect(calculateRecordedHours(credits, marker, now).outreach).toBe(3);
+    expect(calculateRecordedHours(credits, new Date(+marker + 1), now).outreach).toBe(0);
+    expect(calculateRecordedHours(credits, new Date(0), new Date(+marker - 1)).outreach).toBe(0);
+  });
+});

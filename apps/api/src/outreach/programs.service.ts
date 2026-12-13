@@ -149,7 +149,7 @@ export class ProgramsService {
           name: displayName,
           source: registrations.registration_source,
           outcome: registrations.attendance_outcome,
-          creditedHours: sql<number>`coalesce(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 0)::float8`,
+          creditedHours: sql<number>`coalesce(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 0)::float8`,
         })
         .from(registrations)
         .innerJoin(events, eq(events.id, registrations.event_id))

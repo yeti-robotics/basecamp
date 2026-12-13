@@ -73,9 +73,11 @@ export class AttendanceExportService {
           record.category,
           record.status,
           Math.floor(checkIn),
-          checkIn,
-          record.checkedOutAt === null ? null : sheetDateTime(record.checkedOutAt, offsetFormatter),
-          recordedHours(record.checkedInAt, record.checkedOutAt),
+          record.creditedSeconds == null ? checkIn : null,
+          record.creditedSeconds != null || record.checkedOutAt === null
+            ? null
+            : sheetDateTime(record.checkedOutAt, offsetFormatter),
+          recordedHours(record.checkedInAt, record.checkedOutAt, record.creditedSeconds),
           record.checkedOutAt === null,
           Boolean(record.edited),
         ];

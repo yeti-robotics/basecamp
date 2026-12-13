@@ -78,6 +78,16 @@ describe('AttendanceExportService', () => {
     ]);
   });
 
+  it('exports duration-only credits with a date and no invented clock times', async () => {
+    const { service, query } = makeService([
+      { ...record, checkedOutAt: record.checkedInAt, creditedSeconds: 8820 },
+    ]);
+    const [, row] = await service.rows(season, zone);
+    expect(row.slice(6, 11)).toEqual([46327, null, null, 2.45, false]);
+    const statement = new PgDialect().sqlToQuery(query.where.mock.calls[0][0]);
+    expect(statement.sql).toContain('"attendance"."credited_seconds" is not null');
+  });
+
   it('queries check-ins from the first local midnight through the final local day', async () => {
     const { service, query } = makeService([]);
 

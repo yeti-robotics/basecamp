@@ -614,7 +614,9 @@ function HistoryPanel({
 
 function duration(record: AttendanceRecord) {
   if (!record.checkedOutAt) return '—';
-  const elapsed = Date.parse(record.checkedOutAt) - Date.parse(record.checkedInAt);
+  // Equal timestamps mark the credit date. Timed visits need the unrounded interval.
+  const interval = Date.parse(record.checkedOutAt) - Date.parse(record.checkedInAt);
+  const elapsed = interval === 0 && record.hours > 0 ? record.hours * 3_600_000 : interval;
   if (elapsed > 0 && elapsed < 60000) return '<1m';
   const { hours, minutes } = durationParts(elapsed);
   if (!hours) return `${minutes}m`;
