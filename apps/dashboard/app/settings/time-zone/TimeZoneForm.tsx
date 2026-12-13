@@ -34,7 +34,7 @@ export function TimeZoneForm({ current }: { current: string }) {
   const busy = refreshing || save.isPending;
   return (
     <form
-      className="grid max-w-xl gap-5 rounded-xl border bg-card p-6"
+      className="grid gap-5 rounded-xl border bg-card p-6"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate(zone);
@@ -45,10 +45,10 @@ export function TimeZoneForm({ current }: { current: string }) {
         Existing events still happen at the same moment. Events with a venue time zone keep their
         local times.
       </p>
-      <label className="grid gap-2 text-sm font-medium">
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
         Team time zone
         <select
-          className="h-10 rounded-md border bg-background px-2"
+          className="h-10 w-full min-w-0 rounded-md border bg-background px-2"
           value={zone}
           disabled={!ready || busy}
           onChange={(event) => {

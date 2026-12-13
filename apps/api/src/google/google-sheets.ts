@@ -7,7 +7,8 @@ const SHEETS_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const SEASON_KEY = 'basecamp.attendance.season';
 const STAGE_KEY = 'basecamp.attendance.stage';
-const COLUMN_COUNT = 12;
+const COLUMN_COUNT = 7;
+const LEGACY_COLUMN_COUNT = 12;
 const MAX_BATCH_BYTES = 1_500_000;
 const REQUEST_TIMEOUT_MS = 25_000;
 const STALE_STAGE_MS = 24 * 60 * 60 * 1_000;
@@ -273,9 +274,8 @@ function value(cell: Cell) {
 }
 
 const numberFormats = [
-  { startColumnIndex: 6, endColumnIndex: 7, type: 'DATE', pattern: 'yyyy-mm-dd' },
-  { startColumnIndex: 7, endColumnIndex: 9, type: 'TIME', pattern: 'hh:mm:ss' },
-  { startColumnIndex: 9, endColumnIndex: 10, type: 'NUMBER', pattern: '0.00' },
+  { startColumnIndex: 2, endColumnIndex: 3, type: 'DATE', pattern: 'yyyy-mm-dd' },
+  { startColumnIndex: 3, endColumnIndex: 5, type: 'TIME', pattern: 'hh:mm:ss' },
 ];
 
 function commit({ season, existing, stage }: Destination, run: string): SheetRequest[] {
@@ -347,6 +347,8 @@ function commit({ season, existing, stage }: Destination, run: string): SheetReq
           ...range,
           sheetId: target.sheetId,
           endRowIndex: Math.max(grid.rowCount, season.rows.length),
+          // Erase columns H–L left by the previous export without deleting referenced columns.
+          endColumnIndex: Math.max(COLUMN_COUNT, Math.min(grid.columnCount, LEGACY_COLUMN_COUNT)),
         },
         rows: [],
         fields: 'userEnteredValue,userEnteredFormat',
