@@ -1222,17 +1222,22 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await expect(nav.getByRole('group', { name: 'Team', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible();
 
-  const search = page.getByRole('searchbox', { name: 'Find a page' });
+  const findPage = page.getByRole('button', { name: 'Find a page' });
+  const palette = page.getByRole('dialog', { name: 'Find a page' });
+  const search = palette.getByRole('combobox');
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
   await search.fill('Discord');
-  await expect(nav.getByRole('status')).toHaveText('No matching pages');
+  await expect(palette.getByText('No matching pages')).toBeVisible();
   await search.fill('Outreach');
-  await expect(nav.getByRole('link', { name: 'Outreach' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toHaveCount(0);
-  await search.clear();
+  await expect(palette.getByRole('option', { name: 'Outreach' })).toBeVisible();
+  await search.press('Escape');
+  await expect(membership).toHaveAttribute('aria-expanded', 'false');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(search).toBeHidden();
+  await expect(findPage).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toHaveCount(0);
   await membership.click();
@@ -1242,11 +1247,21 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await membership.click();
   await page.setViewportSize({ width: 390, height: 844 });
   let drawer = await openMobileNavigation(page);
+  await expect(drawer.locator('input')).toHaveCount(0);
+  await expect(palette).toBeHidden();
   const mobileMembership = drawer.getByRole('button', { name: 'Membership', exact: true });
   await expect(mobileMembership).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(toggle).toBeFocused();
+
+  await findPage.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await search.fill('Outreach');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\/outreach$/);
+  await expect(palette).toBeHidden();
 
   drawer = await openMobileNavigation(page);
   await drawer.getByRole('link', { name: 'Calendar', exact: true }).click();
