@@ -1,6 +1,7 @@
 # Run setup.yaml first. This stack requires its initialized postgres_data volume.
 services:
   postgres:
+    container_name: basecamp-postgres
     image: postgres:17
     restart: unless-stopped
     environment:
@@ -19,6 +20,7 @@ services:
       retries: 12
 
   api:
+    container_name: basecamp-api
     image: ghcr.io/yeti-robotics/basecamp-api:${BASECAMP_VERSION:?Set the GitHub release tag}
     init: true
     restart: unless-stopped
@@ -40,6 +42,7 @@ services:
       retries: 6
 
   dashboard:
+    container_name: basecamp-dashboard
     image: ghcr.io/yeti-robotics/basecamp-webapp:${BASECAMP_VERSION:?Set the GitHub release tag}
     init: true
     restart: unless-stopped

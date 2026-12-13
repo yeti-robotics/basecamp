@@ -10,7 +10,7 @@ These files target a **Docker Standalone** environment with Compose support for 
 
 ## 2. Prepare a single stack
 
-In Portainer select the environment, then **Stacks → Add stack → Web editor**. Name it `basecamp`. Paste [setup.yaml](setup.yaml). Under **Environment variables**, add these values. Generate each secret separately on a trusted computer. Restrict access to Portainer and Docker because operators can inspect container environment variables.
+In Portainer select the environment, then **Stacks → Add stack → Web editor**. Name it `basecamp`. The stack reserves the container names `basecamp-postgres`, `basecamp-api` and `basecamp-dashboard` on this host. Paste [setup.yaml](setup.yaml). Under **Environment variables**, add these values. Generate each secret separately on a trusted computer. Restrict access to Portainer and Docker because operators can inspect container environment variables.
 
 | Variable | Value |
 | --- | --- |
@@ -26,15 +26,14 @@ Back up the secrets separately from the database. Leave the Discord client secre
 
 ## 3. Initialize the database and Discord
 
-In Portainer, copy the ID of the running `api` container. On the Docker host, replace the three placeholders below. Run each command in the same terminal and stop if any fails. The last command prompts privately for the OAuth client secret.
+On the Docker host, replace the two Discord IDs below. Run each command in the same terminal and stop if any fails. The last command prompts privately for the OAuth client secret.
 
 ```bash
-API_ID='replace-with-api-container-id'
 SERVER_ID='replace-with-discord-server-id'
 CLIENT_ID='replace-with-discord-client-id'
-docker exec "$API_ID" node scripts/migrate.ts
-docker exec "$API_ID" node scripts/set-discord-server.ts "$SERVER_ID"
-python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | docker exec -i "$API_ID" node scripts/recover-discord-oauth.ts set "$CLIENT_ID"
+docker exec basecamp-api node scripts/migrate.ts
+docker exec basecamp-api node scripts/set-discord-server.ts "$SERVER_ID"
+python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | docker exec -i basecamp-api node scripts/recover-discord-oauth.ts set "$CLIENT_ID"
 ```
 
 Expect confirmation that Discord OAuth settings were saved. In **Networks**, find the stack's default network and copy its IPv4 subnet with the prefix length. If only trusted stack services use that network and the proxy replaces client-supplied forwarding headers, add `ATTENDANCE_TRUSTED_PROXY` with that subnet in the stack editor. Otherwise leave it empty until the proxy chain is verified. Clients will share rate limits until then.
