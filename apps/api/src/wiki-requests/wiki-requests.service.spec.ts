@@ -2,22 +2,18 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import type { BotRuntimeService } from '../bot/bot-runtime.service.js';
-import {
-  FormNotificationsService,
-  formNotificationMessage,
-  secretsMatch,
-} from './form-notifications.service.js';
+import { secretsMatch, WikiRequestsService, wikiRequestMessage } from './wiki-requests.service.js';
 
-const secret = 'form-secret-at-least-thirty-two-chars';
+const secret = 'wiki-secret-at-least-thirty-two-chars';
 const channelId = '123456789012345678';
-const body = { formTitle: 'Sponsor interest', fieldLabel: 'Company', fieldValue: 'Acme Robotics' };
+const request = { pageTitle: 'Swerve module maintenance' };
 
 function makeService(config: Record<string, string> = {}) {
   const bot = { sendToChannel: vi.fn().mockResolvedValue(undefined) };
-  const service = new FormNotificationsService(
+  const service = new WikiRequestsService(
     new ConfigService({
-      FORM_NOTIFICATIONS_SECRET: secret,
-      FORM_NOTIFICATIONS_CHANNEL_ID: channelId,
+      WIKI_REQUESTS_SECRET: secret,
+      WIKI_REQUESTS_CHANNEL_ID: channelId,
       ...config,
     }),
     bot as unknown as BotRuntimeService,
@@ -25,19 +21,20 @@ function makeService(config: Record<string, string> = {}) {
   return { service, bot };
 }
 
-describe('FormNotificationsService', () => {
-  it('posts a new response with the chosen field to the configured channel', async () => {
+describe('WikiRequestsService', () => {
+  it('announces the requested page title in the configured channel', async () => {
     const { service, bot } = makeService();
 
-    await service.notify(secret, body);
+    await service.announce(secret, { pageTitle: '  Swerve module maintenance  ' });
 
     expect(bot.sendToChannel).toHaveBeenCalledOnce();
     const [sentChannel, message] = bot.sendToChannel.mock.calls[0];
     expect(sentChannel).toBe(channelId);
     expect(message.allowedMentions).toEqual({ parse: [] });
     expect(message.embeds[0].toJSON()).toMatchObject({
-      title: 'New response: Sponsor interest',
-      fields: [{ name: 'Company', value: 'Acme Robotics' }],
+      title: 'New wiki request',
+      description: '**Swerve module maintenance**\nThis page needs a writer.',
+      footer: { text: 'YETI Wiki Requests' },
     });
   });
 
@@ -46,26 +43,24 @@ describe('FormNotificationsService', () => {
     ['a wrong secret', 'wrong-secret-that-is-also-thirty-two-chars'],
   ])('rejects %s without posting', async (_case, provided) => {
     const { service, bot } = makeService();
-    await expect(service.notify(provided, body)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.announce(provided, request)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(bot.sendToChannel).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['secret', { FORM_NOTIFICATIONS_SECRET: '' }],
-    ['channel', { FORM_NOTIFICATIONS_CHANNEL_ID: '' }],
+    ['secret', { WIKI_REQUESTS_SECRET: '' }],
+    ['channel', { WIKI_REQUESTS_CHANNEL_ID: '' }],
   ])('stays hidden when no %s is configured', async (_case, config) => {
     const { service, bot } = makeService(config);
-    await expect(service.notify(secret, body)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.announce(secret, request)).rejects.toBeInstanceOf(NotFoundException);
     expect(bot.sendToChannel).not.toHaveBeenCalled();
   });
 });
 
-describe('formNotificationMessage', () => {
-  it('shows a placeholder for a blank answer', () => {
-    const message = formNotificationMessage({ ...body, fieldValue: '   ' });
-    expect(message.embeds?.[0]).toMatchObject({
-      data: { fields: [{ name: 'Company', value: '(no answer)' }] },
-    });
+describe('wikiRequestMessage', () => {
+  it('does not ping anyone named in the page title', () => {
+    const message = wikiRequestMessage({ pageTitle: '@everyone read this' });
+    expect(message.allowedMentions).toEqual({ parse: [] });
   });
 });
 

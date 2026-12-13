@@ -46,14 +46,14 @@ describe('API environment schema', () => {
     ).toBe(true);
   });
 
-  it('accepts optional form notification settings', () => {
+  it('accepts optional wiki request settings', () => {
     const parsed = envSchema.parse({
       ...valid,
-      FORM_NOTIFICATIONS_SECRET: 'form-secret-at-least-thirty-two-chars',
-      FORM_NOTIFICATIONS_CHANNEL_ID: '123456789012345678',
+      WIKI_REQUESTS_SECRET: 'wiki-secret-at-least-thirty-two-chars',
+      WIKI_REQUESTS_CHANNEL_ID: '123456789012345678',
     });
-    expect(parsed.FORM_NOTIFICATIONS_CHANNEL_ID).toBe('123456789012345678');
-    expect(envSchema.parse(valid).FORM_NOTIFICATIONS_SECRET).toBeUndefined();
+    expect(parsed.WIKI_REQUESTS_CHANNEL_ID).toBe('123456789012345678');
+    expect(envSchema.parse(valid).WIKI_REQUESTS_SECRET).toBeUndefined();
   });
 
   it.each([
@@ -72,8 +72,8 @@ describe('API environment schema', () => {
     ['PORT', '3.5'],
     ['PORT', 'abc'],
     ['DISCORD_DEVELOPMENT_GUILD_ID', 'guild-id'],
-    ['FORM_NOTIFICATIONS_SECRET', 'too-short'],
-    ['FORM_NOTIFICATIONS_CHANNEL_ID', 'form-channel'],
+    ['WIKI_REQUESTS_SECRET', 'too-short'],
+    ['WIKI_REQUESTS_CHANNEL_ID', 'wiki-channel'],
   ])('rejects invalid %s configuration', (key, value) => {
     const result = envSchema.safeParse({ ...valid, [key]: value });
     expect(result.success).toBe(false);

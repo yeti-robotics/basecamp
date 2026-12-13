@@ -30,7 +30,7 @@ const optionalDiscordSnowflake = (name: string) =>
   );
 const optionalFormSecret = optionalNonblank.refine(
   (value) => value === undefined || value.length >= 32,
-  'FORM_NOTIFICATIONS_SECRET must be at least 32 characters',
+  'WIKI_REQUESTS_SECRET must be at least 32 characters',
 );
 
 export const envSchema = z.object({
@@ -50,8 +50,8 @@ export const envSchema = z.object({
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),
   DISCORD_DEVELOPMENT_GUILD_ID: optionalDiscordSnowflake('DISCORD_DEVELOPMENT_GUILD_ID'),
-  FORM_NOTIFICATIONS_SECRET: optionalFormSecret,
-  FORM_NOTIFICATIONS_CHANNEL_ID: optionalDiscordSnowflake('FORM_NOTIFICATIONS_CHANNEL_ID'),
+  WIKI_REQUESTS_SECRET: optionalFormSecret,
+  WIKI_REQUESTS_CHANNEL_ID: optionalDiscordSnowflake('WIKI_REQUESTS_CHANNEL_ID'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });
 

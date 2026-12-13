@@ -8,7 +8,6 @@ import { AuthHttpModule } from './auth/auth-http.module.js';
 import { BotModule } from './bot/bot.module.js';
 import { configOptions } from './config.options.js';
 import { EventsModule } from './events/events.module.js';
-import { FormsModule } from './forms/forms.module.js';
 import { HandbookModule } from './handbook/handbook.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LifecycleModule } from './lifecycle/lifecycle.module.js';
@@ -16,6 +15,7 @@ import { OutreachModule } from './outreach/outreach.module.js';
 import { OutreachHttpModule } from './outreach/outreach-http.module.js';
 import { RosterModule } from './roster/roster.module.js';
 import { SeasonsModule } from './seasons/seasons.module.js';
+import { WikiRequestsModule } from './wiki-requests/wiki-requests.module.js';
 
 @Module({
   imports: [
@@ -24,7 +24,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
     BotModule,
     AttendanceModule,
     EventsModule,
-    FormsModule,
+    WikiRequestsModule,
     AuthHttpModule,
     LifecycleModule,
     HandbookModule,
