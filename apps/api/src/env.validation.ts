@@ -10,7 +10,7 @@ const optionalNonblank = z
 const encryptionKey = nonblank.refine((value) => {
   const key = Buffer.from(value, 'base64');
   return key.length === 32 && key.toString('base64') === value;
-}, 'BOT_SETTINGS_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+}, 'BASECAMP_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
 
 const httpUrl = z.url({ protocol: /^https?$/, hostname: /.+/ }).trim();
 const postgresUrl = z.url({ protocol: /^postgres(?:ql)?$/, hostname: /.+/ }).trim();
@@ -44,7 +44,6 @@ export const envSchema = z.object({
   DATABASE_URL: postgresUrl,
   BETTER_AUTH_SECRET: z.string().trim().min(32),
   BETTER_AUTH_URL: httpUrl,
-  ATTENDANCE_DISPLAY_SESSION_SECRET: z.string().min(32),
   ATTENDANCE_TRUSTED_PROXY: optionalNonblank,
   ATTENDANCE_TOTP_SECRET: z.string().refine((value) => {
     try {
@@ -54,7 +53,7 @@ export const envSchema = z.object({
       return false;
     }
   }, 'ATTENDANCE_TOTP_SECRET must be a Base32 seed of at least 20 bytes'),
-  BOT_SETTINGS_ENCRYPTION_KEY: encryptionKey,
+  BASECAMP_ENCRYPTION_KEY: encryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
   BASECAMP_TIME_ZONE: ianaTimeZone,
   BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),

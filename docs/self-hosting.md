@@ -1,12 +1,54 @@
 # Self-hosting
 
-## Configure and build
+## Docker Compose
+
+Run commands from the repository root with Docker Compose v2. The production stack uses its own PostgreSQL volume. The default `docker-compose.yaml` remains for local database development.
+
+### First start
+
+1. Copy [the API example](../apps/api/.env.example) to `apps/api/.env.local` if it does not already exist. Restrict access to this file. Compose reads it with `--env-file` and selects the variables each service needs. No dashboard environment file is required.
+2. Set `POSTGRES_PASSWORD` with `openssl rand -hex 32`. Compose builds the internal connection URL using this hexadecimal password and the `postgres` service. The local `DATABASE_URL` is ignored. On first initialization, the `basecamp` role owns the application database and the `postgres` superuser has only local socket access. Changing the password in the file alone does not change a password stored in a volume.
+3. Set `BETTER_AUTH_SECRET` and `BASECAMP_ENCRYPTION_KEY` using separate runs of `openssl rand -base64 32`. Back up the encryption key separately from the database. Generate [the attendance seed](../apps/api/README.md#facility-attendance-display) and set `BASECAMP_TIME_ZONE` and `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS`.
+4. Set `BETTER_AUTH_URL` to the public dashboard origin. Register that origin plus `/api/auth/callback/discord` with Discord. Place an HTTPS reverse proxy on the host in front of `127.0.0.1:3000` or your chosen `DASHBOARD_PORT`. The API and PostgreSQL stay on the Compose network. Strip untrusted forwarded headers at the proxy.
+
+Define this shell function in each new terminal. Check for exported variables that would override values in the file.
+
+```sh
+basecamp_compose() {
+  docker compose --env-file apps/api/.env.local -f docker-compose.prod.yaml "$@"
+}
+basecamp_compose build
+basecamp_compose up -d --wait postgres
+basecamp_compose run --rm --no-deps -T api node scripts/migrate.ts
+basecamp_compose run --rm --no-deps -T api node scripts/set-discord-server.ts '<server-id>'
+python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | basecamp_compose run --rm --no-deps -T api node scripts/recover-discord-oauth.ts set '<client-id>'
+basecamp_compose up -d --wait
+basecamp_compose ps
+```
+
+The CLI reads the OAuth secret from standard input. Keep `-T` so Docker does not allocate a terminal. Sign in, create the first season, then clear the bootstrap IDs and run `basecamp_compose up -d --wait` again.
+
+### Updates and recovery
+
+- For an update, back up PostgreSQL, build both images, stop the dashboard and API, run the migration command above and start the services with `basecamp_compose up -d --wait`. Do not repeat the first-server or OAuth setup commands. Rebuild the dashboard after a team time zone change. Its internal origin is `http://api:8000` at build time and runtime.
+- For [routine OAuth rotation](../apps/api/README.md#discord-oauth-rotation-and-recovery), stage the pair in the dashboard, run `basecamp_compose restart api`, then sign in as a Team Admin in a private window.
+- If sign-in fails, run `basecamp_compose stop api` and keep PostgreSQL running. If the old secret works, run the discard command below. If it was revoked, repeat the hidden-prompt `set` command above with a working pair instead. Both changes revoke sessions. The one-off container works even when the API cannot boot.
+- For [Team Admin recovery](../apps/api/README.md#recover-team-admin-access), use `basecamp_compose run --rm --no-deps -T api node scripts/recover-admin.mjs '<userId>' '<seasonId>'`.
+
+```sh
+basecamp_compose run --rm --no-deps -T api node scripts/recover-discord-oauth.ts discard-pending
+basecamp_compose up -d --wait
+```
+
+Run `bash scripts/test-containers.sh` for an isolated smoke test with synthetic credentials. It cleans up its own Compose project and volume.
+
+## Configure and build without containers
 
 - [ ] Select an exact reviewed commit. Use the [runtime versions for that checkout](../README.md#run-basecamp-locally), then run `pnpm install --frozen-lockfile`.
 - [ ] Provision PostgreSQL 17 with a persistent volume, restricted network access, and a dedicated application account. The repository Compose file uses development credentials and publishes PostgreSQL to the host.
 - [ ] Use [the API environment example](../apps/api/.env.example) to configure the database URL, team time zone and encryption key. Set `BETTER_AUTH_URL` to the public HTTPS dashboard origin and register that origin plus `/api/auth/callback/discord` as the redirect URI in Discord.
 - [ ] Supply the same `BASECAMP_TIME_ZONE` to the API and dashboard build. In a shared checkout, the dashboard also reads this value from `apps/api/.env.local` or `apps/api/.env`. Rebuild the dashboard whenever the team zone changes.
-- [ ] Store the database credentials, Better Auth secret, facility display password, display session secret, and Base32 attendance seed in restricted service configuration. Generate independent secrets and keep the attendance display inside the facility. Web attendance works with the bot disabled. Even with the bot off, provision and back up `BOT_SETTINGS_ENCRYPTION_KEY` separately from PostgreSQL. [Bot configuration](../apps/api/README.md#discord-bot)
+- [ ] Store the database credentials, Better Auth secret, and Base32 attendance seed in restricted service configuration. Generate independent secrets and keep the attendance display inside the facility. Web attendance works with the bot disabled. Even with the bot off, provision and back up `BASECAMP_ENCRYPTION_KEY` separately from PostgreSQL. [Bot configuration](../apps/api/README.md#discord-bot)
 - [ ] Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` before `pnpm build` so Next.js builds its rewrites against the correct internal API origin. Next serves authentication, facility display, and other API routes on the dashboard origin so browser cookies stay on that origin. Deploy both applications from the same build. Route public HTTPS traffic to the dashboard and keep the API port private. Configure `ATTENDANCE_TRUSTED_PROXY` only for a verified proxy path that strips client-supplied forwarding headers.
 
 ## Migrate, start, and recover

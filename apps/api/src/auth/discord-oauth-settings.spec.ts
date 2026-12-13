@@ -40,7 +40,7 @@ function installation() {
   function restart(encryptionKey = key) {
     return new DiscordOAuthSettings(
       { db } as never,
-      new ConfigService({ BOT_SETTINGS_ENCRYPTION_KEY: encryptionKey }),
+      new ConfigService({ BASECAMP_ENCRYPTION_KEY: encryptionKey }),
       { assertTeamAdmin } as never,
     );
   }
@@ -70,9 +70,7 @@ describe('Discord OAuth rotation', () => {
     expect(JSON.stringify({ row, status, audit })).not.toContain(replacement.clientSecret);
     expect(JSON.stringify(status)).not.toContain(row.pending!);
     expect(() =>
-      new BotTokenCipher(new ConfigService({ BOT_SETTINGS_ENCRYPTION_KEY: key })).decrypt(
-        row.pending!,
-      ),
+      new BotTokenCipher(new ConfigService({ BASECAMP_ENCRYPTION_KEY: key })).decrypt(row.pending!),
     ).toThrow();
 
     const trial = restart();

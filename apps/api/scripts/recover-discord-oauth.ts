@@ -29,7 +29,7 @@ async function readEncryptedPair() {
   }
   const parsed = credentials.safeParse({ clientId, clientSecret: raw.replace(/\r?\n$/, '') });
   if (!parsed.success) throw new Error('Invalid Discord client ID or secret.');
-  const cipher = new SettingsCipher(process.env.BOT_SETTINGS_ENCRYPTION_KEY, 'oauth');
+  const cipher = new SettingsCipher(process.env.BASECAMP_ENCRYPTION_KEY, 'oauth');
   return cipher.encrypt(JSON.stringify(parsed.data));
 }
 

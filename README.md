@@ -4,6 +4,10 @@ Basecamp is a self-hosted platform for FRC team operations. Students can check i
 
 The [Next.js dashboard](apps/dashboard) talks to the [NestJS API](apps/api), which handles sign-in, permissions, and PostgreSQL access through Drizzle. pnpm and Turborepo run both apps and build their shared packages.
 
+## Run with Docker
+
+Follow the [Compose setup and recovery guide](docs/self-hosting.md#docker-compose) to run the dashboard, API and PostgreSQL together. Only the dashboard publishes a port. Compose reads settings from `apps/api/.env.local`. The local workflow below runs only PostgreSQL in Docker.
+
 ## Run Basecamp locally
 
 Install Git, Node.js 26, the pnpm version pinned in [package.json](package.json), and Docker with Compose. You'll need a Discord application you can configure and an account in the Discord server you'll use for initial setup. The secret generation examples use OpenSSL and Python 3.
@@ -35,7 +39,7 @@ PostgreSQL stores instants as `timestamptz`. Send ISO 8601 timestamps with an ex
 
 In your Discord application's OAuth2 settings, register `http://localhost:3000/api/auth/callback/discord` as a redirect. Have the application’s client ID and secret ready for the initial database setup. With Discord Developer Mode on, copy your test server’s ID for the one-time setup command below. The first Team Admin must belong to that server. Discord remains the only sign-in method under either admission rule. OAuth sign-in works with the interactive bot off.
 
-Run `openssl rand -base64 32` three times to generate separate values for `BETTER_AUTH_SECRET`, `ATTENDANCE_DISPLAY_SESSION_SECRET` and `BOT_SETTINGS_ENCRYPTION_KEY`. Back up the encryption key separately from the database. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
+Run `openssl rand -base64 32` twice to generate separate values for `BETTER_AUTH_SECRET` and `BASECAMP_ENCRYPTION_KEY`. Back up the encryption key separately from the database. Set the display password in Settings → Attendance after startup. Generate a seed and put the output in `ATTENDANCE_TOTP_SECRET`. [API configuration](apps/api/README.md)
 
 ```sh
 python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))'

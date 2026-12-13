@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 
 // Local checkouts share the API's team zone. Only the public zone enters the bundle.
@@ -17,6 +18,10 @@ const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(process.env.BASECAMP_STANDALONE === 'true' && {
+    output: 'standalone',
+    outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
+  }),
   env: { BASECAMP_TIME_ZONE: teamTimeZone() },
   distDir: process.env.BASECAMP_NEXT_DIST_DIR ?? '.next',
   async headers() {
