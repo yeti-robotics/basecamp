@@ -5,6 +5,7 @@ import {
   CalendarRange,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   GalleryVerticalEnd,
   HandHeart,
   LayoutDashboard,
@@ -41,7 +42,7 @@ import { DiscordIcon } from './auth/components/AuthIcons';
 import { SignOutButton } from './SignOutButton';
 
 type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
-  canManageAdmission: boolean;
+  canManageTeamSettings: boolean;
 };
 type Permission = keyof SeasonAccess | 'canViewRoster';
 
@@ -106,11 +107,18 @@ const sections: readonly NavSection[] = [
     permission: 'canManage',
     items: [
       {
+        href: '/settings/time-zone',
+        label: 'Team time zone',
+        keywords: ['calendar', 'time zone'],
+        icon: Clock,
+        permission: 'canManageTeamSettings',
+      },
+      {
         href: '/settings/admission',
         label: 'Admission settings',
         keywords: ['invitations', 'sign-in', 'Discord'],
         icon: ShieldCheck,
-        permission: 'canManageAdmission',
+        permission: 'canManageTeamSettings',
       },
       {
         href: '/settings/attendance',

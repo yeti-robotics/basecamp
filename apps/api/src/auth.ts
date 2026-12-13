@@ -23,6 +23,7 @@ import {
 } from './auth/team-admission.js';
 import type { AppDatabase } from './database/database.service.js';
 import * as schema from './database/schema/auth.js';
+import { readTeamTimeZone } from './database/team-time-zone.js';
 import { ensureSeasonMembership } from './seasons/ensure-season-membership.js';
 
 const localMaintainerRole = 'local_maintainer';
@@ -143,7 +144,7 @@ export function createAuth(
                 ),
                 session.userId,
                 new Date(),
-                config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC',
+                await readTeamTimeZone(database),
               );
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);

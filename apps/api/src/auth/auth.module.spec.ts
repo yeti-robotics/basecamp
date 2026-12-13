@@ -59,6 +59,7 @@ describe('AuthModule', () => {
   const tx = { execute: vi.fn() };
   const database = {
     db: {
+      select: () => ({ from: () => ({ limit: async () => [] }) }),
       transaction: (fn: (value: typeof tx) => unknown) => fn(tx),
       delete: vi.fn(() => ({ where: deleted })),
     },
@@ -96,7 +97,7 @@ describe('AuthModule', () => {
   }
 
   async function validatedCallback() {
-    await makeModule({ ...validSettings, BASECAMP_TIME_ZONE: 'America/New_York' });
+    await makeModule(validSettings);
     const options = mocks.betterAuth.mock.calls[0][0];
     const ctx = { request: new Request('https://example.org/api/auth/callback/discord') };
     await options.user.validateUserInfo(

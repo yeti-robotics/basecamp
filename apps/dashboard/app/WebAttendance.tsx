@@ -19,8 +19,8 @@ import {
   unavailableSession,
 } from '@/lib/attendance-session';
 import { submitForm } from '@/lib/submit-form';
-import { zoneLabel } from '@/lib/team-time-zone';
 import { useLiveQuery } from '@/lib/use-live-query';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 
 function CheckInHeader({
   action,
@@ -62,13 +62,15 @@ function CheckInHeader({
 }
 
 function SessionDuration({ start, now }: { start: Date; now: number }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const elapsed = Math.max(0, now - start.getTime());
   return (
     <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-3 text-sm">
       <div>
         <dt className="text-xs text-muted-foreground">Current session</dt>
         <dd>
-          <time dateTime={start.toISOString()}>{attendanceDateTime.format(start)}</time> {zoneLabel}
+          <time dateTime={start.toISOString()}>{attendanceDateTime(teamZone).format(start)}</time>{' '}
+          {zoneLabel}
         </dd>
       </div>
       <div className="text-right">

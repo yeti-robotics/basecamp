@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type { OpportunityInput, OpportunityPanels, OutreachView } from '@repo/contracts/outreach';
 import {
   and,
@@ -37,6 +36,7 @@ import {
   seasons,
   user,
 } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import { EventsService } from '../events/events.service.js';
 import { instant } from '../instant.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
@@ -56,7 +56,7 @@ export const isStudent = (role?: string) => role === 'student' || role === 'stud
 export class OutreachService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly eventService: EventsService,
   ) {}
 
@@ -180,10 +180,11 @@ export class OutreachService {
         eventType: 'outreach',
         hourCategory: 'outreach',
       });
+      const zone = await this.timeZone(tx);
       if (
         event.startsAt <= now ||
-        localDateInTimeZone(event.startsAt, this.timeZone()) < season.starts_on ||
-        localDateInTimeZone(event.endsAt, this.timeZone()) > season.ends_on
+        localDateInTimeZone(event.startsAt, zone) < season.starts_on ||
+        localDateInTimeZone(event.endsAt, zone) > season.ends_on
       ) {
         throw new BadRequestException(
           'Schedule the opportunity within the current season and in the future',
@@ -677,7 +678,7 @@ export class OutreachService {
   }
 
   async currentSeason(tx: Transaction, now: Date) {
-    const date = localDateInTimeZone(now, this.timeZone());
+    const date = localDateInTimeZone(now, await this.timeZone(tx));
     const [season] = await tx
       .select()
       .from(seasons)
@@ -712,7 +713,7 @@ export class OutreachService {
     );
   }
 
-  timeZone() {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
+  timeZone(db: Transaction) {
+    return this.zones.get(db);
   }
 }

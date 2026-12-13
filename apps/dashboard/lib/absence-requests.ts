@@ -1,15 +1,17 @@
-import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 
 export type { OwnAbsenceRequests, PendingAbsenceRequest } from '@repo/contracts/absences';
 
-export const attendanceDateTime = new Intl.DateTimeFormat('en-US', {
+export const attendanceDateTime = dateFormatterByZone('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: TEAM_TIME_ZONE,
 });
-export function meetingDateTime(meeting: { startsAt: string; timeZone?: string | null }) {
+export function meetingDateTime(
+  meeting: { startsAt: string; timeZone?: string | null },
+  teamZone = TEAM_TIME_ZONE,
+) {
   const start = new Date(meeting.startsAt);
-  if (!meeting.timeZone) return attendanceDateTime.format(start);
+  if (!meeting.timeZone) return attendanceDateTime(teamZone).format(start);
   return (
     start.toLocaleString('en-US', {
       dateStyle: 'medium',

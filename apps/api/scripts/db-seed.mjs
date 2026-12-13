@@ -56,7 +56,6 @@ const names = [
   'Phoenix Wright',
 ];
 
-const timeZone = process.env.BASECAMP_TIME_ZONE || 'America/New_York';
 const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5000 });
 const db = drizzle(pool);
 
@@ -98,6 +97,8 @@ async function grantLocalAdmin(tx, seasonId, discordId) {
 try {
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
+    const { rows: settings } = await tx.execute(sql`SELECT time_zone FROM team_settings LIMIT 1`);
+    const timeZone = settings[0]?.time_zone ?? 'America/New_York';
     const { rows: dates } = await tx.execute(sql`
       SELECT (CURRENT_TIMESTAMP AT TIME ZONE ${timeZone})::date::text AS today
     `);

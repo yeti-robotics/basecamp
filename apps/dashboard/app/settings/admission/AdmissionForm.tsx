@@ -11,8 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { attendanceDay, attendanceTime } from '@/lib/attendance-format';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { zoneLabel } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 
 const endpoint = '/api/access/admission';
 type Change =
@@ -57,6 +57,7 @@ const policies = [
 ] as const;
 
 export function AdmissionForm({ settings }: { settings: AdmissionSettings }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
   const [draft, setDraft] = useState<AdmissionPolicy | null>(null);
@@ -189,8 +190,8 @@ export function AdmissionForm({ settings }: { settings: AdmissionSettings }) {
                         <p className="text-muted-foreground">
                           Expires{' '}
                           <time dateTime={expiresAt}>
-                            {attendanceDay.format(expiry)} at {attendanceTime.format(expiry)}{' '}
-                            {zoneLabel}
+                            {attendanceDay(teamZone).format(expiry)} at{' '}
+                            {attendanceTime(teamZone).format(expiry)} {zoneLabel}
                           </time>
                         </p>
                       </div>

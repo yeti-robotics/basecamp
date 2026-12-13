@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { getAttendanceOverview, getAttendanceSession } from '@/lib/attendance';
 import { memberName } from '@/lib/member-name';
 import { requireMember } from '@/lib/require-member';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { AttendanceCard } from './AttendanceCard';
 import DashboardLoading from './DashboardLoading';
 import { DashboardOverview } from './DashboardOverview';
@@ -25,6 +26,7 @@ async function MemberOverview({ firstName }: { firstName: string }) {
   const attendance = await getAttendanceOverview();
   return (
     <DashboardOverview
+      teamZone={await getTeamTimeZone()}
       justOnboarded={justOnboarded}
       firstName={firstName}
       attendance={attendance}

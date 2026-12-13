@@ -56,7 +56,8 @@ import { isCompleteLocalDateTime } from '@/lib/local-date-time';
 import { useViewerKey } from '@/lib/queries';
 import { recordHistoryKey, useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE, zoneName } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { AttendanceDateRange } from './AttendanceDateRange';
 
 type EditorOptions = Promise<AttendanceEditorOptions | null>;
@@ -221,12 +222,14 @@ function emptyForm(): RecordForm {
   };
 }
 
-function formFor(record: AttendanceRecord): RecordForm {
+function formFor(record: AttendanceRecord, teamZone: string): RecordForm {
   return {
     userId: record.userId ?? '',
     eventId: record.eventId === null ? '' : String(record.eventId),
-    checkedInAt: toLocalDateTimeInput(record.checkedInAt),
-    checkedOutAt: record.checkedOutAt ? toLocalDateTimeInput(record.checkedOutAt) : '',
+    checkedInAt: toLocalDateTimeInput(record.checkedInAt, 16, teamZone),
+    checkedOutAt: record.checkedOutAt
+      ? toLocalDateTimeInput(record.checkedOutAt, 16, teamZone)
+      : '',
     category: record.category,
     status: record.status === 'normal' ? '' : record.status,
     reason: '',
@@ -238,9 +241,10 @@ function useRecordEditor(
   closeForm: () => void,
   setHistoryFor: React.Dispatch<React.SetStateAction<number | null>>,
 ) {
+  const { teamZone, zoneName } = useTeamTimeZone();
   const router = useRouter();
   const editor = useForm({
-    defaultValues: editing ? formFor(editing) : emptyForm(),
+    defaultValues: editing ? formFor(editing, teamZone) : emptyForm(),
     onSubmit: ({ value }) => saveRecord(value),
   });
   const form = useStore(editor.store, (state) => state.values);
@@ -251,20 +255,20 @@ function useRecordEditor(
     const event = events.find((item) => String(item.id) === eventId);
     editor.setFieldValue('eventId', eventId);
     if (event && !editing) {
-      editor.setFieldValue('checkedInAt', toLocalDateTimeInput(event.startsAt));
-      editor.setFieldValue('checkedOutAt', toLocalDateTimeInput(event.endsAt));
+      editor.setFieldValue('checkedInAt', toLocalDateTimeInput(event.startsAt, 16, teamZone));
+      editor.setFieldValue('checkedOutAt', toLocalDateTimeInput(event.endsAt, 16, teamZone));
       editor.setFieldValue('category', event.hourCategory === 'outreach' ? 'outreach' : 'meeting');
     }
   }
 
   function changes(record: AttendanceRecord, form: RecordForm) {
-    const original = formFor(record);
+    const original = formFor(record, teamZone);
     const body: Record<string, unknown> = {};
     if (form.checkedInAt !== original.checkedInAt) {
-      body.checkedInAt = teamTimeToIso(form.checkedInAt);
+      body.checkedInAt = teamTimeToIso(form.checkedInAt, teamZone);
     }
     if (form.checkedOutAt !== original.checkedOutAt) {
-      body.checkedOutAt = teamTimeToIso(form.checkedOutAt);
+      body.checkedOutAt = teamTimeToIso(form.checkedOutAt, teamZone);
     }
     if (form.category !== original.category) body.category = form.category;
     if (form.eventId !== original.eventId)
@@ -297,8 +301,8 @@ function useRecordEditor(
         body = {
           userId: form.userId,
           eventId: form.eventId ? Number(form.eventId) : null,
-          checkedInAt: teamTimeToIso(form.checkedInAt),
-          checkedOutAt: teamTimeToIso(form.checkedOutAt),
+          checkedInAt: teamTimeToIso(form.checkedInAt, teamZone),
+          checkedOutAt: teamTimeToIso(form.checkedOutAt, teamZone),
           category: form.category,
           status: form.status,
           reason: form.reason,
@@ -364,6 +368,7 @@ function RecordEditor({
   options: AttendanceEditorOptions;
   closeForm: () => void;
 }) {
+  const { teamZone, zoneName } = useTeamTimeZone();
   return (
     <Card id="attendance-record-form" className="scroll-mt-6">
       <CardHeader>
@@ -405,7 +410,7 @@ function RecordEditor({
                   .filter((event) => !event.managedOutreach)
                   .map((event) => ({
                     value: String(event.id),
-                    label: `${event.name} · ${recordDate.format(new Date(event.startsAt))}`,
+                    label: `${event.name} · ${recordDate(teamZone).format(new Date(event.startsAt))}`,
                   })),
               ]}
               value={form.eventId}
@@ -516,28 +521,24 @@ const fieldLabels: Record<keyof AttendanceRecordSnapshot, string> = {
   status: 'Record type',
 };
 
-const recordDate = new Intl.DateTimeFormat('en-US', {
+const recordDate = dateFormatterByZone('en-US', {
   weekday: 'short',
   month: 'short',
   day: 'numeric',
   year: 'numeric',
-  timeZone: TEAM_TIME_ZONE,
 });
-const compactDate = new Intl.DateTimeFormat('en-US', {
+const compactDate = dateFormatterByZone('en-US', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
-  timeZone: TEAM_TIME_ZONE,
 });
-const recordTime = new Intl.DateTimeFormat('en-US', {
+const recordTime = dateFormatterByZone('en-US', {
   hour: 'numeric',
   minute: '2-digit',
-  timeZone: TEAM_TIME_ZONE,
 });
-const historyDate = new Intl.DateTimeFormat('en-US', {
+const historyDate = dateFormatterByZone('en-US', {
   dateStyle: 'medium',
   timeStyle: 'short',
-  timeZone: TEAM_TIME_ZONE,
 });
 
 function HistoryPanel({
@@ -549,10 +550,11 @@ function HistoryPanel({
   members: AttendanceEditorOptions['members'];
   events: TeamEvent[];
 }) {
+  const { teamZone } = useTeamTimeZone();
   function describe(field: keyof AttendanceRecordSnapshot, value: unknown) {
     if (value === null || value === undefined) return '—';
     if (field === 'checkedInAt' || field === 'checkedOutAt') {
-      return historyDate.format(new Date(String(value)));
+      return historyDate(teamZone).format(new Date(String(value)));
     }
     if (field === 'status') return statusLabels[value as AttendanceStatus] ?? String(value);
     if (field === 'category') return categoryLabels[value as AttendanceRecord['category']];
@@ -589,7 +591,7 @@ function HistoryPanel({
               <span className="font-medium">{actionLabels[entry.action] ?? 'Changed'}</span> by{' '}
               {entry.actorName ?? 'an unknown user'} ·{' '}
               <time dateTime={entry.createdAt}>
-                {historyDate.format(new Date(entry.createdAt))}
+                {historyDate(teamZone).format(new Date(entry.createdAt))}
               </time>
             </p>
             <p className="text-muted-foreground">Reason: {entry.reason}</p>
@@ -718,6 +720,7 @@ function RecordActions({
 }
 
 function RecordsTable({ records, truncated, ...actions }: TableProps) {
+  const { teamZone } = useTeamTimeZone();
   const { historyFor, editorOptions } = actions;
   const history = useRecordHistory(historyFor === null ? null : String(historyFor));
   return (
@@ -777,20 +780,23 @@ function RecordsTable({ records, truncated, ...actions }: TableProps) {
                     <td className="px-3 py-2.5 whitespace-nowrap @max-[51rem]:col-span-3 @max-[51rem]:row-start-3 @max-[51rem]:mt-1 @max-[51rem]:text-xs @max-[51rem]:text-muted-foreground">
                       <time dateTime={record.checkedInAt}>
                         <span className="@max-[51rem]:hidden">
-                          {recordDate.format(checkedInAt)}
+                          {recordDate(teamZone).format(checkedInAt)}
                         </span>
                         <span className="@min-[51rem]:hidden">
-                          {compactDate.format(checkedInAt)} · {recordTime.format(checkedInAt)}
+                          {compactDate(teamZone).format(checkedInAt)} ·{' '}
+                          {recordTime(teamZone).format(checkedInAt)}
                           {record.checkedOutAt &&
-                            ` – ${recordTime.format(new Date(record.checkedOutAt))}`}
+                            ` – ${recordTime(teamZone).format(new Date(record.checkedOutAt))}`}
                         </span>
                       </time>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap @max-[51rem]:hidden">
-                      {recordTime.format(checkedInAt)}
+                      {recordTime(teamZone).format(checkedInAt)}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap @max-[51rem]:hidden">
-                      {record.checkedOutAt ? recordTime.format(new Date(record.checkedOutAt)) : '—'}
+                      {record.checkedOutAt
+                        ? recordTime(teamZone).format(new Date(record.checkedOutAt))
+                        : '—'}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap @max-[51rem]:col-start-2 @max-[51rem]:row-start-1 @max-[51rem]:text-[13px] @max-[51rem]:font-medium">
                       <span className={record.checkedOutAt ? undefined : '@max-[51rem]:hidden'}>
@@ -849,6 +855,7 @@ export function AttendanceManager({
   search: AttendanceRecordSearch;
   exportQuery?: string;
 }) {
+  const { teamZone } = useTeamTimeZone();
   const router = useRouter();
   const [editing, setEditing] = useState<AttendanceRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -877,7 +884,7 @@ export function AttendanceManager({
 
   function startEdit(record: AttendanceRecord) {
     setEditing(record);
-    reset(formFor(record));
+    reset(formFor(record, teamZone));
     revealForm();
   }
 

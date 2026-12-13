@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
 import { missingAttendance, type ProgramsView } from '@/lib/programs';
-import { zoneLabel } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { ProgramReport } from './ProgramReport';
 import { RollCall } from './RollCall';
 
@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function ProgramAttendance({ programId, sessions, data, now, refresh }: Props) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const selector = useRef<HTMLSelectElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const active = sessions
@@ -61,7 +62,7 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
             >
               {started.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {formatOutreachDate(s.startsAt)} {zoneLabel} · {s.name}
+                  {formatOutreachDate(s.startsAt, teamZone)} {zoneLabel} · {s.name}
                   {pendingIds.has(s.id) ? ' · Attendance needed' : ''}
                 </option>
               ))}
@@ -99,7 +100,7 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
             {upcoming.map((s) => (
               <li key={s.id} className="flex flex-wrap justify-between gap-2 py-2">
                 <span>
-                  {formatOutreachDate(s.startsAt)} {zoneLabel}
+                  {formatOutreachDate(s.startsAt, teamZone)} {zoneLabel}
                 </span>
                 <span className="tabular-nums">
                   {s.registeredCount} of {s.capacity} registered ·{' '}

@@ -20,7 +20,8 @@ import {
   writeOutreach,
 } from '@/lib/outreach';
 import { programUrl } from '@/lib/programs';
-import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
@@ -42,6 +43,7 @@ export function OutreachDashboard({
   programs?: ReactNode;
   now: string;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const router = useRouter();
   const [form, setForm] = useState<OutreachOpportunity | 'create' | null>(null);
   const [panel, setPanel] = useState<number | null>(null);
@@ -145,10 +147,7 @@ export function OutreachDashboard({
                     <p className="mt-1 text-muted-foreground">
                       Register by{' '}
                       <time dateTime={event.registrationClosesAt}>
-                        {formatOutreachDate(
-                          event.registrationClosesAt,
-                          event.timeZone ?? TEAM_TIME_ZONE,
-                        )}{' '}
+                        {formatOutreachDate(event.registrationClosesAt, event.timeZone ?? teamZone)}{' '}
                         {event.timeZone ?? zoneLabel}
                       </time>
                     </p>
@@ -495,7 +494,8 @@ function OpportunityDetails({
   ready: boolean;
   onProgram?: (id: number) => void;
 }) {
-  const timeZone = event.timeZone ?? TEAM_TIME_ZONE;
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const timeZone = event.timeZone ?? teamZone;
   const eventDay = eventDayByZone(timeZone);
   const eventMonth = eventMonthByZone(timeZone);
   const eventDate = eventDateByZone(timeZone);
@@ -554,7 +554,7 @@ function OpportunityDetails({
             {date} · {eventTime.format(start)} –{' '}
             {date === eventDate.format(end)
               ? eventTime.format(end)
-              : formatOutreachDate(event.endsAt, event.timeZone ?? TEAM_TIME_ZONE)}{' '}
+              : formatOutreachDate(event.endsAt, event.timeZone ?? teamZone)}{' '}
             {event.timeZone ?? zoneLabel}
           </p>
           <p>Supervising mentor: {event.supervisor ?? 'Unassigned'}</p>

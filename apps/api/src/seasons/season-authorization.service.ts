@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { and, gte, lte } from 'drizzle-orm';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { seasons } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import {
   authorizationSeasonIds,
   effectiveSeasonMembership,
@@ -16,12 +16,12 @@ export class SeasonAuthorizationService {
   constructor(
     private readonly database: DatabaseService,
     private readonly bootstrap: BootstrapService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   async accessFor(userId: string): Promise<ReadonlySet<SeasonPermission>> {
     const db = this.database.db;
-    const seasonIds = await authorizationSeasonIds(db, this.timeZone());
+    const seasonIds = await authorizationSeasonIds(db, await this.timeZone(db));
     const membership = await effectiveSeasonMembership(db, userId, seasonIds);
     const permissions = seasonPermissions(membership);
     if (permissions.has('season.view')) return permissions;
@@ -49,7 +49,7 @@ export class SeasonAuthorizationService {
     return rows[0] ?? null;
   }
 
-  timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
+  timeZone(db: Pick<DatabaseService['db'], 'select'>) {
+    return this.zones.get(db);
   }
 }

@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type {
   AttendanceRecord,
   AttendanceRecordFilter,
@@ -23,6 +22,7 @@ import {
   events,
   user,
 } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
@@ -111,17 +111,14 @@ export function snapshot(row: AttendanceRow): AttendanceRecordSnapshot {
 
 @Injectable()
 export class AttendanceRecordsService {
-  private readonly columns: typeof recordColumns & { session: ReturnType<typeof sessionState> };
-
   constructor(
     private readonly database: DatabaseService,
     private readonly authorization: SeasonAuthorizationService,
-    config: ConfigService,
-  ) {
-    this.columns = {
-      ...recordColumns,
-      session: sessionState(config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC'),
-    };
+    private readonly zones: TeamTimeZone,
+  ) {}
+
+  private async columns() {
+    return { ...recordColumns, session: sessionState(await this.zones.get(this.database.db)) };
   }
 
   async own(userId: string, page: number, category?: string): Promise<MeetingHistory<Date>> {
@@ -200,8 +197,9 @@ export class AttendanceRecordsService {
       throw new BadRequestException('Choose a valid session');
     }
 
+    const columns = await this.columns();
     const rows = await this.database.db
-      .select(this.columns)
+      .select(columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
@@ -212,7 +210,7 @@ export class AttendanceRecordsService {
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
-          session ? eq(this.columns.session, session) : undefined,
+          session ? eq(columns.session, session) : undefined,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
@@ -360,7 +358,7 @@ export class AttendanceRecordsService {
 
   private async findById(id: number) {
     const [row] = await this.database.db
-      .select(this.columns)
+      .select(await this.columns())
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))

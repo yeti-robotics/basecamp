@@ -12,7 +12,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { TeamEvent } from '@/lib/events';
-import { dateFormatterByZone, TEAM_TIME_ZONE, zoneLabel } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import {
   eventLabels,
   generateCalendarDays,
@@ -77,7 +78,8 @@ export function EventCalendar({
   monthHidden = false,
   viewSwitch,
 }: EventCalendarProps) {
-  const today = getTeamDateKey(now);
+  const { teamZone } = useTeamTimeZone();
+  const today = getTeamDateKey(now, teamZone);
   const todayYear = Number(today.slice(0, 4));
   const todayMonth = Number(today.slice(5, 7)) - 1;
   const todayDay = Number(today.slice(8, 10));
@@ -105,8 +107,8 @@ export function EventCalendar({
         (eventFilter === 'all' || event.eventType === eventFilter) &&
         (seasonFilter === 'all' || String(event.seasonId) === seasonFilter),
     );
-    return groupEventsByDay(filtered, year, month);
-  }, [events, eventFilter, seasonFilter, year, month]);
+    return groupEventsByDay(filtered, year, month, teamZone);
+  }, [events, eventFilter, seasonFilter, year, month, teamZone]);
   const selectedEvents = eventsByDay[selectedDay] ?? [];
 
   const monthLabel = monthFormatter.format(new Date(Date.UTC(year, month, 1)));
@@ -374,6 +376,7 @@ function CalendarDayButton({
 }
 
 function CalendarDayDetails({ date, selectedEvents }: { date: Date; selectedEvents: TeamEvent[] }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   return (
     <div className="space-y-3 rounded-lg border bg-card p-4">
       <h3 className="font-semibold">{dayFormatter.format(date)}</h3>
@@ -394,13 +397,11 @@ function CalendarDayDetails({ date, selectedEvents }: { date: Date; selectedEven
             {/* Display complete timestamps for multi-day events. */}
             <p className="text-sm text-muted-foreground">
               <time dateTime={event.startsAt}>
-                {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(
-                  new Date(event.startsAt),
-                )}
+                {dateTimeFormatter(event.timeZone ?? teamZone).format(new Date(event.startsAt))}
               </time>
               {' – '}
               <time dateTime={event.endsAt}>
-                {dateTimeFormatter(event.timeZone ?? TEAM_TIME_ZONE).format(new Date(event.endsAt))}
+                {dateTimeFormatter(event.timeZone ?? teamZone).format(new Date(event.endsAt))}
               </time>{' '}
               {event.timeZone ?? zoneLabel}
             </p>

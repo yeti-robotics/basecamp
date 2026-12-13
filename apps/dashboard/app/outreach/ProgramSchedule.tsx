@@ -15,7 +15,8 @@ import {
 } from '@/lib/outreach';
 import type { Program, ProgramsView } from '@/lib/programs';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { TEAM_TIME_ZONE, zoneLabel, zoneName } from '@/lib/team-time-zone';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import {
   fieldStyle,
   PersonSelect,
@@ -26,15 +27,13 @@ import {
 } from './ProgramForms';
 import { SwapRequests } from './SwapRequests';
 
-const teamTime = { timeZone: TEAM_TIME_ZONE };
-const displayTime = new Intl.DateTimeFormat('en-US', { ...teamTime, timeStyle: 'short' });
-const clock = new Intl.DateTimeFormat('en-GB', {
-  ...teamTime,
+const displayTime = dateFormatterByZone('en-US', { timeStyle: 'short' });
+const clock = dateFormatterByZone('en-GB', {
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
 });
-const date = new Intl.DateTimeFormat('en-CA', teamTime);
+const date = dateFormatterByZone('en-CA', {});
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type ScheduleProps = {
@@ -235,17 +234,18 @@ function useScheduleForm(
   preview: string[] | null,
   setPreview: (dates: string[] | null) => void,
 ) {
+  const { teamZone } = useTeamTimeZone();
   const path = `/programs/${program.id}`;
   const supervisorId = session ? session.supervisorUserId : program.leadUserId;
   return useForm({
     defaultValues: {
       scope: 'one',
       repeat: 'weekly',
-      startsOn: session ? date.format(new Date(session.startsAt)) : '',
+      startsOn: session ? date(teamZone).format(new Date(session.startsAt)) : '',
       endsOn: '',
       days: [] as number[],
-      startsAt: session ? clock.format(new Date(session.startsAt)) : '15:00',
-      endsAt: session ? clock.format(new Date(session.endsAt)) : '17:00',
+      startsAt: session ? clock(teamZone).format(new Date(session.startsAt)) : '15:00',
+      endsAt: session ? clock(teamZone).format(new Date(session.endsAt)) : '17:00',
       location: session?.location ?? program.location,
       capacity: String(session?.capacity ?? 4),
       leadMinutes: String(
@@ -306,6 +306,7 @@ function useScheduleForm(
 }
 
 function ScheduleForm(props: ScheduleEditorProps) {
+  const { teamZone, zoneName } = useTeamTimeZone();
   const { program, view, season, now, sessions, session, close, refresh } = props;
   const { pending, run, alert } = useProgramAction();
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -316,7 +317,7 @@ function ScheduleForm(props: ScheduleEditorProps) {
   const once = useStore(form.store, (state) => state.values.repeat === 'once');
   const breaks = useStore(form.store, (state) => state.values.breaks);
   const path = `/programs/${program.id}`;
-  const today = date.format(new Date(now));
+  const today = date(teamZone).format(new Date(now));
   const allInScope = session
     ? sessions.filter(
         (item) =>
@@ -464,8 +465,8 @@ function ScheduleForm(props: ScheduleEditorProps) {
   );
 }
 
-async function registerDate(session: OutreachOpportunity) {
-  const date = formatOutreachDate(session.startsAt);
+async function registerDate(session: OutreachOpportunity, teamZone: string) {
+  const date = formatOutreachDate(session.startsAt, teamZone);
   try {
     await writeOutreach(`/${session.id}/register`);
     return `${date} · Registered`;
@@ -475,14 +476,21 @@ async function registerDate(session: OutreachOpportunity) {
 }
 
 // Limit requests for long schedules and return results in calendar order.
-async function registerDates(sessions: OutreachOpportunity[], offset = 0): Promise<string[]> {
+async function registerDates(
+  sessions: OutreachOpportunity[],
+  teamZone: string,
+  offset = 0,
+): Promise<string[]> {
   const batchSize = 4;
-  const results = await Promise.all(sessions.slice(offset, offset + batchSize).map(registerDate));
+  const results = await Promise.all(
+    sessions.slice(offset, offset + batchSize).map((item) => registerDate(item, teamZone)),
+  );
   if (offset + batchSize >= sessions.length) return results;
-  return results.concat(await registerDates(sessions, offset + batchSize));
+  return results.concat(await registerDates(sessions, teamZone, offset + batchSize));
 }
 
 export function ProgramSchedule(props: ScheduleProps) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const { view, sessions, program, now, refresh } = props;
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [results, setResults] = useState<string[]>([]);
@@ -499,7 +507,10 @@ export function ProgramSchedule(props: ScheduleProps) {
     onSubmit: ({ value, formApi }) => {
       const ids = new Set(value.selected);
       run(async () => {
-        const reports = await registerDates(upcoming.filter((item) => ids.has(item.id)));
+        const reports = await registerDates(
+          upcoming.filter((item) => ids.has(item.id)),
+          teamZone,
+        );
         setResults(reports);
         formApi.reset();
         await refresh();
@@ -515,7 +526,7 @@ export function ProgramSchedule(props: ScheduleProps) {
     const canRegister = view.canRegister && future && session.seasonId === view.seasonId;
     const canSwap = canRegister && program.allowSwaps;
     const available = future && hasOpening(session, currentTime);
-    const start = formatOutreachDate(session.startsAt);
+    const start = formatOutreachDate(session.startsAt, teamZone);
     return (
       <li key={session.id} className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -539,7 +550,7 @@ export function ProgramSchedule(props: ScheduleProps) {
             )}
             <div className="min-w-0">
               <p className="font-medium">
-                {start} – {displayTime.format(new Date(session.endsAt))} {zoneLabel}
+                {start} – {displayTime(teamZone).format(new Date(session.endsAt))} {zoneLabel}
               </p>
               <p className="break-words text-muted-foreground">
                 {session.location} · {session.supervisor ?? 'Unassigned mentor'}

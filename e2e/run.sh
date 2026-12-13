@@ -20,7 +20,7 @@ for attempt in {1..60}; do
   sleep 1
 done
 
-export TZ=UTC BASECAMP_TIME_ZONE=America/New_York
+export TZ=UTC
 export API_INTERNAL_URL=http://127.0.0.1:43171 BETTER_AUTH_URL=http://127.0.0.1:43170
 export BETTER_AUTH_SECRET="$password"
 export ATTENDANCE_TOTP_SECRET=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP

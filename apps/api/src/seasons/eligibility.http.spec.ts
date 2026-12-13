@@ -26,6 +26,7 @@ describe('competition eligibility administration', () => {
       execute: vi.fn(),
       select: () => ({
         from: () => ({
+          limit: async () => [{ timeZone: 'America/New_York' }],
           where: () => ({ limit: async () => [{ id: 1 }] }),
           innerJoin: () => ({ where: async () => defaultRules }),
         }),

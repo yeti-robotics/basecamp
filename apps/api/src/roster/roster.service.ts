@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type {
   MemberProfile,
   MembershipCorrection,
@@ -16,6 +15,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { account, user } from '../database/schema/auth.js';
 import { seasonRole } from '../database/schema/enums.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 
@@ -51,7 +51,7 @@ type MemberChange =
 export class RosterService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly admission: LinkedDiscordAdmissionService,
     private readonly access: AccessService,
   ) {}
@@ -98,12 +98,12 @@ export class RosterService {
       ),
       userId,
       now,
-      this.timeZone(),
+      await this.zones.get(this.database.db),
     );
   }
 
   async getOwnCurrent(userId: string, now: Date) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     const currentSeasonId = this.database.db
       .select({ id: seasons.id })
       .from(seasons)
@@ -124,7 +124,7 @@ export class RosterService {
   }
 
   async currentRoster(options: RosterOptions, now = new Date()) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     const currentSeasons = await this.database.db
       .select(seasonColumns)
       .from(seasons)
@@ -143,7 +143,7 @@ export class RosterService {
       .where(eq(seasons.id, seasonId))
       .limit(1);
     if (!season) throw new NotFoundException('Season not found');
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     if (season.endsOn >= localToday)
       throw new BadRequestException('Only past seasons are available here');
     const members = await this.membersForSeason(seasonId, options);
@@ -155,7 +155,7 @@ export class RosterService {
       .select(seasonColumns)
       .from(seasons)
       .orderBy(desc(seasons.starts_on));
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     return rows.map((season) => ({ ...season, readOnly: season.endsOn < localToday }));
   }
 
@@ -204,7 +204,7 @@ export class RosterService {
     change: MemberChange,
   ) {
     const seasonId = change.action === 'membership_updated' ? change.seasonId : undefined;
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     const removedAt = change.action === 'membership_removed' ? now : null;
     const patch =
       change.action === 'membership_updated'
@@ -347,9 +347,5 @@ export class RosterService {
       .innerJoin(user, eq(season_memberships.user_id, user.id))
       .where(and(...conditions))
       .orderBy(user.name);
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

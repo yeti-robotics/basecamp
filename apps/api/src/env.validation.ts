@@ -27,18 +27,6 @@ const optionalDiscordSnowflake = optionalNonblank.refine(
   (value) => value === undefined || /^\d{17,20}$/.test(value),
   'DISCORD_DEVELOPMENT_GUILD_ID must be a Discord snowflake',
 );
-const ianaTimeZone = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((value) => {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: value }).format(new Date());
-      return true;
-    } catch {
-      return false;
-    }
-  }, 'BASECAMP_TIME_ZONE must be a valid IANA timezone');
 
 export const envSchema = z.object({
   DATABASE_URL: postgresUrl,
@@ -55,7 +43,6 @@ export const envSchema = z.object({
   }, 'ATTENDANCE_TOTP_SECRET must be a Base32 seed of at least 20 bytes'),
   BASECAMP_ENCRYPTION_KEY: encryptionKey,
   BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: bootstrapDiscordIds,
-  BASECAMP_TIME_ZONE: ianaTimeZone,
   BASECAMP_LOCAL_IMPERSONATION: z.enum(['true', 'false']).optional(),
   DISCORD_DEVELOPMENT_GUILD_ID: optionalDiscordSnowflake,
   PORT: z.coerce.number().int().min(1).max(65535).default(8000),

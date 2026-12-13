@@ -32,7 +32,7 @@ The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps
 
 To establish the first Team Admin, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to a comma-separated list of Discord user IDs for admitted mentors. The setting only grants first-admin setup authority while no Team Admin membership exists. After the first Team Admin membership is recorded, remove the setting; roster assignments then control all permissions.
 
-Set `BASECAMP_TIME_ZONE` to the team's IANA timezone (for example, `America/New_York`). Season dates are local calendar dates, and API authorization selects the current season using this timezone.
+Team Admins choose the IANA time zone in **Administration → Team time zone**. Season dates are local calendar dates, and API authorization selects the current season using this timezone.
 
 See [domain context](../../CONTEXT.md) for enrollment, role, and access rules.
 
@@ -131,7 +131,7 @@ Run this from the repository root to add a demo roster to an already migrated lo
 pnpm db:seed
 ```
 
-The seed adds 24 fictional users and memberships to the current season, including mentors, student leaders, rookie and veteran students, two removed memberships, and one suspended account. If there is no current season, it creates a May 15–May 14 season using `BASECAMP_TIME_ZONE` (default `America/New_York`), provided it does not overlap existing seasons. Open `/roster` while signed in with roster access. The fake users have no login credentials or Discord accounts.
+The seed adds 24 fictional users and memberships to the current season, including mentors, student leaders, rookie and veteran students, two removed memberships, and one suspended account. If there is no current season, it creates a May 15–May 14 season using the saved team time zone (default `America/New_York`), provided it does not overlap existing seasons. Open `/roster` while signed in with roster access. The fake users have no login credentials or Discord accounts.
 
 To try Team Admin actions, sign in with your test Discord account first, then run `pnpm db:seed --admin-discord-id '<discord-user-id>'`. The option grants the linked account Team Admin in the current season and logs the change in the roster audit. It requires an existing Discord link and rejects suspended accounts and removed memberships.
 

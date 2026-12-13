@@ -10,9 +10,11 @@ import { useHydrated } from '@/hooks/use-hydrated';
 import { meetingDateTime, type OwnAbsenceRequests } from '@/lib/absence-requests';
 import { stringField, submitForm } from '@/lib/submit-form';
 import { runAction } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { requestAbsence } from './actions';
 
 export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'>) {
+  const { teamZone } = useTeamTimeZone();
   const ready = useHydrated();
   const [error, setError] = useState<string | null>();
   const form = useForm({
@@ -46,7 +48,7 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
                 </option>
                 {meetings.map((meeting) => (
                   <option key={meeting.id} value={meeting.id}>
-                    {meeting.name} · {meetingDateTime(meeting)}
+                    {meeting.name} · {meetingDateTime(meeting, teamZone)}
                   </option>
                 ))}
               </select>
