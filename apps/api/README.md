@@ -46,7 +46,7 @@ The Discord app must have the dashboard origin plus `/api/auth/callback/discord`
 
 **Routine rotation**
 
-1. Keep your existing admin session open and verify operator access. In **Administration → Discord → Sign-in**, keep the current client ID for a secret reset or enter the replacement app’s ID. Paste the new secret and select **Stage credentials**.
+1. Keep your existing admin session open and verify operator access. In **Administration → Integrations → Discord → Sign-in**, keep the current client ID for a secret reset or enter the replacement app’s ID. Paste the new secret and select **Stage credentials**.
 2. Drain old API processes and restart every API instance. The pending credentials are now used for new Discord sign-ins. A second rotation is blocked while one is pending.
 3. Sign in as an active Team Admin in a private window. The first successful Team Admin sign-in with the pending pair confirms it automatically and revokes every other session. Ordinary members and impersonated sessions cannot confirm a rotation. Verify **Configured** on the Discord page from the new session.
 
@@ -70,7 +70,7 @@ Both commands revoke existing sessions when they change the database. Restart al
 
 ### Discord server
 
-A Team Admin can open **Administration → Discord → Sign-in** and enter the server ID copied with Discord Developer Mode. Basecamp checks the admin’s linked account against the proposed server before saving. A change takes effect immediately, signs out all other sessions and clears previous server checks. It preserves the admission rule, pending invitations and accepted approvals. In invitation mode the server is used when switching back to server membership. The bot’s development command target remains independent.
+A Team Admin can open **Administration → Integrations → Discord → Sign-in** and enter the server ID copied with Discord Developer Mode. Basecamp checks the admin’s linked account against the proposed server before saving. A change takes effect immediately, signs out all other sessions and clears previous server checks. It preserves the admission rule, pending invitations and accepted approvals. In invitation mode the server is used when switching back to server membership. The bot’s development command target remains independent.
 
 ### Admission settings
 
@@ -94,7 +94,7 @@ node scripts/recover-admin.mjs '<userId>' '<seasonId>'
 
 ## Discord bot
 
-The API and portal work without an interactive bot token. Team Admins manage the interactive Discord bot from **Administration → Discord → Bot**. A new installation starts with the bot off, and the API reapplies the last saved on/off setting after restart. A failed bot connection leaves the HTTP API available.
+The API and portal work without an interactive bot token. Team Admins manage the interactive Discord bot from **Administration → Integrations → Discord → Bot**. A new installation starts with the bot off, and the API reapplies the last saved on/off setting after restart. A failed bot connection leaves the HTTP API available.
 
 The bot uses the same required `BASECAMP_ENCRYPTION_KEY` with a separate encryption context. Back up the key separately from the database. Losing it makes the saved token unreadable, and a replacement key cannot decrypt old ciphertext. Team Admins enter the token on the Discord page. The API encrypts it at rest and never returns its value. The portal displays the saved on/off setting separately from the live connection status. `DISCORD_DEVELOPMENT_GUILD_ID` is an optional development-only command registration target; production can omit it.
 

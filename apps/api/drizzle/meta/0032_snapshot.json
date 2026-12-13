@@ -1,5 +1,5 @@
 {
-  "id": "1d8cbeae-a50b-4812-a48a-9b25efe5a399",
+  "id": "abebd436-3efa-458b-8f25-1e19b84ab351",
   "prevId": "ff63f492-75ae-479c-8f87-be820c87ea36",
   "version": "7",
   "dialect": "postgresql",
@@ -282,12 +282,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "credited_seconds": {
-          "name": "credited_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "category": {
           "name": "category",
           "type": "event_category",
@@ -346,12 +340,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "attendance_duration_credit": {
-          "name": "attendance_duration_credit",
-          "value": "\"attendance\".\"credited_seconds\" is null or\n      (\"attendance\".\"credited_seconds\" > 0 and \"attendance\".\"category\" = 'outreach' and \"attendance\".\"status\" = 'manual'\n       and \"attendance\".\"checked_out_at\" is not null and \"attendance\".\"checked_in_at\" = \"attendance\".\"checked_out_at\")"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.attendance_audit": {
@@ -1449,6 +1438,91 @@
         "events_outreach_settings": {
           "name": "events_outreach_settings",
           "value": "\n    (\"events\".\"outreach_capacity\" IS NULL AND \"events\".\"registration_closes_at\" IS NULL AND \"events\".\"supervisor_user_id\" IS NULL)\n    OR (\"events\".\"outreach_capacity\" IS NOT NULL AND \"events\".\"outreach_capacity\" > 0\n      AND \"events\".\"registration_closes_at\" IS NOT NULL AND \"events\".\"registration_closes_at\" <= \"events\".\"starts_at\"\n      AND \"events\".\"event_type\" = 'outreach'\n      AND \"events\".\"hour_category\" = 'outreach')\n  "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.google_settings": {
+      "name": "google_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ciphertext": {
+          "name": "ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spreadsheet_id": {
+          "name": "spreadsheet_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pending": {
+          "name": "pending",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_attempt_day": {
+          "name": "last_attempt_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_coverage_day": {
+          "name": "last_coverage_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_success_at": {
+          "name": "last_success_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "record_count": {
+          "name": "record_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "google_settings_singleton": {
+          "name": "google_settings_singleton",
+          "value": "\"google_settings\".\"id\" = 1"
         }
       },
       "isRLSEnabled": false

@@ -29,6 +29,16 @@ const streamingData: Record<string, unknown> = {
     connection: 'off',
     statusMessage: 'Ready',
   },
+  '/api/integrations/google': {
+    email: null,
+    spreadsheetUrl: null,
+    enabled: false,
+    lastSuccessAt: null,
+    recordCount: null,
+    error: null,
+    syncing: false,
+    seasons: [],
+  },
   '/api/attendance/records': { records: [], truncated: false },
   '/api/attendance/overview': {
     season: { id: 1, name: 'Test season' },

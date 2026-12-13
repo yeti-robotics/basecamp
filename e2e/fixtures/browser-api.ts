@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request as ExpressRequest, Response as ExpressResponse, NextFunction } from 'express';
 import { discordServers } from './discord-servers.js';
+import { googleFetch, publishedSheets } from './google-sheets.js';
 
 if (
   !/^postgresql:\/\/e2e:[a-f0-9]{64}@127\.0\.0\.1:\d+\/basecamp_e2e_[a-f0-9]{16}$/.test(
@@ -77,6 +78,12 @@ let outsiderGuildChecks = 0;
 globalThis.fetch = async (input, init) => {
   const req = new Request(input, init);
   const url = new URL(req.url);
+  if (
+    url.origin === 'https://oauth2.googleapis.com' ||
+    url.origin === 'https://sheets.googleapis.com'
+  ) {
+    return googleFetch(req, url);
+  }
   if (url.origin !== 'https://discord.com') throw new Error(`Unexpected fetch to ${url.origin}`);
   if (url.pathname === '/api/oauth2/token' && req.method === 'POST') {
     const body = new URLSearchParams(await req.text());
@@ -122,13 +129,16 @@ globalThis.fetch = async (input, init) => {
 };
 
 // Load the application after installing the provider fixture so even clients which
-// capture fetch at import time cannot contact Discord.
+// capture fetch at import time cannot contact either provider.
 const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
 const { dashboardSecurity } = await import('../../apps/api/dist/src/configure-http.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
 app.use(dashboardSecurity(process.env.BETTER_AUTH_URL!));
 app.use('/e2e/outsider-guild-checks', (_req: ExpressRequest, res: ExpressResponse) => {
   res.json(outsiderGuildChecks);
+});
+app.use('/e2e/google-sheets', (_req: ExpressRequest, res: ExpressResponse) => {
+  res.json(publishedSheets());
 });
 app.use(
   '/api/attendance/overview',

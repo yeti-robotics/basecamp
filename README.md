@@ -53,7 +53,7 @@ python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' |
 pnpm dev
 ```
 
-If your API configuration is in `.env`, adjust both file paths. Run each setup command once when its migration first applies, including on existing databases. For 0029, use the existing OAuth client ID and secret on upgrades. Running `set` again replaces the credentials and signs everyone out. For routine changes, use **Administration → Discord → Sign-in**. See [rotation and recovery](apps/api/README.md#discord-oauth-rotation-and-recovery).
+If your API configuration is in `.env`, adjust both file paths. Run each setup command once when its migration first applies, including on existing databases. For 0029, use the existing OAuth client ID and secret on upgrades. Running `set` again replaces the credentials and signs everyone out. For routine changes, use **Administration → Integrations → Discord → Sign-in**. See [rotation and recovery](apps/api/README.md#discord-oauth-rotation-and-recovery).
 
 If the migration runs before Postgres is ready, check with `docker compose exec postgres pg_isready -U basecamp -d basecamp` and retry. Apply pending migrations after pulling changes that include new ones. Check which database your checkout uses before running migrations. [Worktree database setup](docs/worktrees.md#running-multiple-worktrees)
 
@@ -69,7 +69,9 @@ Open **Roster** to search, filter, and manage the demo members. Use the plain se
 
 ### Choose who can sign in
 
-New installations require membership in the configured Discord server. Change the server under **Administration → Discord**, where you can also manage the optional bot. A Team Admin can open **Administration → Admission settings** and select **Invitation only** to admit people outside that server. Changing the rule signs out other sessions and clears pending invitations. Review [admission settings](apps/api/README.md#admission-settings) before switching, then [invite members](docs/roster/README.md#invite-someone-to-the-team).
+For optional attendance exports, see [Google Sheets setup and sync behavior](docs/google-sheets.md).
+
+New installations require membership in the configured Discord server. Change the server under **Administration → Integrations → Discord**, where you can also manage the optional bot. A Team Admin can open **Administration → Admission settings** and select **Invitation only** to admit people outside that server. Changing the rule signs out other sessions and clears pending invitations. Review [admission settings](apps/api/README.md#admission-settings) before switching, then [invite members](docs/roster/README.md#invite-someone-to-the-team).
 
 ### Manage competition eligibility
 
