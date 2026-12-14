@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppDatabase } from '../database/database.service.js';
+import { createDiscordMember } from './discord-attendance.js';
 import { confirmLogin, teamSeasonAdmission } from './team-admission.js';
 
 function database(...reads: unknown[][]) {
@@ -26,6 +27,33 @@ const invite = {
   policy: 'invite',
   discordId: '100000000000000018',
 } as const;
+describe('First Discord attendance', () => {
+  const guild = { policy: 'guild', guildId: invite.guildId };
+  const actor = { discordId: invite.discordId, name: 'New member', guildId: guild.guildId };
+
+  it.each([null, '100000000000000002'])(
+    'rejects a command outside the configured guild (%s)',
+    async (guildId) => {
+      const { db, tx } = database([guild]);
+      await expect(createDiscordMember(db, 'local', { ...actor, guildId })).rejects.toThrow(
+        'Guild membership required',
+      );
+      expect(tx.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('links the Discord identity and records server approval for a matching guild', async () => {
+    const { db, tx } = database([guild], [guild], [{ banned: false, guildDenials: 0 }]);
+    await createDiscordMember(db, 'local', actor);
+    expect(tx.insert).toHaveBeenCalledTimes(3);
+  });
+
+  it('requires a live invitation even inside the configured guild under invitation-only admission', async () => {
+    const { db } = database([invite], [invite], [{ banned: false }], [], []);
+    await expect(createDiscordMember(db, 'local', actor)).rejects.toThrow('Admission denied');
+  });
+});
+
 describe('Team admission', () => {
   it.each([
     ['policy changed', [[{ policy: 'guild', guildId: '100000000000000001' }]]],

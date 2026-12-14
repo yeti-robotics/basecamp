@@ -32,7 +32,8 @@ function makeInteraction() {
   };
 
   return {
-    user: { id: discordId },
+    user: { id: discordId, username: 'tester', globalName: 'Test Member' },
+    guildId: '100000000000000001',
     channel,
     deferReply: vi.fn().mockResolvedValue(undefined),
     editReply: vi.fn().mockResolvedValue(undefined),
@@ -90,15 +91,31 @@ beforeEach(() => {
 describe('member attendance commands', () => {
   const commands = new AttendanceCommands(service as never, overviewService as never);
 
+  it('confirms account creation using the command guild without a member object', async () => {
+    const interaction = makeInteraction();
+    service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+    await commands.SigninCommand([interaction] as never, { code: '0042' });
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      expect.stringContaining('Basecamp account is ready'),
+    );
+  });
+
   it('signs in the Discord actor with the zero-padded display code and replies privately', async () => {
     const interaction = makeInteraction();
-    service.signInWithCode.mockReturnValue(okAsync(undefined));
+    service.signInWithCode.mockReturnValue(okAsync({ created: false }));
 
     await commands.SigninCommand([interaction] as never, {
       code: '0042',
     });
 
-    expect(service.signInWithCode).toHaveBeenCalledWith(discordId, '0042');
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
     expect(interaction.deferReply).toHaveBeenCalledWith({
       flags: [MessageFlags.Ephemeral],
     });

@@ -14,7 +14,7 @@ function findLinkedIdentity(database: Pick<AppDatabase, 'select'>, userId: strin
 }
 
 export function discordSeasonAdmission(
-  database: AppDatabase,
+  database: Pick<AppDatabase, 'select'>,
   linkedAdmission: Pick<LinkedDiscordAdmissionService, 'verifyLinked'>,
 ): (userId: string, guildId: string) => ReturnType<SeasonAdmission> {
   return async (userId, guildId) => {
