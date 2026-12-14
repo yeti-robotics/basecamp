@@ -91,6 +91,26 @@ beforeEach(() => {
 describe('member attendance commands', () => {
   const commands = new AttendanceCommands(service as never, overviewService as never);
 
+  it.each([
+    [{ nickname: 'Team Nickname' }, 'Global', 'Team Nickname'],
+    [{ nick: 'Raw Nickname' }, 'Global', 'Raw Nickname'],
+    [{ nickname: null }, 'Global', 'Global'],
+    [{ nick: '  ' }, 'Global', 'Global'],
+    [null, null, 'tester'],
+  ] as const)(
+    'selects the first check-in name for member %j and global name %s',
+    async (member, globalName, name) => {
+      const base = makeInteraction();
+      const interaction = { ...base, member, user: { ...base.user, globalName } };
+      service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+      await commands.SigninCommand([interaction] as never, { code: '0042' });
+      expect(service.signInWithCode).toHaveBeenCalledWith(
+        { discordId, name, guildId: interaction.guildId },
+        '0042',
+      );
+    },
+  );
+
   it('confirms account creation using the command guild without a member object', async () => {
     const interaction = makeInteraction();
     service.signInWithCode.mockReturnValue(okAsync({ created: true }));

@@ -169,11 +169,13 @@ export class AttendanceCommands {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const { user, guildId } = interaction;
+    const { user, guildId, member } = interaction;
+    // Discord.js exposes nickname on cached members and nick on raw interaction data.
+    const nickname = member && 'nickname' in member ? member.nickname : member?.nick;
     const result = await this.attendanceService.signInWithCode(
       {
         discordId: user.id,
-        name: user.globalName || user.username,
+        name: nickname?.trim() || user.globalName || user.username,
         guildId,
       },
       options.code,
