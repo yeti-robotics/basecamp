@@ -230,33 +230,53 @@ export class EventsService {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new BadRequestException('Event details are required');
     }
-    const event = {
-      seasonId: this.validateSeasonId(input.seasonId),
-      name: this.requiredText(input.name, 'Name'),
-      timeZone: this.eventTimeZone(input.timeZone),
-      location: this.requiredText(input.location, 'Location'),
-      description: this.optionalDescription(input.description),
-      startsAt: parseInstant(input.startsAt, 'Start time'),
-      endsAt: parseInstant(input.endsAt, 'End time'),
-      eventType: input.eventType,
-      hourCategory: input.hourCategory,
-    };
-    this.validateEvent(event);
-    return event;
+    return this.normalizeFields(input);
   }
 
-  private validateEvent(
-    event: Pick<EventInput<Date>, 'startsAt' | 'endsAt' | 'eventType' | 'hourCategory'>,
-  ) {
+  private normalizeFields(
+    input: EventUpdate,
+    before?: typeof events.$inferSelect,
+  ): Required<EventInput<Date>> {
+    function parse<T>(value: unknown, normalize: (value: unknown) => T, saved?: T): T {
+      return value === undefined && saved !== undefined ? saved : normalize(value);
+    }
+
+    const event = {
+      seasonId: parse(input.seasonId, (value) => this.validateSeasonId(value), before?.season_id),
+      name: parse(input.name, (value) => this.requiredText(value, 'Name'), before?.name),
+      timeZone: parse(input.timeZone, (value) => this.eventTimeZone(value), before?.time_zone),
+      location: parse(
+        input.location,
+        (value) => this.requiredText(value, 'Location'),
+        before?.location,
+      ),
+      description: parse(
+        input.description,
+        (value) => this.optionalDescription(value),
+        before?.description,
+      ),
+      startsAt: parse(
+        input.startsAt,
+        (value) => parseInstant(value, 'Start time'),
+        before?.starts_at,
+      ),
+      endsAt: parse(input.endsAt, (value) => parseInstant(value, 'End time'), before?.ends_at),
+      eventType: input.eventType === undefined ? before?.event_type : input.eventType,
+      hourCategory: input.hourCategory === undefined ? before?.hour_category : input.hourCategory,
+    };
     if (event.endsAt <= event.startsAt) {
       throw new BadRequestException('End time must be after start time');
     }
-    if (!eventType.enumValues.includes(event.eventType)) {
+    if (event.eventType === undefined || !eventType.enumValues.includes(event.eventType)) {
       throw new BadRequestException('Choose a valid event type');
     }
-    if (!eventHourCategory.enumValues.includes(event.hourCategory)) {
+    if (
+      event.hourCategory === undefined ||
+      !eventHourCategory.enumValues.includes(event.hourCategory)
+    ) {
       throw new BadRequestException('Choose a valid hour contribution');
     }
+    return { ...event, eventType: event.eventType, hourCategory: event.hourCategory };
   }
 
   private normalizeUpdate(
@@ -266,24 +286,17 @@ export class EventsService {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new BadRequestException('Event changes are required');
     }
+    const event = this.normalizeFields(input, before);
     const update: Partial<typeof events.$inferInsert> = {};
-    if (input.timeZone !== undefined) update.time_zone = this.eventTimeZone(input.timeZone);
-    if (input.seasonId !== undefined) update.season_id = this.validateSeasonId(input.seasonId);
-    if (input.name !== undefined) update.name = this.requiredText(input.name, 'Name');
-    if (input.description !== undefined)
-      update.description = this.optionalDescription(input.description);
-    if (input.location !== undefined)
-      update.location = this.requiredText(input.location, 'Location');
-    if (input.eventType !== undefined) update.event_type = input.eventType;
-    if (input.hourCategory !== undefined) update.hour_category = input.hourCategory;
-    if (input.startsAt !== undefined) update.starts_at = parseInstant(input.startsAt, 'Start time');
-    if (input.endsAt !== undefined) update.ends_at = parseInstant(input.endsAt, 'End time');
-    this.validateEvent({
-      startsAt: update.starts_at ?? before.starts_at,
-      endsAt: update.ends_at ?? before.ends_at,
-      eventType: input.eventType === undefined ? before.event_type : input.eventType,
-      hourCategory: input.hourCategory === undefined ? before.hour_category : input.hourCategory,
-    });
+    if (input.timeZone !== undefined) update.time_zone = event.timeZone;
+    if (input.seasonId !== undefined) update.season_id = event.seasonId;
+    if (input.name !== undefined) update.name = event.name;
+    if (input.description !== undefined) update.description = event.description;
+    if (input.location !== undefined) update.location = event.location;
+    if (input.eventType !== undefined) update.event_type = event.eventType;
+    if (input.hourCategory !== undefined) update.hour_category = event.hourCategory;
+    if (input.startsAt !== undefined) update.starts_at = event.startsAt;
+    if (input.endsAt !== undefined) update.ends_at = event.endsAt;
     if (Object.keys(update).length === 0)
       throw new BadRequestException('Event changes are required');
     return update;
