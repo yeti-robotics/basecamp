@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, gte, lte } from 'drizzle-orm';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { AccessService } from '../access/access.service.js';
+import { createDiscordMember, type DiscordActor } from '../auth/discord-attendance.js';
 import { DatabaseService } from '../database/database.service.js';
 import { attendance, attendanceAudit } from '../database/schema/attendance.js';
 import { user } from '../database/schema/auth.js';
@@ -21,6 +23,7 @@ import {
   type AttendanceTransaction,
   type AttendanceUpdate,
   asError,
+  MissingDiscordAccount,
 } from './attendance.repository.js';
 import type { Attendance } from './attendance.schema.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
@@ -49,8 +52,40 @@ export class AttendanceService {
     private readonly zones: TeamTimeZone,
   ) {}
 
-  public signInWithCode(discordId: string, code: string): ResultAsync<void, Error> {
-    return this.verifyCode(code).andThen(() => this.recordAttendance(discordId, 'meeting', null));
+  public signInWithCode(
+    actor: DiscordActor,
+    code: string,
+  ): ResultAsync<{ created: boolean }, Error> {
+    return this.verifyCode(code).andThen(() => {
+      const now = new Date();
+      return this.attendanceRepository
+        .getUserIdByDiscordId(actor.discordId)
+        .map((userId) => ({ userId, created: false }))
+        .orElse((error) =>
+          error instanceof MissingDiscordAccount
+            ? okAsync({ userId: randomUUID(), created: true })
+            : errAsync(error),
+        )
+        .andThen(({ userId, created }) => {
+          if (!created) {
+            return this.resolveEligibleUserId(userId, now, true, actor)
+              .andThen(() => this.recordAttendanceForUserId(userId, 'meeting', null, now))
+              .map(() => ({ created }));
+          }
+          return this.attendanceRepository.withUserTransition(userId, async (tx) => {
+            await createDiscordMember(tx, userId, actor);
+            const membership = await this.roster.ensureCurrentMembership(userId, now, actor, tx);
+            this.assertMembershipEligible(membership, now);
+            await this.attendanceRepository.createRecordInTransaction(tx, {
+              userId,
+              category: 'meeting',
+              eventId: null,
+              checkedInAt: now,
+            });
+            return { created };
+          });
+        });
+    });
   }
 
   public signOutWithCode(discordId: string, code: string): ResultAsync<void, Error> {
@@ -274,12 +309,13 @@ export class AttendanceService {
     userId: string,
     now: Date,
     allowSeasonJoin: boolean,
+    actor?: DiscordActor,
   ): ResultAsync<string, Error> {
     return ResultAsync.fromPromise(
       (async () => {
         if (await this.access.isSuspended(userId)) throw new Error('Account is suspended');
         const membership = allowSeasonJoin
-          ? await this.roster.ensureCurrentMembership(userId, now)
+          ? await this.roster.ensureCurrentMembership(userId, now, actor)
           : await this.roster.getOwnCurrent(userId, now);
         this.assertMembershipEligible(membership, now);
         return userId;

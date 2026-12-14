@@ -109,7 +109,7 @@ describe('AttendanceService', () => {
       const result = await service.recordAttendance(discordId, 'meeting', null, checkedInAt);
 
       expect(result.isOk()).toBe(true);
-      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, checkedInAt);
+      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, checkedInAt, undefined);
       expect(repository.createRecordInTransaction).toHaveBeenCalledWith(expect.anything(), {
         userId,
         checkedInAt,
@@ -208,7 +208,11 @@ describe('AttendanceService', () => {
 
       expect(result.isOk()).toBe(true);
       expect(codeService.verify).toHaveBeenCalledWith('0042');
-      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, expect.any(Date));
+      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(
+        userId,
+        expect.any(Date),
+        undefined,
+      );
       expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
       expect(repository.createRecordInTransaction).toHaveBeenCalledWith(
         expect.anything(),
@@ -222,6 +226,7 @@ describe('AttendanceService', () => {
       const result = await service.signInForWebUser(userId, '9999');
 
       expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
+      expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
       expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
     });
@@ -507,13 +512,36 @@ describe('AttendanceService', () => {
   });
 
   describe('signInWithCode', () => {
+    const actor = { discordId, name: 'Member', guildId: '100000000000000001' };
+
+    it('does not create an account on lookup failure', async () => {
+      codeService.verify.mockResolvedValue(true);
+      repository.getUserIdByDiscordId.mockReturnValueOnce(
+        errAsync(new Error('database unavailable')),
+      );
+      const result = await service.signInWithCode(actor, '0042');
+      expect(result._unsafeUnwrapErr().message).toBe('database unavailable');
+      expect(repository.withUserTransition).not.toHaveBeenCalled();
+    });
+
+    it.each(['suspended', 'removed'])('does not re-enroll a %s member', async (reason) => {
+      codeService.verify.mockResolvedValue(true);
+      if (reason === 'suspended') access.isSuspended.mockResolvedValueOnce(true);
+      else
+        roster.ensureCurrentMembership.mockResolvedValueOnce({ ...membership, state: 'removed' });
+      const result = await service.signInWithCode(actor, '0042');
+      expect(result.isErr()).toBe(true);
+      expect(repository.withUserTransition).not.toHaveBeenCalled();
+    });
+
     it('rejects an invalid code without recording attendance', async () => {
       codeService.verify.mockResolvedValue(false);
 
-      const result = await service.signInWithCode(discordId, 'bad-code');
+      const result = await service.signInWithCode(actor, 'bad-code');
 
       expect(result.isErr()).toBe(true);
       expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
+      expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
     });
   });

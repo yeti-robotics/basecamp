@@ -12,6 +12,7 @@ const writeOrigin = { headers: { origin: 'http://127.0.0.1:43170' } };
 async function signIn(
   page: Page,
   identity:
+    | 'bot-student'
     | 'mentor'
     | 'new-student'
     | 'second-server-student'
@@ -2196,6 +2197,56 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
 });
 
 // Switching policy revokes other sessions, including the rollover fixtures. Run this after tests that rely on seeded sessions.
+test('first Discord attendance creates the same account used on the portal', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const display = await browser.newPage({ baseURL });
+  try {
+    await signIn(display, 'admin');
+    const response = await display.request.put('/api/settings/attendance/display-password', {
+      data: { password: 'bot-test-password' },
+    });
+    expect(response.status()).toBe(204);
+    await display.goto('/attendance/display');
+    await display.getByLabel('Display password').fill('bot-test-password');
+    await display.getByRole('button', { name: 'Unlock display' }).click();
+    const displayedCode = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+    const checkIn = async (guild: string, invited = false) =>
+      (
+        await page.request.post('http://127.0.0.1:43171/e2e/bot-signin', {
+          ...writeOrigin,
+          params: { code: await displayedCode.innerText(), guild, invited },
+        })
+      ).json();
+    expect(await checkIn(discordServers.second)).toEqual({ error: 'Guild membership required' });
+    expect(await checkIn(discordServers.original)).toEqual({ created: true });
+    expect(await checkIn(discordServers.original)).toEqual({ error: 'User is already signed in' });
+    await signIn(page, 'bot-student', { landingPage: '/onboarding' });
+    const session = await page.request.get('/api/attendance/session');
+    expect(await session.json()).toEqual({ checkedInAt: expect.any(String) });
+
+    const settings = '/api/access/admission';
+    const setPolicy = async (policy: string) => {
+      expect((await display.request.put(settings, { data: { policy } })).ok()).toBe(true);
+    };
+    await setPolicy('invite');
+    try {
+      expect(await checkIn(discordServers.original, true)).toEqual({ error: 'Admission denied' });
+      const invite = await display.request.post(`${settings}/invitations`, {
+        data: { discordId: '100000000000000089' },
+      });
+      expect(invite.ok()).toBe(true);
+      expect(await checkIn(discordServers.second, true)).toEqual({ created: true });
+    } finally {
+      await setPolicy('guild');
+    }
+  } finally {
+    await display.context().close();
+  }
+});
+
 test('a Team Admin switches admission from Discord server membership to invitations and back', async ({
   page,
   browser,
