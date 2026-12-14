@@ -35,6 +35,15 @@ INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
   ('active-session', now() - interval '5 minutes', NULL, 'meeting'),
   ('stale-session', now() - interval '2 days', NULL, 'meeting');
 
+-- Bracket the 23-hour March 8, 2026 day in America/Chicago.
+INSERT INTO "user" (id, name, preferred_name, email) VALUES
+  ('timezone-student', 'Timezone Student', 'Timezone Student', 'timezone@example.invalid');
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
+  ('timezone-student', '2026-03-08T05:59:00Z', '2026-03-08T06:29:00Z', 'meeting'),
+  ('timezone-student', '2026-03-08T06:00:00Z', '2026-03-08T06:30:00Z', 'meeting'),
+  ('timezone-student', '2026-03-09T04:59:00Z', '2026-03-09T05:29:00Z', 'meeting'),
+  ('timezone-student', '2026-03-09T05:00:00Z', '2026-03-09T05:30:00Z', 'meeting');
+
 -- 201 matches make the oldest row exportable but absent from the 200-row table.
 INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category)
 SELECT 'export', start_at, start_at + interval '1 hour', 'meeting'
