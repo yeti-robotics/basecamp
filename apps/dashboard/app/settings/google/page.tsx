@@ -24,7 +24,7 @@ export default async function GooglePage() {
     <main id="main-content" tabIndex={-1} className="dashboard-page space-y-6">
       <div className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight">Google Sheets</h1>
-        <p className="text-muted-foreground">Export team attendance to a shared spreadsheet.</p>
+        <p className="text-muted-foreground">Export meeting attendance to a shared spreadsheet.</p>
       </div>
       {message ? (
         <p role="alert">{message}</p>

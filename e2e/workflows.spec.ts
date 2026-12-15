@@ -76,6 +76,33 @@ function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', ur
   };
 }
 
+test('admin page widths stay aligned across settings', async ({ page }) => {
+  test.slow();
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const references = new Map<number, { left: number; right: number }>();
+  for (const route of ['attendance', 'admission', 'discord', 'google', 'time-zone']) {
+    if (route !== 'attendance') await page.goto(`/settings/${route}`);
+    const panel = page
+      .getByRole('main')
+      .locator(route === 'time-zone' ? 'form' : '[data-slot="card"]')
+      .first();
+    await expect(panel).toBeVisible();
+    for (const width of [1600, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByRole('navigation', { name: 'Dashboard' })).toBeVisible({
+        visible: width === 1600,
+      });
+      const bounds = await panel.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      });
+      if (route === 'attendance') references.set(width, bounds);
+      expect(bounds, `${route} at ${width}px`).toEqual(references.get(width));
+      expect(bounds.right).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
 test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disconnects', async ({
   page,
 }) => {
@@ -133,9 +160,18 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
       expect.objectContaining({
         title: '2001',
         writes: 1,
-        rows: expect.arrayContaining([
-          expect.arrayContaining(['Google Sheets historical meeting']),
-        ]),
+        rows: [
+          ['Member Name', 'Event', 'Date', 'Check In', 'Check Out', 'Session Open', 'Edited'],
+          [
+            'Alex Smith',
+            'Google Sheets historical meeting',
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(Number),
+            false,
+            false,
+          ],
+        ],
       }),
       expect.objectContaining({
         writes: 1,

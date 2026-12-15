@@ -11,8 +11,8 @@ const spreadsheet = 'https://sheets.googleapis.com/v4/spreadsheets/test-spreadsh
 const batchUrl = `${spreadsheet}:batchUpdate`;
 const oauth = 'https://oauth2.googleapis.com/token';
 const seasonKey = 'basecamp.attendance.season';
-const header = Array.from({ length: 12 }, (_, index) => `Column ${index}`);
-const record = ['=1+1', 'Name', null, true, 'Other', '', 46_023, 46_023.5, 46_023.6, 2.4, '', 12];
+const header = Array.from({ length: 7 }, (_, index) => `Column ${index}`);
+const record = ['=1+1', null, 46_023, 46_023.5, 46_023.6, false, true];
 
 function sheet(sheetId: number, title: string, metadataValue?: string) {
   return {
@@ -186,17 +186,12 @@ describe('GoogleSheets', () => {
       if (written === 0) {
         expect(update.rows[1].values).toMatchObject([
           { userEnteredValue: { stringValue: '=1+1' } },
-          { userEnteredValue: { stringValue: 'Name' } },
           {},
-          { userEnteredValue: { boolValue: true } },
-          { userEnteredValue: { stringValue: 'Other' } },
-          { userEnteredValue: { stringValue: '' } },
           { userEnteredValue: { numberValue: 46_023 } },
           { userEnteredValue: { numberValue: 46_023.5 } },
           { userEnteredValue: { numberValue: 46_023.6 } },
-          { userEnteredValue: { numberValue: 2.4 } },
-          { userEnteredValue: { stringValue: '' } },
-          { userEnteredValue: { numberValue: 12 } },
+          { userEnteredValue: { boolValue: false } },
+          { userEnteredValue: { boolValue: true } },
         ]);
       }
       written += update.rows.length;
@@ -215,8 +210,8 @@ describe('GoogleSheets', () => {
           repeatCell: expect.objectContaining({
             range: expect.objectContaining({
               sheetId: oldStage,
-              startColumnIndex: 6,
-              endColumnIndex: 7,
+              startColumnIndex: 2,
+              endColumnIndex: 3,
             }),
             cell: { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } },
           }),
@@ -225,8 +220,8 @@ describe('GoogleSheets', () => {
           repeatCell: expect.objectContaining({
             range: expect.objectContaining({
               sheetId: oldStage,
-              startColumnIndex: 7,
-              endColumnIndex: 9,
+              startColumnIndex: 3,
+              endColumnIndex: 5,
             }),
             cell: { userEnteredFormat: { numberFormat: { type: 'TIME', pattern: 'hh:mm:ss' } } },
           }),
@@ -255,14 +250,14 @@ describe('GoogleSheets', () => {
             startRowIndex: 0,
             endRowIndex: rows.length,
             startColumnIndex: 0,
-            endColumnIndex: 12,
+            endColumnIndex: 7,
           },
           destination: {
             sheetId: 8,
             startRowIndex: 0,
             endRowIndex: rows.length,
             startColumnIndex: 0,
-            endColumnIndex: 12,
+            endColumnIndex: 7,
           },
           pasteType: 'PASTE_NORMAL',
           pasteOrientation: 'NORMAL',
@@ -287,6 +282,23 @@ describe('GoogleSheets', () => {
         },
       },
     ]);
+  });
+
+  it('limits cleanup to the available grid on a seven-column season tab', async () => {
+    const season = sheet(8, '2026', '77');
+    season.properties.gridProperties.columnCount = 7;
+    const { batches } = stubGoogle({ sheets: [season] });
+
+    await new GoogleSheets(credentials, 'test-spreadsheet').publish([
+      { id: 77, name: '2026', rows: [header] },
+    ]);
+
+    expect(batches.at(-1)).toContainEqual({
+      updateCells: expect.objectContaining({
+        range: expect.objectContaining({ sheetId: 8, endColumnIndex: 7 }),
+        rows: [],
+      }),
+    });
   });
 
   it('rejects a season title already used by a reporting tab before making any updates', async () => {
