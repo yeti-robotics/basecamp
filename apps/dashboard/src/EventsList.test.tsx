@@ -268,3 +268,33 @@ it('shows why an event could not be cancelled', async () => {
   expect(await screen.findByText('The event could not be cancelled.')).toBeInTheDocument();
   expect(mockRefresh).not.toHaveBeenCalled();
 });
+
+it('offers removal only for scheduled meetings and keeps a rejected meeting visible', async () => {
+  const extra = teamEvent({ id: 4, eventType: 'extra_meeting' });
+  renderDashboard(
+    <EventsList
+      events={[extra, past, upcoming, { ...cancelled, eventType: 'meeting' }]}
+      canManage
+      seasons={seasons}
+      now={now}
+    />,
+  );
+  expect(screen.getAllByRole('button', { name: 'Added by mistake?' })).toHaveLength(2);
+  const trigger = card(extra.name).getByRole('button', { name: 'Added by mistake?' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Cancel event');
+  expect(dialog).toHaveTextContent('Removal is permanent');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+  expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({ message: 'Meeting has linked records.' }, { status: 409 }),
+  );
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove meeting' }));
+  expect(await card(extra.name).findByRole('alert')).toHaveTextContent(
+    'Meeting has linked records.',
+  );
+  expect(fetch).toHaveBeenCalledWith('/api/events/4', { method: 'DELETE' });
+  expect(mockRefresh).not.toHaveBeenCalled();
+});

@@ -74,7 +74,11 @@ const emptyForm = (teamZone: string, seasonId: string): EventForm => ({
   hourCategory: 'meeting',
 });
 
-async function writeEvent(path: string, request: RequestInit, action: 'saved' | 'cancelled') {
+async function writeEvent(
+  path: string,
+  request: RequestInit,
+  action: 'saved' | 'cancelled' | 'removed',
+) {
   const message = `The event could not be ${action}.`;
   const response = await fetch(path, request).catch(() => {
     throw new Error(`${message} Check your connection and try again.`);
@@ -126,6 +130,8 @@ function EventCard({
   pending,
   onEdit,
   onCancel,
+  onRemove,
+  removalError,
 }: {
   event: TeamEvent;
   canManage: boolean;
@@ -133,9 +139,12 @@ function EventCard({
   pending: boolean;
   onEdit: () => void;
   onCancel: () => void;
+  onRemove: () => void;
+  removalError?: string;
 }) {
   const { teamZone, zoneLabel } = useTeamTimeZone();
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<'cancel' | 'remove' | null>(null);
+  const removeTrigger = useRef<HTMLButtonElement>(null);
   const cancelTrigger = useRef<HTMLButtonElement>(null);
   const timeZone = event.timeZone ?? teamZone;
   const eventDate = eventDateByZone(timeZone);
@@ -192,20 +201,48 @@ function EventCard({
                 size="sm"
                 disabled={pending}
                 ref={cancelTrigger}
-                onClick={() => setConfirming(true)}
+                onClick={() => setConfirming('cancel')}
               >
                 <X aria-hidden="true" /> Cancel event
               </Button>
             )}
+            {(event.eventType === 'meeting' || event.eventType === 'extra_meeting') &&
+              event.status === 'scheduled' && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto text-muted-foreground"
+                  disabled={pending}
+                  ref={removeTrigger}
+                  onClick={() => setConfirming('remove')}
+                >
+                  Added by mistake?
+                </Button>
+              )}
           </div>
         )}
-        {confirming && (
+        {removalError && (
+          <Alert variant="destructive">
+            <AlertDescription>{removalError}</AlertDescription>
+          </Alert>
+        )}
+        {confirming === 'remove' && (
+          <ConfirmDialog
+            title={`Remove “${event.name}”?`}
+            description={`${eventDate.format(startsAt)} · ${eventTime.format(startsAt)} ${event.timeZone ?? zoneLabel}. ${upcoming ? 'If plans changed, use Cancel event to keep the meeting visible as cancelled. ' : ''}Only remove this date if it was added by mistake. Removal is permanent.`}
+            confirmLabel="Remove meeting"
+            returnFocusRef={removeTrigger}
+            onClose={() => setConfirming(null)}
+            onConfirm={onRemove}
+          />
+        )}
+        {confirming === 'cancel' && (
           <ConfirmDialog
             title={`Cancel “${event.name}”?`}
             description="It will remain visible as cancelled."
             confirmLabel="Cancel event"
             returnFocusRef={cancelTrigger}
-            onClose={() => setConfirming(false)}
+            onClose={() => setConfirming(null)}
             onConfirm={onCancel}
           />
         )}
@@ -248,7 +285,14 @@ export function EventsList({
     onSuccess: () => router.refresh(),
     onError: (error) => setError(error.message),
   });
-  const pending = save.isPending || cancel.isPending;
+  const remove = useServerMutation({
+    mutationFn: (id: number) => writeEvent(`/api/events/${id}`, { method: 'DELETE' }, 'removed'),
+    onSuccess: (_, id) => {
+      if (editingId === id) closeForm();
+      router.refresh();
+    },
+  });
+  const pending = save.isPending || cancel.isPending || remove.isPending;
   const [error, setError] = useState('');
   const form = useEventForm({ pending, onSave: save.mutate, onError: setError });
   const eventType = useStore(form.store, (state) => state.values.eventType);
@@ -370,6 +414,12 @@ export function EventsList({
           pending={pending}
           onEdit={startEdit}
           onCancel={cancelEvent}
+          onRemove={(id) => {
+            if (!pending) remove.mutate(id);
+          }}
+          removalError={
+            remove.isError ? { id: remove.variables, message: remove.error.message } : undefined
+          }
         />
       )}
     </>
@@ -625,6 +675,8 @@ function EventGroups({
   pending,
   onEdit,
   onCancel,
+  onRemove,
+  removalError,
 }: {
   events: TeamEvent[];
   now: string;
@@ -632,6 +684,8 @@ function EventGroups({
   pending: boolean;
   onEdit: (event: TeamEvent) => void;
   onCancel: (id: number) => void;
+  onRemove: (id: number) => void;
+  removalError?: { id: number; message: string };
 }) {
   const { upcoming, previous } = useMemo(() => groupEvents(events, now), [events, now]);
 
@@ -645,6 +699,8 @@ function EventGroups({
         pending={pending}
         onEdit={() => onEdit(event)}
         onCancel={() => onCancel(event.id)}
+        onRemove={() => onRemove(event.id)}
+        removalError={removalError?.id === event.id ? removalError.message : undefined}
       />
     ));
   }
