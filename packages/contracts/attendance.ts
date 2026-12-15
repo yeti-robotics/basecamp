@@ -107,3 +107,8 @@ export type Progress = {
   behind: number;
   eligibility?: RosterEligibility;
 };
+
+export type AttendanceSnapshot<T = string> = {
+  at: T;
+  members: { id: string; name: string; checkedInAt: T }[];
+};

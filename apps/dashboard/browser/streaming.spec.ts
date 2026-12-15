@@ -187,6 +187,12 @@ for (const [route, protectedPath, denied] of [
 for (const [route, path, interval, control] of [
   ['/settings/google', '/api/integrations/google', 30000, '#spreadsheet-url'],
   ['/my-attendance', '/api/attendance/session', 15000, '#facility-code'],
+  [
+    '/attendance/present',
+    '/api/attendance/records/present',
+    5000,
+    'button[aria-label^="Live now"]',
+  ],
   ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {

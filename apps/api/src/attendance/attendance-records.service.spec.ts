@@ -96,6 +96,25 @@ describe('AttendanceRecordsService', () => {
     );
   });
 
+  describe('present', () => {
+    it('checks manager access before parsing the requested time', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().present('student', 'invalid')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(authorization.allows).toHaveBeenCalledWith('student', 'attendance.manage');
+    });
+
+    it.each(['2025-01-15T14:00', '2999-01-15T19:00:00Z'])(
+      'rejects ambiguous or future times like %s',
+      async (at) => {
+        await expect(makeService().present('mentor', at)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      },
+    );
+  });
+
   describe('list', () => {
     it('is limited to mentors and Team Admins', async () => {
       authorization.allows.mockResolvedValue(false);

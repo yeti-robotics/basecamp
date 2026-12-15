@@ -784,14 +784,53 @@ test('a student completes onboarding and facility attendance on a phone', async 
       await student.evaluate(() => window.innerWidth),
     );
 
-    for (const [action, confirmation] of [
-      ['Sign in', 'You signed in.'],
-      ['Sign out', 'You signed out.'],
-    ]) {
-      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
-      await student.getByLabel('Facility code').fill(await displayedCode.innerText());
-      await student.getByRole('button', { name: action, exact: true }).click();
-      await expect(student.getByText(confirmation)).toBeVisible();
+    expect((await student.request.get('/api/attendance/records/present')).status()).toBe(403);
+    const mentor = await browser.newPage({ baseURL });
+    try {
+      await signIn(mentor, 'mentor', { returnTo: '/attendance' });
+      await mentor.getByRole('link', { name: 'Who’s signed in' }).click();
+      const roster = mentor.getByRole('main');
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+      await expect(roster.getByText('Alex Overdue')).toHaveCount(0);
+      const search = mentor.getByRole('searchbox', { name: 'Find a person' });
+      await expect(mentor.getByLabel('Team date and time')).toBeHidden();
+      await search.fill('rook');
+      await expect(roster.getByText('Sam Active')).toHaveCount(0);
+      await expect(roster.getByText('No matching sign-in')).toBeVisible();
+      const rookie = roster.getByText('Mobile Rookie');
+      await expect(rookie).toHaveCount(0);
+      for (const [action, confirmation] of [
+        ['Sign in', 'You signed in.'],
+        ['Sign out', 'You signed out.'],
+      ]) {
+        await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+        await student.getByLabel('Facility code').fill(await displayedCode.innerText());
+        await student.getByRole('button', { name: action, exact: true }).click();
+        await expect(student.getByText(confirmation)).toBeVisible();
+        if (action === 'Sign in') await expect(rookie).toBeVisible();
+        else {
+          await expect(rookie).toHaveCount(0);
+          await expect(roster.getByText('No matching sign-in')).toBeVisible();
+        }
+      }
+      await search.fill('Correction');
+      await mentor.getByRole('button', { name: /Live now/ }).click();
+      await mentor.getByRole('button', { name: '15 minutes ago' }).click();
+      await expect(mentor.getByRole('link', { name: 'Go live' })).toBeVisible();
+      await mentor.getByRole('button', { name: /Attendance at/ }).click();
+      await mentor.getByLabel('Team date and time').fill('2025-01-15T14:00');
+      await mentor.getByRole('button', { name: 'Apply' }).click();
+      await expect(
+        mentor.getByRole('button', { name: /Jan 15, 2025.*2:00 PM ET/ }),
+      ).toBeVisible();
+      await expect(search).toHaveValue('Correction');
+      await expect(roster.getByText('Correction Student')).toBeVisible();
+      await search.clear();
+      await expect(roster.getByText('Export Student')).toHaveCount(0);
+      await mentor.getByRole('link', { name: 'Go live' }).click();
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+    } finally {
+      await mentor.context().close();
     }
     await student.reload();
     await expect(
