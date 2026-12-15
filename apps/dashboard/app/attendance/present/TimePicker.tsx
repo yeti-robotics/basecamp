@@ -64,9 +64,8 @@ function TimeOptions({ instant, close }: { instant?: string; close: () => void }
   const router = useRouter();
   const { teamZone, zoneName } = useTeamTimeZone();
   const [today] = useState(() => toLocalDateTimeInput(new Date().toISOString(), 16, teamZone));
-  const [value, setValue] = useState(() =>
-    instant ? toLocalDateTimeInput(instant, 16, teamZone) : today,
-  );
+  const original = instant && toLocalDateTimeInput(instant, 16, teamZone);
+  const [value, setValue] = useState(original || today);
   const selected = parseISO(value.slice(0, 10));
   const end = parseISO(today.slice(0, 10));
   const [month, setMonth] = useState(selected);
@@ -122,7 +121,6 @@ function TimeOptions({ instant, close }: { instant?: string; close: () => void }
             id="snapshot-at"
             className="max-sm:h-11"
             type="datetime-local"
-            name="at"
             required
             value={value}
             onChange={(event) => {
@@ -132,6 +130,8 @@ function TimeOptions({ instant, close }: { instant?: string; close: () => void }
               if (isValid(date)) setMonth(date);
             }}
           />
+          {/* An unchanged wall time can refer to the second occurrence of a repeated hour. */}
+          <input type="hidden" name="at" value={instant && value === original ? instant : value} />
           <Button className="max-sm:h-11" type="submit">
             Apply
           </Button>

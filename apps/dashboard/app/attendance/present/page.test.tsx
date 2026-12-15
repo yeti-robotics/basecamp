@@ -56,6 +56,18 @@ it('shows the selected time and preserves its clock time when changing days', as
   expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/attendance\/present\?at=/));
 });
 
+it('submits the same instant for an unchanged second occurrence of a repeated hour', async () => {
+  const at = '2025-11-02T06:30:00.000Z';
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ at, members: [] }));
+  renderDashboard(await page(at));
+  fireEvent.click(screen.getByRole('button', { name: /Attendance at/ }));
+  const input = screen.getByLabelText<HTMLInputElement>(/Team date and time/);
+  expect(input).toHaveValue('2025-11-02T01:30');
+  expect(new FormData(input.form!).get('at')).toBe(at);
+  fireEvent.change(input, { target: { value: '2025-11-02T02:30' } });
+  expect(new FormData(input.form!).get('at')).toBe('2025-11-02T02:30');
+});
+
 it('rejects skipped team times without fetching a roster', async () => {
   renderDashboard(await page('2025-03-09T02:30'));
   expect(screen.getByRole('alert')).toHaveTextContent('Choose a valid past time');
