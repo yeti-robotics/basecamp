@@ -820,9 +820,7 @@ test('a student completes onboarding and facility attendance on a phone', async 
       await mentor.getByRole('button', { name: /Attendance at/ }).click();
       await mentor.getByLabel('Team date and time').fill('2025-01-15T14:00');
       await mentor.getByRole('button', { name: 'Apply' }).click();
-      await expect(
-        mentor.getByRole('button', { name: /Jan 15, 2025.*2:00 PM ET/ }),
-      ).toBeVisible();
+      await expect(mentor.getByRole('button', { name: /Jan 15, 2025.*2:00 PM ET/ })).toBeVisible();
       await expect(search).toHaveValue('Correction');
       await expect(roster.getByText('Correction Student')).toBeVisible();
       await search.clear();

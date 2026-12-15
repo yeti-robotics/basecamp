@@ -54,7 +54,7 @@ export function TimePicker({ live, instant }: { live: boolean; instant?: string 
         aria-label="Attendance time"
         className="w-[calc(100vw-40px)] max-w-md rounded-xl sm:w-auto max-h-[var(--radix-popover-content-available-height)] overflow-auto p-0"
       >
-        <TimeOptions instant={instant} close={() => setOpen(false)} />
+        <TimeOptions instant={live ? undefined : instant} close={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

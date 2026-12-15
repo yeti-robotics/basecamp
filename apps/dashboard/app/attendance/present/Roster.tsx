@@ -31,23 +31,6 @@ export function Roster({
 }) {
   const [search, setSearch] = useState('');
   const live = at === undefined;
-  const seed = live && typeof initial !== 'string' ? initial : undefined;
-  const { query } = useLiveQuery<AttendanceSnapshot>({
-    resource: 'attendance-present',
-    enabled: !!seed,
-    interval: 5000,
-    initialData: seed,
-    updatedAt: seed && Date.parse(seed.at),
-    async read(signal) {
-      const response = await fetch('/api/attendance/records/present', {
-        cache: 'no-store',
-        signal,
-      });
-      if (!response.ok) throw new Error('Attendance unavailable');
-      return response.json();
-    },
-  });
-  const snapshot = live ? query.data : initial;
   return (
     <>
       <header className="flex flex-wrap items-center gap-3 sm:gap-2">
@@ -72,11 +55,7 @@ export function Roster({
             <TimePicker
               key={at}
               live={live}
-              instant={
-                typeof initial !== 'string' && typeof snapshot === 'object'
-                  ? snapshot.at
-                  : undefined
-              }
+              instant={typeof initial === 'string' ? undefined : initial.at}
             />
             {!live && (
               <Button asChild variant="outline" className="h-11 px-4 sm:h-10">
@@ -99,17 +78,39 @@ export function Roster({
         <p role="alert" className="py-3 text-sm">
           {messages[initial]}
         </p>
-      ) : !snapshot ||
-        typeof snapshot === 'string' ||
-        (live && (query.isError || query.isPaused)) ? (
-        <p role="alert" className="py-3 text-sm">
-          Live attendance is unavailable. Retrying automatically…
-        </p>
+      ) : live ? (
+        <LiveRoster seed={initial} search={search} />
       ) : (
-        <Matches snapshot={snapshot} search={search} live={live} />
+        <Matches snapshot={initial} search={search} live={false} />
       )}
     </>
   );
+}
+
+function LiveRoster({ seed, search }: { seed: AttendanceSnapshot; search: string }) {
+  const { query } = useLiveQuery<AttendanceSnapshot>({
+    resource: 'attendance-present',
+    enabled: true,
+    interval: 5000,
+    initialData: seed,
+    updatedAt: Date.parse(seed.at),
+    async read(signal) {
+      const response = await fetch('/api/attendance/records/present', {
+        cache: 'no-store',
+        signal,
+      });
+      if (!response.ok) throw new Error('Attendance unavailable');
+      return response.json();
+    },
+  });
+  if (!query.data || query.isError || query.isPaused) {
+    return (
+      <p role="alert" className="py-3 text-sm">
+        Live attendance is unavailable. Retrying automatically…
+      </p>
+    );
+  }
+  return <Matches snapshot={query.data} search={search} live />;
 }
 
 function Matches({
