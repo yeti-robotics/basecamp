@@ -26,7 +26,12 @@ import { TeamTimeZone } from '../database/team-time-zone.js';
 import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
-import { attendanceRecordColumns, recordedHours, visibleAttendance } from './attendance-queries.js';
+import {
+  attendanceDisplayName,
+  attendanceRecordColumns,
+  recordedHours,
+  visibleAttendance,
+} from './attendance-queries.js';
 
 type AttendanceCategory = (typeof eventCategory.enumValues)[number];
 // `normal` is reserved for rows created by signing in.
@@ -191,7 +196,7 @@ export class AttendanceRecordsService {
       .where(
         and(
           visibleAttendance,
-          search ? ilike(user.name, `%${search.replace(/[\\%_]/g, '\\$&')}%`) : undefined,
+          search ? ilike(columns.memberName, `%${search.replace(/[\\%_]/g, '\\$&')}%`) : undefined,
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
@@ -325,7 +330,7 @@ export class AttendanceRecordsService {
       .select({
         id: attendanceAudit.id,
         action: attendanceAudit.action,
-        actorName: user.name,
+        actorName: attendanceDisplayName,
         before: attendanceAudit.before,
         after: attendanceAudit.after,
         reason: attendanceAudit.reason,
