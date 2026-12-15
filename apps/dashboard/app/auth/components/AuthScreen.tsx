@@ -1,6 +1,7 @@
 import { ErrorToast } from '@/components/ErrorToast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { BrandHeader } from '../../BrandHeader';
+import { ModeSwitch } from '../../TeamBrand';
 import { SignInForm } from './SignInForm';
 
 type AuthScreenProps = {
@@ -16,6 +17,9 @@ export function AuthScreen({ authError, redirectUrl }: AuthScreenProps) {
 
   return (
     <main className="relative grid min-h-svh place-items-center overflow-hidden bg-background px-4 py-10">
+      <div className="absolute top-4 right-4 z-20">
+        <ModeSwitch />
+      </div>
       <div className="pointer-events-none absolute -right-44 -top-64 size-[540px] rounded-full bg-primary/[0.035] blur-[110px]" />
       <div className="pointer-events-none absolute -bottom-60 -left-40 size-[440px] rounded-full bg-primary/[0.025] blur-[110px]" />
 

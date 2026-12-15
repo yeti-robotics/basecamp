@@ -41,7 +41,7 @@ export default async function SeasonsPage({
     <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
       <h1 className="text-3xl font-semibold">Seasons</h1>
       {result.status === 'forbidden' ? (
-        <p className="mt-4 text-zinc-400">
+        <p className="mt-4 text-muted-foreground">
           Season management is available to Team Admins and Mentors.
         </p>
       ) : (

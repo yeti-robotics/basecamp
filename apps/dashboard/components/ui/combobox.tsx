@@ -82,7 +82,7 @@ function Combobox({
               {options.map((option) => (
                 <Command.Item
                   data-slot="command-item"
-                  className="relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none aria-selected:bg-yeti-blue/15 aria-selected:text-yeti-blue"
+                  className="relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none aria-selected:bg-brand/15 aria-selected:text-brand"
                   key={option.value}
                   value={`${option.label} ${option.value}`}
                   onSelect={() => {

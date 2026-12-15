@@ -170,7 +170,7 @@ function MemberRow({
           <button
             type="button"
             id={`member-${member.id}`}
-            className={cn(identityClass, 'cursor-pointer hover:text-yeti-blue')}
+            className={cn(identityClass, 'cursor-pointer hover:text-brand')}
             aria-describedby={description}
             disabled={refreshing}
             aria-label={name}

@@ -186,7 +186,7 @@ export function RosterToolbar({
         <Button
           variant="link"
           size="xs"
-          className="text-yeti-blue"
+          className="text-brand"
           onClick={() => onChange(defaultRosterFilters)}
         >
           Reset filters
