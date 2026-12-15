@@ -27,18 +27,19 @@ docker network inspect basecamp-production_default --format '{{range .IPAM.Confi
 Set `ATTENDANCE_TRUSTED_PROXY` in `apps/api/.env.local` before starting the API. This setting covers both Better Auth and attendance. Use the printed Compose subnet only if the network is exclusive to trusted services. Otherwise use the dashboard's stable internal IP. Recheck the address after network recreation.
 
 ```sh
-basecamp_compose run --rm --no-deps -T api node scripts/migrate.ts
-basecamp_compose run --rm --no-deps -T api node scripts/set-discord-server.ts '<server-id>'
+basecamp_compose run --rm --no-deps -T api node --import ./scripts/migrate.ts scripts/set-discord-server.ts '<server-id>'
 python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | basecamp_compose run --rm --no-deps -T api node scripts/recover-discord-oauth.ts set '<client-id>'
 basecamp_compose up -d --wait
 basecamp_compose ps
 ```
 
-The CLI reads the OAuth secret from standard input. Keep `-T` so Docker does not allocate a terminal. Sign in, create the first season, then clear the bootstrap IDs and run `basecamp_compose up -d --wait` again.
+The first command applies migrations before saving the server ID. The CLI reads the OAuth secret from standard input. Keep `-T` so Docker does not allocate a terminal. Sign in, create the first season, then clear the bootstrap IDs and run `basecamp_compose up -d --wait` again.
 
 ### Updates and recovery
 
-- For an update, back up PostgreSQL, build both images, stop the dashboard and API, run the migration command above and start the services with `basecamp_compose up -d --wait`. Do not repeat the first-server or OAuth setup commands. The dashboard’s internal API origin is `http://api:8000` at build time and runtime.
+The API container applies pending migrations before listening on every start. If migration fails, the API exits. Check `basecamp_compose logs api` for details.
+
+- For an update, back up PostgreSQL, build both images, stop the dashboard and API, then start the services with `basecamp_compose up -d --wait`. Do not repeat the first-server or OAuth setup commands. The dashboard’s internal API origin is `http://api:8000` at build time and runtime.
 - For [routine OAuth rotation](../apps/api/README.md#discord-oauth-rotation-and-recovery), stage the pair in the dashboard, run `basecamp_compose restart api`, then sign in as a Team Admin in a private window.
 - If sign-in fails, run `basecamp_compose stop api` and keep PostgreSQL running. If the old secret works, run the discard command below. If it was revoked, repeat the hidden-prompt `set` command above with a working pair instead. Both changes revoke sessions. The one-off container works even when the API cannot boot.
 - For [Team Admin recovery](../apps/api/README.md#recover-team-admin-access), use `basecamp_compose run --rm --no-deps -T api node scripts/recover-admin.mjs '<userId>' '<seasonId>'`.
