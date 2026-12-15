@@ -9,7 +9,7 @@ vi.mock('../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
 vi.mock('next/font/local', () => ({
   default: ({ variable }: { variable: string }) => ({ variable }),
 }));
-vi.mock('next/headers', () => ({ headers: vi.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn(), cookies: async () => new Map() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useRouter: () => ({ push: vi.fn() }),
@@ -64,7 +64,8 @@ it.each([
     access: { canView: true, canManageAttendance: true, canManage: true },
     links: [
       ...mentorLinks,
-      'Team time zone',
+      'Branding',
+      'Time zone',
       'Admission settings',
       'Attendance settings',
       'Discord',
@@ -116,6 +117,8 @@ it.each([
   }
   fetchApi.mockImplementation((url: string) => {
     switch (new URL(url).pathname) {
+      case '/api/access/branding':
+        return { ok: true, json: async () => ({ branding: null }) };
       case '/api/access/time-zone':
         return { ok: true, json: async () => ({ timeZone: 'America/New_York' }) };
       case '/api/seasons':

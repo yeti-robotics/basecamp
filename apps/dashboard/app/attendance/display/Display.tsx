@@ -2,7 +2,7 @@
 
 import { useForm } from '@tanstack/react-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, GalleryVerticalEnd, LogOut } from 'lucide-react';
+import { CircleAlert, LogOut } from 'lucide-react';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { submitForm } from '@/lib/submit-form';
 import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
+import { ModeSwitch, TeamBrand } from '../../TeamBrand';
 import { loginDisplay, logoutDisplay } from './actions';
 import { CodeDisplay } from './CodeDisplay';
 
@@ -162,27 +163,24 @@ function Monitor({ authenticated: initial, initialError = '' }: DisplayProps) {
   return (
     <main className="flex min-h-dvh flex-col bg-background text-foreground">
       <header className="flex h-16 items-center justify-between border-b px-5 sm:px-8">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-            <GalleryVerticalEnd aria-hidden="true" className="size-4" />
-          </span>
-          <div className="flex flex-col gap-1 leading-none">
-            <span className="text-sm font-medium">Basecamp</span>
-            <span className="text-xs text-muted-foreground">YETI Robotics</span>
-          </div>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <TeamBrand />
         </div>
-        {authenticated && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={logout}
-            disabled={pending}
-            className="h-11 text-muted-foreground"
-          >
-            <LogOut aria-hidden="true" />
-            Log out
-          </Button>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          <ModeSwitch />
+          {authenticated && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={logout}
+              disabled={pending}
+              className="h-11 text-muted-foreground"
+            >
+              <LogOut aria-hidden="true" />
+              Log out
+            </Button>
+          )}
+        </div>
       </header>
       <section className="flex flex-1 items-center justify-center px-5 py-5 sm:pb-[min(8dvh,5rem)] [@media(max-height:420px)]:py-2">
         {authenticated ? (

@@ -15,7 +15,7 @@ body {
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
   -webkit-text-size-adjust: 100%;
   font-synthesis: none;
   scroll-behavior: smooth;
@@ -49,7 +49,8 @@ html {
 }
 
 @theme inline {
-  --color-yeti-blue: var(--yeti-blue);
+  --color-brand: var(--brand-accent);
+  --color-meeting: var(--yeti-blue);
   --font-heading: var(--font-sans);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -134,6 +135,7 @@ html {
 }
 
 .dark {
+  color-scheme: dark;
   --yeti-blue: var(--yeti-400);
   --background: oklch(0.115 0 0);
   --foreground: oklch(0.985 0 0);

@@ -7,12 +7,13 @@ import { SeasonAuthorizationService } from '../seasons/season-authorization.serv
 import { AccessController } from './access.controller.js';
 import { ActiveAccountGuard } from './active-account.guard.js';
 import { BootstrapService } from './bootstrap.service.js';
+import { BrandingController } from './branding.controller.js';
 import { TeamAdminGuard } from './team-admin.guard.js';
 import { TimeZoneController } from './time-zone.controller.js';
 
 @Module({
   imports: [ConfigModule, DatabaseModule, AuthModule, LinkedDiscordAdmissionModule],
-  controllers: [AccessController, TimeZoneController],
+  controllers: [AccessController, TimeZoneController, BrandingController],
   providers: [BootstrapService, SeasonAuthorizationService, ActiveAccountGuard, TeamAdminGuard],
   exports: [BootstrapService, SeasonAuthorizationService, ActiveAccountGuard, TeamAdminGuard],
 })
