@@ -9,9 +9,10 @@ import type {
   AttendanceRecordFilter,
   AttendanceRecordList,
   AttendanceRecordSnapshot,
+  AttendanceSnapshot,
   MeetingHistory,
 } from '@repo/contracts/attendance';
-import { and, asc, desc, eq, gte, ilike, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import {
   type AttendanceStatus,
@@ -56,12 +57,12 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 type AttendanceRow = typeof attendance.$inferSelect;
 
 // Match AttendanceService.isStaleSession before applying either result limit.
-function sessionState(zone: string) {
+function sessionState(zone: string, at = sql`now()`) {
   return sql<AttendanceRecord['session']>`case
     when ${attendance.checked_out_at} is not null then null
-    when ${attendance.checked_in_at} < now() - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
+    when ${attendance.checked_in_at} < ${at} - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
       and (${attendance.checked_in_at} at time zone ${zone})::date
-        <> (now() at time zone ${zone})::date then 'missing'
+        <> (${at} at time zone ${zone})::date then 'missing'
     else 'active'
   end`;
 }
@@ -145,6 +146,40 @@ export class AttendanceRecordsService {
       })),
       hasMore: rows.length > pageSize,
     };
+  }
+
+  async present(actorId: string, timestamp?: string): Promise<AttendanceSnapshot<Date>> {
+    await this.requireAttendanceManager(actorId);
+    const now = new Date();
+    const at = timestamp === undefined ? now : parseInstant(timestamp, 'Snapshot time');
+    if (at > now) throw new BadRequestException('Choose a time in the past');
+    const zone = await this.zones.get(this.database.db);
+    const active = sessionState(zone, sql`${at.toISOString()}::timestamptz`);
+
+    // Count overlapping corrections once and show the most recent arrival.
+    const members = await this.database.db
+      .selectDistinctOn([user.id], {
+        id: user.id,
+        name: sql<string>`coalesce(nullif(trim(${user.preferredName}), ''), ${user.name})`,
+        checkedInAt: attendance.checked_in_at,
+      })
+      .from(attendance)
+      .innerJoin(user, eq(user.id, attendance.user_id))
+      .where(
+        and(
+          ne(attendance.status, 'excused'),
+          lte(attendance.checked_in_at, at),
+          or(
+            gt(attendance.checked_out_at, at),
+            and(isNull(attendance.checked_out_at), eq(active, 'active')),
+          ),
+        ),
+      )
+      .orderBy(user.id, desc(attendance.checked_in_at));
+    members.sort(
+      (a, b) => b.checkedInAt.getTime() - a.checkedInAt.getTime() || a.name.localeCompare(b.name),
+    );
+    return { at, members };
   }
 
   async list(actorId: string, filter: AttendanceRecordFilter = {}) {
