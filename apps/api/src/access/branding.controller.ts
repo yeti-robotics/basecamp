@@ -41,11 +41,10 @@ async function normalize(value: string | null | undefined, size: number) {
     const source = Buffer.from(value.slice('data:image/webp;base64,'.length), 'base64');
     if (source.toString('ascii', 0, 4) !== 'RIFF' || source.toString('ascii', 8, 12) !== 'WEBP')
       throw new Error();
-    const result = await sharp(source, { limitInputPixels: 256 * 256 })
+    return await sharp(source, { limitInputPixels: 256 * 256 })
       .resize(size, size, { fit: 'contain', background: 'transparent' })
       .png()
       .toBuffer();
-    return result.toString('base64');
   } catch {
     throw new BadRequestException('Invalid branding image.');
   }
@@ -91,10 +90,9 @@ export class BrandingController {
   @Header('Cache-Control', 'no-cache')
   async asset(@Param('kind') kind: string) {
     const [row] = await this.database.db.select().from(teamBranding).limit(1);
-    const data =
+    const bytes =
       kind === 'logo' ? row?.logo : kind === 'favicon' ? (row?.favicon ?? row?.logo) : null;
-    if (!data) throw new NotFoundException();
-    const bytes = Buffer.from(data, 'base64');
+    if (!bytes) throw new NotFoundException();
     return new StreamableFile(
       kind === 'favicon' && !row.favicon ? await sharp(bytes).resize(48).png().toBuffer() : bytes,
       { type: 'image/png' },
