@@ -13,3 +13,4 @@ try {
 } finally {
   await pool.end();
 }
+console.log('Database migrations complete.');

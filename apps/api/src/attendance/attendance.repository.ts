@@ -12,6 +12,8 @@ import {
 } from '../database/schema/index.js';
 import { type Attendance, AttendanceSchema } from './attendance.schema.js';
 
+export class MissingDiscordAccount extends Error {}
+
 export function asError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -179,7 +181,7 @@ export class AttendanceRepository {
       asError,
     ).andThen((result) => {
       if (!result.length) {
-        return err(new Error('User not found'));
+        return err(new MissingDiscordAccount('User not found'));
       }
 
       return ok(result[0].userId);

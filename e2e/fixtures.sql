@@ -137,6 +137,9 @@ SELECT students.id, events.id, starts_at, ends_at, 'meeting',
 FROM events CROSS JOIN (VALUES ('progress-member'), ('progress-leader')) AS students(id)
 WHERE events.name IN ('Progress optional build', 'Progress excused meeting');
 
+INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email)
+VALUES ('sheet-member', 'discord-handle', 'Alex Smith', 'Alex', 'Smith', 'sheet-member@example.invalid');
+
 -- Add the historical season after the fixtures that assume one active season.
 WITH past AS (
   INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
@@ -149,5 +152,9 @@ WITH past AS (
   RETURNING id, starts_at, ends_at
 )
 INSERT INTO attendance (user_id, event_id, checked_in_at, checked_out_at, category)
-SELECT 'credit-student', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
+SELECT 'sheet-member', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category, status, credited_seconds)
+VALUES ('sheet-member', '2001-06-01 15:00+00', '2001-06-01 15:00+00', 'outreach', 'manual', 3600),
+       ('sheet-member', '2001-06-02 15:00+00', '2001-06-02 16:00+00', 'outreach', 'manual', NULL);
+
 COMMIT;

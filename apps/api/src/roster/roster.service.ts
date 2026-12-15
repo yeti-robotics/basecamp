@@ -8,10 +8,11 @@ import type {
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
+import type { DiscordActor } from '../auth/discord-attendance.js';
 import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import { teamSeasonAdmission } from '../auth/team-admission.js';
-import { DatabaseService } from '../database/database.service.js';
+import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, user } from '../database/schema/auth.js';
 import { seasonRole } from '../database/schema/enums.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
@@ -89,16 +90,25 @@ export class RosterService {
     return updated ?? null;
   }
 
-  async ensureCurrentMembership(userId: string, now: Date) {
+  async ensureCurrentMembership(
+    userId: string,
+    now: Date,
+    actor?: DiscordActor,
+    db: Pick<AppDatabase, 'select' | 'transaction'> = this.database.db,
+  ) {
+    const guildAdmission = discordSeasonAdmission(db, {
+      verifyLinked: async (id, discordId, guildId) => {
+        // A fresh Discord interaction can prove membership even before the first OAuth login.
+        if (actor?.discordId === discordId && actor.guildId === guildId) return 'allowed';
+        return this.admission.verifyLinked(id, discordId, guildId);
+      },
+    });
     return ensureSeasonMembership(
-      this.database.db,
-      teamSeasonAdmission(
-        this.database.db,
-        discordSeasonAdmission(this.database.db, this.admission),
-      ),
+      db,
+      teamSeasonAdmission(db, guildAdmission),
       userId,
       now,
-      await this.zones.get(this.database.db),
+      await this.zones.get(db),
     );
   }
 

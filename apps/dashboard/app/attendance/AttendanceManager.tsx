@@ -9,6 +9,7 @@ import {
   History,
   Pencil,
   Plus,
+  Radio,
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -918,6 +919,12 @@ export function AttendanceManager({
       <header className="flex flex-wrap items-center justify-between gap-2 sm:mb-6">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Attendance</h1>
         <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/attendance/present" prefetch={false}>
+              <Radio aria-hidden="true" />
+              Who’s signed in
+            </Link>
+          </Button>
           <Tooltip.Provider>
             <Tooltip.Root>
               <Tooltip.Trigger asChild>

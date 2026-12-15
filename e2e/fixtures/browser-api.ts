@@ -14,7 +14,13 @@ if (
   throw new Error('Start the browser suite with pnpm test:e2e.');
 }
 
+const botStudent = {
+  id: '100000000000000088',
+  username: 'Bot Student',
+  email: 'bot@example.invalid',
+};
 const profiles = new Map([
+  ['bot-student', botStudent],
   [
     'progress-leader',
     {
@@ -134,6 +140,20 @@ const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
 const { dashboardSecurity } = await import('../../apps/api/dist/src/configure-http.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
 app.use(dashboardSecurity(process.env.BETTER_AUTH_URL!));
+const { AttendanceService } = await import(
+  '../../apps/api/dist/src/attendance/attendance.service.js'
+);
+app.use('/e2e/bot-signin', async (req: ExpressRequest, res: ExpressResponse) => {
+  const result = await app.get(AttendanceService).signInWithCode(
+    {
+      discordId: req.query.invited === 'true' ? '100000000000000089' : botStudent.id,
+      name: botStudent.username,
+      guildId: String(req.query.guild),
+    },
+    String(req.query.code),
+  );
+  res.json(result.isOk() ? result.value : { error: result.error.message });
+});
 app.use('/e2e/outsider-guild-checks', (_req: ExpressRequest, res: ExpressResponse) => {
   res.json(outsiderGuildChecks);
 });

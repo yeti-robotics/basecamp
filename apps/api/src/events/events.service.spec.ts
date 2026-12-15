@@ -34,6 +34,7 @@ const database = {
   select: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  delete: vi.fn(),
   transaction: vi.fn(),
   execute: vi.fn(),
 };
@@ -94,6 +95,35 @@ describe('EventsService', () => {
     await expect(makeService().list()).resolves.toEqual([event]);
     expect(query.innerJoin).toHaveBeenCalledOnce();
     expect(query.orderBy).toHaveBeenCalledOnce();
+  });
+
+  describe('meeting removal', () => {
+    it('requires Team Admin access before touching the meeting', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().removeMeeting(7, 'member')).rejects.toThrow(ForbiddenException);
+      expect(database.delete).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes missing meetings from protected events', async () => {
+      database.delete.mockReturnValue(updateQuery());
+      database.select
+        .mockReturnValueOnce(selectQuery([]))
+        .mockReturnValueOnce(selectQuery([{ ...storedEvent, status: 'cancelled' }]));
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow(NotFoundException);
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow(
+        'Only scheduled meetings',
+      );
+    });
+
+    it('explains foreign key conflicts without masking unrelated failures', async () => {
+      const query = updateQuery();
+      database.delete.mockReturnValue(query);
+      query.returning
+        .mockRejectedValueOnce(new Error('query', { cause: { code: '23503' } }))
+        .mockRejectedValueOnce(new Error('offline'));
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow('linked records');
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow('offline');
+    });
   });
 
   describe('recurring meetings', () => {

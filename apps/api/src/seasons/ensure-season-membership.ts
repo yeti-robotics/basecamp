@@ -27,7 +27,7 @@ export type SeasonAdmission = (userId: string) => Promise<{
 }>;
 
 export async function ensureSeasonMembership(
-  database: AppDatabase,
+  database: Pick<AppDatabase, 'select' | 'transaction'>,
   admit: SeasonAdmission,
   userId: string,
   now: Date,

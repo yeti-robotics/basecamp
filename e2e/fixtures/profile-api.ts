@@ -39,6 +39,7 @@ const streamingData: Record<string, unknown> = {
     syncing: false,
     seasons: [],
   },
+  '/api/attendance/records/present': { at: new Date().toISOString(), members: [] },
   '/api/attendance/records': { records: [], truncated: false },
   '/api/attendance/overview': {
     season: { id: 1, name: 'Test season' },

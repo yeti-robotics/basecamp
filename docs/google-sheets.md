@@ -18,6 +18,8 @@ A Team Admin can export attendance into one team-owned spreadsheet. Each season 
 
 ## Rows
 
-Each row represents one attendance record visible to the attendance manager. The check-in date in the team time zone determines its season, including manual records without events. Check-ins outside all season dates have no destination tab. Reversed outreach credits and private correction reasons are excluded.
+Season tabs contain meeting attendance, including manual entries without events. Outreach events and credits are excluded. The team-local check-in date determines the season. Check-ins outside all season dates have no destination tab.
 
-Use **Attendance ID** to identify a record and **Member ID** to group a person's records, even when names match. Row positions can change. **Date**, **Check In** and **Check Out** are spreadsheet values in team time. Check-in and check-out retain the full date. **Recorded Hours** measures elapsed time as in the attendance CSV, including across daylight saving changes. Open sessions have a blank check-out and zero hours. **Session Open** and **Edited** are booleans. Use **Status** to distinguish excused, manual and normal attendance. Recorded hours alone do not determine eligibility.
+The columns are **Member Name**, **Event**, **Date**, **Check In**, **Check Out**, **Session Open** and **Edited**. Member Name uses the roster name and stays blank if no name is on file. Dates and times use the team time zone. Open sessions have a blank check-out. Session Open and Edited are booleans.
+
+When upgrading from the twelve-column layout, use **Sync all seasons** to refresh historical tabs too. Review formulas that reference the previous column positions.

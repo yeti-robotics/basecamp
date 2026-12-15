@@ -25,6 +25,10 @@ class MentorAttendanceOptions {
 
 function formatAttendanceError(error: Error): string {
   switch (error.message) {
+    case 'Guild membership required':
+      return 'Run /signin in the team’s Discord server to create your Basecamp account.';
+    case 'Admission denied':
+      return 'Ask a Team Admin for a Basecamp invitation, then try again.';
     case 'Invalid attendance code':
       return 'Invalid or expired code. Check the display and try again.';
     case 'User is already signed in':
@@ -165,10 +169,22 @@ export class AttendanceCommands {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const result = await this.attendanceService.signInWithCode(interaction.user.id, options.code);
-
+    const { user, guildId, member } = interaction;
+    // Discord.js exposes nickname on cached members and nick on raw interaction data.
+    const nickname = member && 'nickname' in member ? member.nickname : member?.nick;
+    const result = await this.attendanceService.signInWithCode(
+      {
+        discordId: user.id,
+        name: nickname?.trim() || user.globalName || user.username,
+        guildId,
+      },
+      options.code,
+    );
+    if (result.isErr()) return interaction.editReply(formatAttendanceError(result.error));
     return interaction.editReply(
-      result.isOk() ? 'Signed in.' : formatAttendanceError(result.error),
+      result.value.created
+        ? 'Signed in! Your Basecamp account is ready. Use this Discord account to sign in on the website.'
+        : 'Signed in.',
     );
   }
 
