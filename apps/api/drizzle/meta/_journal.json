@@ -246,6 +246,13 @@
       "when": 1797366993381,
       "tag": "0034_team_branding",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797370813671,
+      "tag": "0035_branding_bytea",
+      "breakpoints": true
     }
   ]
 }

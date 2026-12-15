@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, pgTable, text } from 'drizzle-orm/pg-core';
+import { check, customType, integer, pgTable, text } from 'drizzle-orm/pg-core';
 
 export const teamSettings = pgTable(
   'team_settings',
@@ -10,6 +10,8 @@ export const teamSettings = pgTable(
   (table) => [check('team_settings_singleton', sql`${table.id} = 1`)],
 );
 
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
 // Branding can be saved before a team has chosen its time zone.
 export const teamBranding = pgTable(
   'team_branding',
@@ -19,8 +21,8 @@ export const teamBranding = pgTable(
     primary: text('primary_color').notNull(),
     secondary: text('secondary_color').notNull(),
     revision: text('revision').notNull(),
-    logo: text('logo'),
-    favicon: text('favicon'),
+    logo: bytea('logo'),
+    favicon: bytea('favicon'),
   },
   (table) => [check('team_branding_singleton', sql`${table.id} = 1`)],
 );
