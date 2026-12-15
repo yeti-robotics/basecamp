@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AttendanceRecordsService,
@@ -10,7 +11,7 @@ function selectQuery(rows: unknown[]) {
   const builder = {
     from: vi.fn(() => builder),
     leftJoin: vi.fn(() => builder),
-    where: vi.fn(() => builder),
+    where: vi.fn((_condition: import('drizzle-orm').SQL) => builder),
     orderBy: vi.fn(() => builder),
     limit: vi.fn().mockResolvedValue(rows),
   };
@@ -137,6 +138,19 @@ describe('AttendanceRecordsService', () => {
       });
       expect(query.leftJoin).toHaveBeenCalledTimes(2);
       expect(query.limit).toHaveBeenCalledWith(RECORD_LIST_LIMIT + 1);
+    });
+
+    it('searches the same configured name shown on records, falling back to the account name', async () => {
+      const query = selectQuery([]);
+      database.select.mockReturnValueOnce(query);
+      await makeService().list('mentor', { q: 'Ada' });
+
+      const dialect = new PgDialect();
+      const name = dialect.sqlToQuery(database.select.mock.calls[0][0].memberName).sql;
+      expect(name).toBe(`coalesce(nullif(trim("user"."preferred_name"), ''), "user"."name")`);
+      const filter = dialect.sqlToQuery(query.where.mock.calls[0][0]);
+      expect(filter.sql).toContain(`${name} ilike`);
+      expect(filter.params).toContain('%Ada%');
     });
 
     it('reports when more records match than the page shows', async () => {

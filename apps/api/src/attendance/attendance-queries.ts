@@ -9,10 +9,14 @@ import { MS_PER_HOUR } from './attendance.constants.js';
 // Retain reversed outreach credits for audit history, but omit them from activity and exports.
 export const visibleAttendance = sql`(${attendance.credited_seconds} is not null or ${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
 
+export const attendanceDisplayName = sql<
+  string | null
+>`coalesce(nullif(trim(${user.preferredName}), ''), ${user.name})`;
+
 export const attendanceRecordColumns = {
   id: attendance.id,
   userId: attendance.user_id,
-  memberName: user.name,
+  memberName: attendanceDisplayName,
   eventName: events.name,
   category: attendance.category,
   status: attendance.status,
