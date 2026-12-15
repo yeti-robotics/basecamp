@@ -2,15 +2,13 @@
 
 import { GalleryVerticalEnd, Moon, Sun } from 'lucide-react';
 import Image from 'next/image';
-import { createContext, useContext, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { useContext, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
-import { defaults, type Mode } from '@/lib/branding';
-import { setMode } from './mode';
-
-export const BrandContext = createContext(defaults);
-export const ModeContext = createContext<Mode>('dark');
+import { BrandContext, ModeContext } from '@/lib/branding-context';
 
 export function ModeSwitch() {
+  const router = useRouter();
   const mode = useContext(ModeContext);
   const next = mode === 'dark' ? 'light' : 'dark';
   const [pending, start] = useTransition();
@@ -24,7 +22,22 @@ export function ModeSwitch() {
       aria-label={title}
       title={title}
       onClick={() => {
-        start(() => setMode(next));
+        start(async () => {
+          // This preference also belongs to signed-out visitors on the login screen.
+          if (window.cookieStore) {
+            await window.cookieStore.set({
+              name: 'basecamp-mode',
+              value: next,
+              path: '/',
+              sameSite: 'lax',
+              expires: Date.now() + 31536000000,
+            });
+          } else {
+            // biome-ignore lint/suspicious/noDocumentCookie: older browsers and HTTP team installations lack Cookie Store.
+            document.cookie = `basecamp-mode=${next}; Max-Age=31536000; Path=/; SameSite=Lax`;
+          }
+          router.refresh();
+        });
       }}
     >
       {mode === 'dark' ? <Sun /> : <Moon />}

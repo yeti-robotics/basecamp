@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import { Toaster } from '@/components/ui/sonner';
 import { getSession } from '@/lib/auth';
 import { defaults, palette, tabIcon } from '@/lib/branding';
+import { BrandContext, ModeContext } from '@/lib/branding-context';
 import { getBranding, getMode } from '@/lib/branding-server';
 import { getDashboardAccess } from '@/lib/dashboard-access';
 import { getTeamTimeZone } from '@/lib/team-time-zone-server';
@@ -11,7 +12,6 @@ import { DashboardNav } from './DashboardNav';
 import { DashboardQueries } from './DashboardQueries';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { SessionRenewal } from './SessionRenewal';
-import { BrandContext, ModeContext } from './TeamBrand';
 import './globals.css';
 
 const geistSans = localFont({

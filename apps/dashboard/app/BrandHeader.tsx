@@ -1,7 +1,8 @@
 'use client';
 import { useContext } from 'react';
 import { typographyVariants } from '@/components/ui/typography';
-import { BrandContext, TeamMark } from './TeamBrand';
+import { BrandContext } from '@/lib/branding-context';
+import { TeamMark } from './TeamBrand';
 
 export function BrandHeader({ titleAs: Title }: { titleAs: 'h1' | 'p' }) {
   const brand = useContext(BrandContext);

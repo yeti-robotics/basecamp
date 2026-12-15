@@ -8,6 +8,7 @@ import { SignOutButton } from '../app/SignOutButton';
 import { authClient } from '../lib/auth-client';
 import { navigateAfterAuth } from '../lib/auth-navigation';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 vi.mock('../lib/auth-client', () => ({
   authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() },
@@ -115,4 +116,20 @@ it('shows sign-out errors and enables retry', async () => {
   });
   expect(screen.getByRole('button', { name: 'Sign out of Basecamp' })).toBeEnabled();
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it('remembers a signed-out visitor’s mode before login', async () => {
+  const set = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('cookieStore', { set });
+  try {
+    renderDashboard(<AuthScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light mode' }));
+    await waitFor(() =>
+      expect(set).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'basecamp-mode', value: 'light', path: '/' }),
+      ),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

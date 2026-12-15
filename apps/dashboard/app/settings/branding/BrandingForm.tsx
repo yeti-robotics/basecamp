@@ -99,7 +99,8 @@ function Preview({ brand, mode }: { brand: Branding; mode: Mode }) {
 }
 
 export function BrandingForm({ current }: { current: Branding }) {
-  const [draft, setDraft] = useState(current);
+  const [edits, setEdits] = useState<Partial<Branding>>({});
+  const draft = { ...current, ...edits };
   const [error, setError] = useState('');
   const [processing, processFile] = useTransition();
   const [refreshing, refresh] = useTransition();
@@ -126,7 +127,7 @@ export function BrandingForm({ current }: { current: Branding }) {
   });
   const busy = !ready || processing || refreshing || save.isPending;
   function update(patch: Partial<Branding>) {
-    setDraft((prev) => ({ ...prev, ...patch }));
+    setEdits((prev) => ({ ...prev, ...patch }));
     setError('');
     save.reset();
   }
