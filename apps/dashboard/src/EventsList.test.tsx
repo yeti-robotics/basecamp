@@ -220,6 +220,18 @@ it('keeps the form open and shows the API message when saving fails', async () =
   expect(screen.queryByText('Edit event')).not.toBeInTheDocument();
 });
 
+it('falls back to a generic message when a failed save is not JSON', async () => {
+  global.fetch = vi.fn().mockResolvedValue(new Response('<h1>Bad gateway</h1>', { status: 502 }));
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+
+  expect(await screen.findByText('The event could not be saved.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save event' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
 it('shows a connection error when the save request fails', async () => {
   global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);

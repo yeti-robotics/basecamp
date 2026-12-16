@@ -218,6 +218,42 @@ it('guards a pending save and permits retry after a network failure', async () =
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create season' })).toBeEnabled());
 });
 
+it.each([
+  [
+    'the API validation message',
+    Response.json({ message: 'Season dates overlap 2026–27' }, { status: 409 }),
+    'Season dates overlap 2026–27',
+  ],
+  [
+    'the fallback for a non-JSON failure',
+    new Response('<h1>Bad request</h1>', { status: 400 }),
+    'Could not save the season. Check your connection and try again.',
+  ],
+  [
+    'that season creation is temporarily unavailable',
+    new Response(null, { status: 503 }),
+    'Season creation is temporarily unavailable. Wait a minute and try again.',
+  ],
+])('shows %s when a season cannot be created', async (_, response, message) => {
+  mockRefresh.mockClear();
+  vi.mocked(global.fetch).mockResolvedValueOnce(response);
+  renderDashboard(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.getByRole('button', { name: 'Create season' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
 it('rejects an inverted season before writing and keeps the chosen dates', async () => {
   renderDashboard(
     <SeasonManager
