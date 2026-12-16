@@ -5,6 +5,7 @@ import { CircleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Countdown } from './Countdown';
+import { formatTeamLocation, type TeamDirectory } from './team-directory';
 
 type CodeDisplayProps = {
   secret: string;
@@ -16,6 +17,23 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
   const [code, setCode] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(30);
+  const [teams, setTeams] = useState<TeamDirectory>();
+
+  useEffect(() => {
+    let active = true;
+    async function loadTeams() {
+      try {
+        const { default: directory } = await import('./teams.json');
+        if (active) setTeams(directory);
+      } catch {
+        // Keep showing attendance codes if the optional directory cannot load.
+      }
+    }
+    void loadTeams();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -58,11 +76,22 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
     };
   }, [secret, expiresAt, onExpired]);
 
+  const team = code ? (teams?.[code] ?? teams?.[String(Number(code))]) : undefined;
+  const location = team ? formatTeamLocation(team.location) : null;
+
   return (
     <div className="grid w-full max-w-[min(56rem,105dvh)] gap-[clamp(1rem,3dvh,2rem)] text-center">
-      <h1 className="text-xl font-medium tracking-tight sm:text-3xl [@media(max-height:420px)]:sr-only">
-        Facility code
-      </h1>
+      <div className="space-y-1 [@media(max-height:420px)]:sr-only">
+        {team && (
+          <>
+            <p className="text-[clamp(2rem,min(8vw,6dvh),4rem)] leading-tight font-bold tracking-tight">
+              {team.name}
+            </p>
+            {location && <p className="text-lg text-muted-foreground sm:text-2xl">{location}</p>}
+          </>
+        )}
+        <h1 className="text-xl font-medium tracking-tight sm:text-3xl">Facility code</h1>
+      </div>
       <div>
         <p aria-live="polite" aria-atomic="true" className="sr-only">
           {code}
