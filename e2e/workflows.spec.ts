@@ -741,14 +741,34 @@ test('a Team Admin rotates the display password and locks an active attendance m
   const display = await browser.newPage({ baseURL });
   try {
     await display.clock.install();
+    const seedRoute = '**/api/attendance-display/seed';
+    await display.route(seedRoute, async (route) => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const seed = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...seed, secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' },
+      });
+    });
     await display.goto('/attendance/display');
     const password = display.getByLabel('Display password');
     const unlock = display.getByRole('button', { name: 'Unlock display' });
     const code = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
     await password.fill('first-display-password');
+    // This seed and clock produce 1794, then 7904 at the next boundary.
+    await display.clock.setSystemTime(new Date('2025-01-04T17:22:00Z'));
     await unlock.click();
-    await expect(code).toBeVisible();
+    await expect(code).toHaveText('1794');
+    await expect(display.getByText('N.I.R.D.', { exact: true })).toBeVisible();
+    await expect(display.getByText('St. Louis, Missouri', { exact: true })).toBeVisible();
+    await display.clock.runFor(30_000);
+    await expect(code).toHaveText('7904');
+    await expect(display.getByText('Mountaineers', { exact: true })).toBeVisible();
+    await expect(display.getByText('N.I.R.D.', { exact: true })).toBeHidden();
 
+    await display.unroute(seedRoute);
+    await display.clock.setSystemTime(Date.now());
     const seedResponse = display.waitForResponse('**/api/attendance-display/seed');
     const documentResponse = await display.reload();
     await expect(code).toBeVisible();
@@ -786,6 +806,7 @@ test('a Team Admin rotates the display password and locks an active attendance m
     expect((await (await afterRotation).json()).secret === secret).toBe(true);
     await display.getByRole('button', { name: 'Log out' }).click();
     await expect(unlock).toBeEnabled();
+    await expect(code).toBeHidden();
     await display.reload();
     await expect(password).toBeVisible();
   } finally {
