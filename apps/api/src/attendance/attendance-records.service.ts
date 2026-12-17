@@ -26,11 +26,11 @@ import {
 import { TeamTimeZone } from '../database/team-time-zone.js';
 import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
-import { STALE_SIGNIN_MIN_HOURS_MS } from './attendance.constants.js';
 import {
   attendanceDisplayName,
   attendanceRecordColumns,
   recordedHours,
+  sessionState,
   visibleAttendance,
 } from './attendance-queries.js';
 
@@ -60,17 +60,6 @@ export type AttendanceRecordUpdate = Partial<Omit<AttendanceRecordInput, 'userId
 };
 
 type AttendanceRow = typeof attendance.$inferSelect;
-
-// Match AttendanceService.isStaleSession before applying either result limit.
-function sessionState(zone: string, at = sql`now()`) {
-  return sql<AttendanceRecord['session']>`case
-    when ${attendance.checked_out_at} is not null then null
-    when ${attendance.checked_in_at} < ${at} - ${STALE_SIGNIN_MIN_HOURS_MS} * interval '1 millisecond'
-      and (${attendance.checked_in_at} at time zone ${zone})::date
-        <> (${at} at time zone ${zone})::date then 'missing'
-    else 'active'
-  end`;
-}
 
 type RecordRow = Omit<AttendanceRecord<Date>, 'hours'> & { creditedSeconds: number | null };
 
@@ -122,6 +111,7 @@ export class AttendanceRecordsService {
       .select({
         id: attendance.id,
         name: events.name,
+        session: sessionState(),
         cancelled: sql<boolean>`coalesce(${events.status} = 'cancelled', false)`,
         category: attendance.category,
         status: attendance.status,
@@ -317,6 +307,7 @@ export class AttendanceRecordsService {
       }
       if (input.checkedOutAt !== undefined) {
         changes.checked_out_at = parseInstant(input.checkedOutAt, 'End time');
+        changes.automatic_credit = false;
       }
       this.requireOrder(
         changes.checked_in_at ?? before.checked_in_at,

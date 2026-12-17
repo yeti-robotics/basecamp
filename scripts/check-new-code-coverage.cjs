@@ -142,7 +142,7 @@ function main() {
   const baseRef = getBaseRef();
   const diff = execFileSync(
     'git',
-    ['diff', '--unified=0', `${baseRef}...HEAD`, '--', ...SOURCE_ROOTS],
+    ['diff', '--unified=0', `${baseRef}...HEAD`, '--', ...SOURCE_ROOTS, ':(exclude,icase)*.json'],
     { encoding: 'utf8' },
   );
   const addedLines = parseAddedLines(diff, SOURCE_ROOTS);

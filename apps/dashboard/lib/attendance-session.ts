@@ -37,5 +37,15 @@ export async function readSession(response: Response): Promise<SessionResult> {
       (typeof result.checkedInAt !== 'string' || !Number.isFinite(Date.parse(result.checkedInAt))))
   )
     return unavailableSession;
-  return { session: { checkedInAt: result.checkedInAt }, error: null };
+  return {
+    session: {
+      checkedInAt: result.checkedInAt,
+      ...('missingSignOut' in result &&
+      result.missingSignOut === true &&
+      result.checkedInAt === null
+        ? { missingSignOut: true }
+        : {}),
+    },
+    error: null,
+  };
 }

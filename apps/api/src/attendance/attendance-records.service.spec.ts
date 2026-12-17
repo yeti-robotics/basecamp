@@ -466,6 +466,7 @@ describe('AttendanceRecordsService', () => {
       ).resolves.toEqual({ ...record, hours: 2.25 });
       expect(update.set).toHaveBeenCalledWith({
         checked_out_at: new Date('2026-11-05T23:45:00.000Z'),
+        automatic_credit: false,
         category: 'outreach',
         event_id: 3,
         status: 'excused',

@@ -164,7 +164,7 @@ export function ProfileSetup(props: NameProps) {
         <Card className="mt-6 max-w-4xl">
           <CardHeader className="flex items-center gap-4">
             <Avatar size="lg" aria-hidden="true">
-              <AvatarFallback className="bg-yeti-blue/15 font-semibold text-yeti-blue uppercase">
+              <AvatarFallback className="bg-brand/15 font-semibold text-brand uppercase">
                 {Array.from(props.firstName)[0]}
                 {Array.from(props.lastName)[0]}
               </AvatarFallback>

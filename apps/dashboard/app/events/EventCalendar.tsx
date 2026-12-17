@@ -35,7 +35,7 @@ type EventFilter = TeamEvent['eventType'] | 'all';
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const eventColors: Record<TeamEvent['eventType'], string> = {
-  meeting: 'bg-yeti-blue/15 text-yeti-blue',
+  meeting: 'bg-meeting/15 text-meeting',
   extra_meeting: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   outreach: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   other: 'bg-muted text-muted-foreground',
@@ -43,7 +43,7 @@ const eventColors: Record<TeamEvent['eventType'], string> = {
 
 // Solid versions of the event colors, used for the compact phone markers.
 const eventDotColors: Record<TeamEvent['eventType'], string> = {
-  meeting: 'bg-yeti-blue',
+  meeting: 'bg-meeting',
   extra_meeting: 'bg-purple-500',
   outreach: 'bg-emerald-500',
   other: 'bg-muted-foreground',
@@ -314,7 +314,7 @@ function CalendarDayButton({
       aria-current={isToday ? 'date' : undefined}
       onClick={onSelect}
       className={`flex h-14 min-w-0 flex-col items-start border-r border-b p-1 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0 @min-[36rem]:h-24 @min-[36rem]:p-1.5 ${
-        isSelected ? 'bg-yeti-blue/10' : 'hover:bg-muted/50'
+        isSelected ? 'bg-brand/10' : 'hover:bg-muted/50'
       }`}
     >
       <span

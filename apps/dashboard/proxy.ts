@@ -36,6 +36,7 @@ export const config = {
     '/roster',
     '/settings/admission',
     '/settings/time-zone',
+    '/settings/branding',
     '/settings/bot',
     '/settings/discord',
     '/profile',

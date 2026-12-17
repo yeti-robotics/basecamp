@@ -76,15 +76,70 @@ function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', ur
   };
 }
 
+test('team branding survives reload and light mode stays personal', async ({ page, browser }) => {
+  test.slow();
+  await signIn(page, 'admin');
+  await openDashboardPage(page, 'Branding');
+  await page.getByLabel('Team display name').fill('Test Robotics');
+  await page.getByLabel('Primary hex').fill('#591616');
+  await page.getByLabel('Secondary hex').fill('#e86d38');
+  await expect(page.getByText('Secondary · #e86d38')).toBeVisible();
+  const upload = {
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
+  await page.getByLabel('Team logo').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove logo' })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save branding' });
+  await save.click();
+  const home = page.getByRole('link', { name: 'Basecamp home' });
+  await expect(home).toContainText('Test Robotics');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await expect(home.locator('img')).toBeVisible();
+  const member = await browser.newPage();
+  await member.goto('/auth');
+  await expect(member.getByText('Test Robotics')).toBeVisible();
+  await expect(member.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(member.locator('link[rel="icon"]')).toHaveAttribute('href', /branding/);
+  const icon = await member.locator('link[rel="icon"]').getAttribute('href');
+  const generated = await member.request.get(icon!);
+  expect(generated.headers()['content-type']).toContain('image/png');
+  expect((await generated.body()).readUInt32BE(16)).toBe(48);
+  await signIn(member, 'mentor');
+  await expect(member.getByRole('link', { name: 'Basecamp home' })).toContainText('Test Robotics');
+  expect(
+    (await member.request.put('/api/access/branding', { ...writeOrigin, data: {} })).status(),
+  ).toBe(403);
+  await member.close();
+  await page.getByLabel('Favicon override').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.locator('link[rel="icon"]')).not.toHaveAttribute('href', icon!);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await expect(home.locator('img')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore defaults' }).click();
+  await save.click();
+  await expect(home).toContainText('YETI Robotics');
+});
+
 test('admin page widths stay aligned across settings', async ({ page }) => {
   test.slow();
   await signIn(page, 'admin', { returnTo: '/settings/attendance' });
   const references = new Map<number, { left: number; right: number }>();
-  for (const route of ['attendance', 'admission', 'discord', 'google', 'time-zone']) {
+  for (const route of ['attendance', 'admission', 'discord', 'google', 'time-zone', 'branding']) {
     if (route !== 'attendance') await page.goto(`/settings/${route}`);
     const panel = page
       .getByRole('main')
-      .locator(route === 'time-zone' ? 'form' : '[data-slot="card"]')
+      .locator(route === 'time-zone' || route === 'branding' ? 'form' : '[data-slot="card"]')
       .first();
     await expect(panel).toBeVisible();
     for (const width of [1600, 390]) {
@@ -658,6 +713,55 @@ test('a Team Admin can change season membership and account access independently
   await expect(member).toBeHidden();
   await page.reload();
   await expect(member).toBeVisible();
+});
+
+test('a Team Admin configures missed sign-out credit independently of the display', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const threshold = page.getByLabel('Minimum elapsed minutes');
+  const credit = page.getByLabel('Credit minutes');
+  const original = [await threshold.inputValue(), await credit.inputValue()];
+  try {
+    await threshold.fill('240');
+    await page.getByLabel('Credit method').selectOption('percentage');
+    await page.getByLabel('Scheduled meeting percentage').fill('60');
+    await credit.fill('45');
+    await page.getByRole('button', { name: 'Save credit rules' }).click();
+    await expect(page.getByText('Credit rules saved.')).toBeVisible();
+    await page.reload();
+    await expect(threshold).toHaveValue('240');
+    await expect(page.getByLabel('Scheduled meeting percentage')).toHaveValue('60');
+    await expect(credit).toHaveValue('45');
+    const basic = await browser.newPage({
+      baseURL,
+      storageState: await page.context().storageState(),
+      javaScriptEnabled: false,
+    });
+    try {
+      await basic.goto('/settings/attendance');
+      await basic.getByLabel('Credit method').selectOption('fixed');
+      await basic.getByLabel('Credit minutes').fill('75');
+      await basic.getByRole('button', { name: 'Save credit rules' }).click();
+      await expect(basic.getByText('Credit rules saved.')).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel('Credit method')).toHaveValue('fixed');
+      await expect(credit).toHaveValue('75');
+    } finally {
+      await basic.context().close();
+    }
+  } finally {
+    await page.request.put('/api/settings/attendance/credit', {
+      ...writeOrigin,
+      data: {
+        staleMinutes: Number(original[0]),
+        creditMinutes: Number(original[1]),
+        meetingPercent: null,
+      },
+    });
+  }
 });
 
 test('a Team Admin rotates the display password and locks an active attendance monitor', async ({

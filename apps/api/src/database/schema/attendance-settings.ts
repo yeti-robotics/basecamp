@@ -14,3 +14,23 @@ export const attendance_settings = pgTable(
   },
   (table) => [check('attendance_settings_singleton_check', sql`${table.id} = 1`)],
 );
+
+export const attendanceCreditRules = pgTable(
+  'attendance_credit_rules',
+  {
+    id: integer('id').primaryKey().default(1),
+    staleMinutes: integer('stale_minutes').notNull(),
+    creditMinutes: integer('credit_minutes').notNull(),
+    meetingPercent: integer('meeting_percent'),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('attendance_credit_percent', sql`${table.meetingPercent} between 1 and 100`),
+    check('attendance_credit_singleton', sql`${table.id} = 1`),
+    check(
+      'attendance_credit_range',
+      sql`${table.staleMinutes} between 1 and 1440 and ${table.creditMinutes} between 1 and ${table.staleMinutes}`,
+    ),
+  ],
+);
