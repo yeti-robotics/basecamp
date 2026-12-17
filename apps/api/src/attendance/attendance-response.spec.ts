@@ -266,6 +266,7 @@ describe('formatAttendanceOverview', () => {
         recentActivity: [
           {
             id: 1,
+            session: 'active',
             category: 'meeting',
             status: 'normal',
             name: 'Team meeting',
@@ -286,6 +287,7 @@ describe('formatAttendanceOverview', () => {
         recentActivity: [
           {
             id: 1,
+            session: null,
             category: 'meeting',
             status: 'normal',
             name: 'Team meeting',

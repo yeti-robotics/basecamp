@@ -253,6 +253,13 @@
       "when": 1797370813671,
       "tag": "0035_branding_bytea",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797457278618,
+      "tag": "0036_attendance_credit_rules",
+      "breakpoints": true
     }
   ]
 }

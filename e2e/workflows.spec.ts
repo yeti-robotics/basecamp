@@ -2693,3 +2693,33 @@ test('a Team Admin stages Discord OAuth credentials without exposing the secret'
     api.kill();
   }
 });
+
+test('a Team Admin configures missed sign-out credit independently of the display', async ({
+  page,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const threshold = page.getByLabel('Minimum elapsed minutes');
+  const credit = page.getByLabel('Credit minutes');
+  const original = [await threshold.inputValue(), await credit.inputValue()];
+  try {
+    await threshold.fill('240');
+    await page.getByLabel('Credit method').selectOption('percentage');
+    await page.getByLabel('Scheduled meeting percentage').fill('60');
+    await credit.fill('45');
+    await page.getByRole('button', { name: 'Save credit rules' }).click();
+    await expect(page.getByText('Credit rules saved.')).toBeVisible();
+    await page.reload();
+    await expect(threshold).toHaveValue('240');
+    await expect(page.getByLabel('Scheduled meeting percentage')).toHaveValue('60');
+    await expect(credit).toHaveValue('45');
+  } finally {
+    await page.request.put('/api/settings/attendance/credit', {
+      ...writeOrigin,
+      data: {
+        staleMinutes: Number(original[0]),
+        creditMinutes: Number(original[1]),
+        meetingPercent: null,
+      },
+    });
+  }
+});

@@ -85,6 +85,7 @@ it('shows meeting-only history, season pace, and past requests, then submits a n
         records: [
           record,
           { ...record, id: 2, name: 'Open build', checkedOutAt: null },
+          { ...record, id: 4, name: 'Previous visit', checkedOutAt: null, session: 'missing' },
           { ...record, id: 3, name: 'Excused build', status: 'excused' },
         ],
         hasMore: true,
@@ -104,6 +105,7 @@ it('shows meeting-only history, season pace, and past requests, then submits a n
   expect(history.getByRole('heading', { level: 3 })).toHaveTextContent('December 1, 2026');
   expect(history.getByText('1 h 30 min')).toBeVisible();
   expect(history.getByText('Signed in')).toBeVisible();
+  expect(history.getByText('Missing sign-out')).toBeVisible();
   expect(history.getByText('Excused')).toBeVisible();
   expect(history.getByRole('link', { name: 'Newer records' })).toHaveAttribute(
     'href',

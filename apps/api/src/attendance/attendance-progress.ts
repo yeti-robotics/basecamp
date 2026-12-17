@@ -1,6 +1,6 @@
 import type { AttendanceRecordSnapshot, MeetingStats } from '@repo/contracts/attendance';
 import type { Rule } from '../seasons/requirements.js';
-import { EXPIRED_SESSION_THRESHOLD_MS, MS_PER_HOUR } from './attendance.constants.js';
+import { MS_PER_HOUR } from './attendance.constants.js';
 
 /** A non-cancelled event in the season that counts toward meeting hours. */
 export interface ProgressMeeting {
@@ -12,6 +12,7 @@ export interface ProgressMeeting {
 }
 
 export interface ProgressRecord extends Omit<AttendanceRecordSnapshot<Date>, 'userId'> {
+  automaticCredit?: boolean;
   creditedSeconds?: number | null;
   /** A record attached to a cancelled event is not attendance credit. */
   eventStatus?: 'scheduled' | 'cancelled' | null;
@@ -29,18 +30,14 @@ function meetingDuration(meeting: ProgressMeeting): number {
   return Math.max(0, meeting.endsAt.getTime() - meeting.startsAt.getTime());
 }
 
-// An open sign-in is treated as lasting until it would expire, so a forgotten sign-out
-// still counts for the meeting it started in but not for every meeting after it.
-function recordEnd(record: ProgressRecord): Date {
-  return (
-    record.checkedOutAt ?? new Date(record.checkedInAt.getTime() + EXPIRED_SESSION_THRESHOLD_MS)
-  );
-}
-
 export function recordCoversMeeting(record: ProgressRecord, meeting: ProgressMeeting): boolean {
   if (record.eventStatus === 'cancelled') return false;
   if (record.eventId !== null) return record.eventId === meeting.id;
-  return record.checkedInAt < meeting.endsAt && recordEnd(record) > meeting.startsAt;
+  // An estimated end grants hours but is not evidence of presence at a later meeting.
+  if (!record.checkedOutAt || record.automaticCredit) {
+    return record.checkedInAt >= meeting.startsAt && record.checkedInAt < meeting.endsAt;
+  }
+  return record.checkedInAt < meeting.endsAt && record.checkedOutAt > meeting.startsAt;
 }
 
 export type MeetingOutcome = 'attended' | 'excused' | 'missed';
@@ -129,6 +126,18 @@ export function calculateMeetingProgress(
   now: Date,
   rules: readonly Rule[],
 ): MeetingProgress {
+  // Resolve overlapping schedules once, using the same tie-break as missedCheckout.
+  const byLatestStart = [...meetings].sort((a, b) => +b.startsAt - +a.startsAt || b.id - a.id);
+  const visits = records.map((record) => {
+    if (
+      record.category !== 'meeting' ||
+      record.eventId !== null ||
+      (record.checkedOutAt && !record.automaticCredit)
+    )
+      return record;
+    const match = byLatestStart.find((meeting) => recordCoversMeeting(record, meeting));
+    return match ? { ...record, eventId: match.id } : record;
+  });
   const counts = { attended: 0, excused: 0, missed: 0 };
   let scheduledTime = 0;
   let completedTime = 0;
@@ -138,7 +147,7 @@ export function calculateMeetingProgress(
     const duration = meetingDuration(meeting);
     scheduledTime += duration;
     if (meeting.endsAt > now) continue;
-    const status = meetingOutcome(meeting, records);
+    const status = meetingOutcome(meeting, visits);
     counts[status]++;
     completedTime += duration;
     if (status !== 'excused') eligibleMilliseconds += duration;
