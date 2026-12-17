@@ -12,6 +12,7 @@ export default defineConfig({
   use: {
     baseURL: dashboard,
     browserName: 'chromium',
+    launchOptions: { executablePath: process.env.BROWSER_EXECUTABLE },
     timezoneId: 'UTC',
     serviceWorkers: 'block',
     trace: 'retain-on-failure',

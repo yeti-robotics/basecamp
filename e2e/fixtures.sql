@@ -1,4 +1,5 @@
 BEGIN;
+SET LOCAL TIME ZONE 'UTC';
 INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
 VALUES (CURRENT_DATE - 180, CURRENT_DATE + 180, CURRENT_DATE - 180, CURRENT_DATE + 180);
 
@@ -8,6 +9,7 @@ INSERT INTO "user" (id, name, preferred_name, email) VALUES
   ('export', 'Export Student', 'Export Student', 'export@example.invalid'),
   ('edit', 'Correction Student', 'Correction Student', 'edit@example.invalid');
 UPDATE "user" SET role = 'local_maintainer' WHERE id = 'mentor';
+-- Leave the admin's stored scope null, as on a legacy account after a fresh OAuth sign-in.
 INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
 VALUES ('admin-discord', '100000000000000005', 'discord', 'admin', now()),
        ('mentor-discord', '100000000000000002', 'discord', 'mentor', now());
@@ -24,6 +26,14 @@ SELECT id, 'admin', 'team_admin', NULL FROM seasons;
 INSERT INTO season_memberships (season_id, user_id, role, student_experience)
 SELECT seasons.id, students.id, 'student', 'rookie' FROM seasons
 CROSS JOIN (VALUES ('export'), ('edit')) AS students(id);
+
+-- Separate users without roster memberships keep these open sessions isolated.
+INSERT INTO "user" (id, name, preferred_name, email) VALUES
+  ('active-session', 'Sam Active', 'Sam Active', 'active-session@example.invalid'),
+  ('stale-session', 'Alex Overdue', 'Alex Overdue', 'stale-session@example.invalid');
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
+  ('active-session', now() - interval '5 minutes', NULL, 'meeting'),
+  ('stale-session', now() - interval '2 days', NULL, 'meeting');
 
 -- 201 matches make the oldest row exportable but absent from the 200-row table.
 INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category)
@@ -66,9 +76,9 @@ FROM outreach_programs p CROSS JOIN seasons s CROSS JOIN (VALUES ('credit-studen
 WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO outreach_schedules (program_id, season_id, starts_on, ends_on, days_of_week,
-                               local_start_time, local_end_time, location, capacity, created_by)
+                               local_start_time, local_end_time, timezone, location, capacity, created_by)
 SELECT p.id, s.id, CURRENT_DATE - 10, CURRENT_DATE - 3, ARRAY[extract(dow FROM CURRENT_DATE - 3)::int],
-       '15:00', '17:00', p.default_location, 2, 'mentor'
+       '15:00', '17:00', 'America/New_York', p.default_location, 2, 'mentor'
 FROM outreach_programs p CROSS JOIN seasons s WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category,
@@ -78,7 +88,7 @@ SELECT schedule.season_id, p.name, schedule.location, slot.start_at, slot.start_
        'outreach', 'outreach', schedule.capacity, slot.start_at, 'mentor', p.id, schedule.id, slot.start_at
 FROM outreach_schedules schedule JOIN outreach_programs p ON p.id = schedule.program_id
 CROSS JOIN LATERAL (VALUES (schedule.starts_on), (schedule.ends_on)) dates(day)
-CROSS JOIN LATERAL (SELECT (dates.day + time '15:00') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC') slot(start_at)
+CROSS JOIN LATERAL (SELECT (dates.day + time '15:00') AT TIME ZONE schedule.timezone) slot(start_at)
 WHERE p.name = 'Ridgeview Robotics Club';
 
 INSERT INTO outreach_registrations (event_id, user_id, registered_at, membership_id, registration_source)
@@ -117,4 +127,25 @@ SELECT students.id, events.id, starts_at, ends_at, 'meeting',
        CASE WHEN events.name = 'Progress optional build' THEN 'normal' ELSE 'excused' END::attendance_status
 FROM events CROSS JOIN (VALUES ('progress-member'), ('progress-leader')) AS students(id)
 WHERE events.name IN ('Progress optional build', 'Progress excused meeting');
+
+INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email)
+VALUES ('sheet-member', 'discord-handle', 'Alex Smith', 'Alex', 'Smith', 'sheet-member@example.invalid');
+
+-- Add the historical season after the fixtures that assume one active season.
+WITH past AS (
+  INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
+  VALUES ('2001-01-01', '2001-12-31', '2001-01-01', '2002-01-01')
+  RETURNING id
+), historical_meeting AS (
+  INSERT INTO events (season_id, name, location, starts_at, ends_at, event_type, hour_category)
+  SELECT id, 'Google Sheets historical meeting', 'Workshop', '2001-05-15 19:00+00',
+         '2001-05-15 20:00+00', 'meeting', 'meeting' FROM past
+  RETURNING id, starts_at, ends_at
+)
+INSERT INTO attendance (user_id, event_id, checked_in_at, checked_out_at, category)
+SELECT 'sheet-member', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category, status, credited_seconds)
+VALUES ('sheet-member', '2001-06-01 15:00+00', '2001-06-01 15:00+00', 'outreach', 'manual', 3600),
+       ('sheet-member', '2001-06-02 15:00+00', '2001-06-02 16:00+00', 'outreach', 'manual', NULL);
+
 COMMIT;

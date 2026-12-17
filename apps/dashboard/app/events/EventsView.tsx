@@ -8,7 +8,6 @@ import type { Season } from '@/lib/seasons';
 import { EventsList } from '../EventsList';
 import { EventCalendar } from './EventCalendar';
 
-// Information passed down from the server component.
 interface EventsViewProps {
   events: TeamEvent[];
   now: string;
@@ -17,41 +16,34 @@ interface EventsViewProps {
   seasons: Season[];
 }
 
-// Restrict the available views to these two values.
-type ViewMode = 'month' | 'list';
+const views = [
+  ['month', CalendarDays, 'Month'],
+  ['list', List, 'List'],
+] as const;
 
 const viewButtonClassName =
   'rounded-md px-2.5 text-muted-foreground aria-pressed:border-border aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:bg-background';
 
 export function EventsView({ events, now, initialDate, canManage, seasons }: EventsViewProps) {
-  const [view, setView] = useState<ViewMode>('month');
+  const [view, setView] = useState<(typeof views)[number][0]>('month');
 
   const viewSwitch = (
     <fieldset className="inline-flex shrink-0 gap-0.5 rounded-lg border bg-muted/60 p-0.5">
       <legend className="sr-only">Event view</legend>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={viewButtonClassName}
-        aria-pressed={view === 'month'}
-        onClick={() => setView('month')}
-      >
-        <CalendarDays aria-hidden="true" />
-        Month
-      </Button>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={viewButtonClassName}
-        aria-pressed={view === 'list'}
-        onClick={() => setView('list')}
-      >
-        <List aria-hidden="true" />
-        List
-      </Button>
+      {views.map(([mode, Icon, label]) => (
+        <Button
+          key={mode}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={viewButtonClassName}
+          aria-pressed={view === mode}
+          onClick={() => setView(mode)}
+        >
+          <Icon aria-hidden="true" />
+          {label}
+        </Button>
+      ))}
     </fieldset>
   );
 

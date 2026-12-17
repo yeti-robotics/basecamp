@@ -1,4 +1,3 @@
-import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeasonAuthorizationService } from './season-authorization.service.js';
 
@@ -18,11 +17,9 @@ function query(rows: unknown[]) {
 }
 
 function makeService() {
-  return new SeasonAuthorizationService(
-    { db: { select } } as never,
-    bootstrap as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/Los_Angeles' }),
-  );
+  return new SeasonAuthorizationService({ db: { select } } as never, bootstrap as never, {
+    get: async () => 'America/Los_Angeles',
+  });
 }
 
 describe('SeasonAuthorizationService', () => {

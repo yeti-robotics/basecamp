@@ -1,24 +1,29 @@
 'use client';
 
+import { Command } from 'cmdk';
 import {
   CalendarDays,
   CalendarRange,
   ChevronRight,
   ClipboardCheck,
-  GalleryVerticalEnd,
+  Clock,
   HandHeart,
   LayoutDashboard,
   MonitorCog,
+  Palette,
+  Plug,
   Search,
-  Settings,
+  Sheet,
+  ShieldCheck,
   UserRound,
   Users,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Collapsible } from 'radix-ui';
+import { usePathname, useRouter } from 'next/navigation';
+import { Collapsible, Dialog } from 'radix-ui';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import {
   Sidebar,
   SidebarContent,
@@ -37,16 +42,20 @@ import {
 } from '@/components/ui/sidebar';
 import type { SessionUser } from '@/lib/auth';
 import type { SeasonView } from '@/lib/seasons';
+import { DiscordIcon } from './auth/components/AuthIcons';
 import { SignOutButton } from './SignOutButton';
+import { ModeSwitch, TeamBrand } from './TeamBrand';
 
-type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'>;
+type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
+  canManageTeamSettings: boolean;
+};
 type Permission = keyof SeasonAccess | 'canViewRoster';
 
 type NavLink = {
   href: string;
   keywords?: string[];
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof LayoutDashboard | typeof DiscordIcon;
   permission?: Permission;
 };
 type NavGroup = {
@@ -103,12 +112,51 @@ const sections: readonly NavSection[] = [
     permission: 'canManage',
     items: [
       {
+        href: '/settings/branding',
+        label: 'Branding',
+        icon: Palette,
+        keywords: ['team branding', 'logo', 'favicon', 'colors', 'theme', 'appearance'],
+        permission: 'canManageTeamSettings',
+      },
+      {
+        href: '/settings/time-zone',
+        label: 'Time zone',
+        keywords: ['calendar', 'team time zone'],
+        icon: Clock,
+        permission: 'canManageTeamSettings',
+      },
+      {
+        href: '/settings/admission',
+        label: 'Admission settings',
+        keywords: ['invitations', 'sign-in', 'Discord'],
+        icon: ShieldCheck,
+        permission: 'canManageTeamSettings',
+      },
+      {
         href: '/settings/attendance',
         label: 'Attendance settings',
         keywords: ['display', 'password', 'monitor'],
         icon: MonitorCog,
       },
-      { href: '/settings/bot', label: 'Discord bot', icon: Settings },
+      {
+        label: 'Integrations',
+        icon: Plug,
+        children: [
+          {
+            href: '/settings/discord',
+            label: 'Discord',
+            keywords: ['bot', 'sign-in', 'server', 'integrations'],
+            icon: DiscordIcon,
+          },
+          {
+            href: '/settings/google',
+            label: 'Google',
+            keywords: ['sheets', 'attendance export', 'integrations'],
+            icon: Sheet,
+            permission: 'canManageTeamSettings',
+          },
+        ],
+      },
     ],
   },
 ];
@@ -123,6 +171,31 @@ function linksIn(items: readonly NavItem[]) {
 }
 
 const dashboardLinks = [...sections, account].flatMap(({ items }) => linksIn(items));
+
+function visibleNavigation(seasonAccess: SeasonAccess | null, hasOwnRosterMembership: boolean) {
+  const permissions = {
+    ...seasonAccess,
+    canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
+  };
+  const canSee = (permission?: Permission) => !permission || Boolean(permissions[permission]);
+
+  function visibleSection(section: NavSection) {
+    const items = canSee(section.permission)
+      ? section.items
+          .filter((item) => canSee(item.permission))
+          .flatMap((item): NavItem[] => {
+            if (!('children' in item)) return [item];
+            const children = item.children.filter(({ permission }) => canSee(permission));
+            return children.length ? [{ ...item, children }] : [];
+          })
+      : [];
+    return { ...section, items };
+  }
+
+  const mainSections = sections.map(visibleSection).filter(({ items }) => items.length > 0);
+  const accountSection = visibleSection(account);
+  return { mainSections, accountSection };
+}
 
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
@@ -167,7 +240,7 @@ function NavigationSection({
 }: {
   section: NavSection;
   pathname: string;
-  closedGroups: string[];
+  closedGroups: ReadonlySet<string>;
   setGroupOpen: (label: string, open: boolean) => void;
 }) {
   const { ready, open, setOpen, isMobile } = useSidebar();
@@ -188,7 +261,7 @@ function NavigationSection({
             );
           }
 
-          const expanded = !iconOnly && !closedGroups.includes(item.label);
+          const expanded = !iconOnly && !closedGroups.has(item.label);
           const hasActiveChild = item.children.some(({ href }) => isCurrent(pathname, href));
           const Icon = item.icon;
 
@@ -298,62 +371,22 @@ function DashboardShell({
   children: ReactNode;
 }) {
   const { open, isMobile, setOpenMobile } = useSidebar();
-  const [closedGroups, setClosedGroups] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
+  const [closedGroups, setClosedGroups] = useState(() => new Set<string>());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset navigation search and dismiss the drawer on route changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Dismiss the mobile drawer on route changes.
   useEffect(() => {
     setOpenMobile(false);
-    setSearch('');
   }, [pathname, setOpenMobile]);
 
-  useEffect(() => {
-    if (!open && !isMobile) setSearch('');
-  }, [open, isMobile]);
-
-  const permissions = {
-    ...seasonAccess,
-    canViewRoster: seasonAccess?.canView || hasOwnRosterMembership,
-  };
-  const canSee = (permission?: Permission) => !permission || Boolean(permissions[permission]);
-
-  function visibleSection(section: NavSection) {
-    const items = canSee(section.permission)
-      ? section.items
-          .filter((item) => canSee(item.permission))
-          .flatMap((item): NavItem[] => {
-            if (!('children' in item)) return [item];
-            const children = item.children.filter(({ permission }) => canSee(permission));
-            return children.length ? [{ ...item, children }] : [];
-          })
-      : [];
-    return { ...section, items };
-  }
-
-  const mainSections = sections.map(visibleSection).filter(({ items }) => items.length > 0);
-  const accountSection = visibleSection(account);
+  const { mainSections, accountSection } = visibleNavigation(seasonAccess, hasOwnRosterMembership);
   const visibleSections = [...mainSections, accountSection];
-  const currentSection = visibleSections.find(({ items }) =>
-    linksIn(items).some(({ href }) => isCurrent(pathname, href)),
-  );
-  const currentPage =
-    currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
-  const currentGroup = currentSection?.items.find(
-    (item) => 'children' in item && item.children.some(({ href }) => isCurrent(pathname, href)),
-  );
-  const query = search.trim().toLowerCase();
-  const results = query
-    ? visibleSections
-        .flatMap(({ items }) => linksIn(items))
-        .filter(({ label, keywords = [] }) =>
-          [label, ...keywords].some((term) => term.toLowerCase().includes(query)),
-        )
-    : [];
-
   function setGroupOpen(label: string, expanded: boolean) {
-    setClosedGroups((closed) =>
-      expanded ? closed.filter((item) => item !== label) : [...closed, label],
-    );
+    setClosedGroups((closed) => {
+      const next = new Set(closed);
+      if (expanded) next.delete(label);
+      else next.add(label);
+      return next;
+    });
   }
 
   return (
@@ -373,61 +406,24 @@ function DashboardShell({
             onNavigate={() => setOpenMobile(false)}
             className="mr-12 flex h-12 items-center gap-2.5 rounded-md px-2 hover:bg-sidebar-accent md:mr-0 group-data-[state=collapsed]/sidebar:h-8 group-data-[state=collapsed]/sidebar:justify-center group-data-[state=collapsed]/sidebar:px-0"
           >
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <GalleryVerticalEnd aria-hidden="true" className="size-4" />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1 leading-none group-data-[state=collapsed]/sidebar:hidden">
-              <span className="text-sm font-medium">Basecamp</span>
-              <span className="truncate text-xs text-muted-foreground">YETI Robotics</span>
-            </span>
+            <TeamBrand />
           </Link>
-          <div className="relative group-data-[state=collapsed]/sidebar:hidden">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              aria-label="Find a page"
-              placeholder="Find a page"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="h-10 pl-8 md:h-8"
-            />
-          </div>
+          {!isMobile && <PageSearch key={pathname} sections={visibleSections} />}
         </SidebarHeader>
         <SidebarContent>
           <nav aria-label="Dashboard">
-            {query ? (
-              <SidebarGroup>
-                {results.length ? (
-                  <SidebarMenu>
-                    {results.map((link) => (
-                      <SidebarMenuItem key={link.href}>
-                        <NavigationLink link={link} pathname={pathname} />
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                ) : (
-                  <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
-                    No matching pages
-                  </p>
-                )}
-              </SidebarGroup>
-            ) : (
-              mainSections.map((section) => (
-                <NavigationSection
-                  key={section.label}
-                  section={section}
-                  pathname={pathname}
-                  closedGroups={closedGroups}
-                  setGroupOpen={setGroupOpen}
-                />
-              ))
-            )}
+            {mainSections.map((section) => (
+              <NavigationSection
+                key={section.label}
+                section={section}
+                pathname={pathname}
+                closedGroups={closedGroups}
+                setGroupOpen={setGroupOpen}
+              />
+            ))}
           </nav>
         </SidebarContent>
-        {!query && accountSection.items.length > 0 && (
+        {accountSection.items.length > 0 && (
           <SidebarFooter className="border-t border-sidebar-border p-0">
             <nav aria-label="Account">
               <NavigationSection
@@ -455,24 +451,143 @@ function DashboardShell({
           <header className="flex h-14 items-center gap-2 border-b bg-background px-3 md:px-4">
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />
             <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
-            {currentPage && currentSection ? (
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
-                <span className="hidden text-muted-foreground sm:inline">
-                  {currentGroup?.label ?? currentSection.label}
-                </span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="hidden size-3 text-muted-foreground sm:block"
-                />
-                <span aria-current="page">{currentPage.label}</span>
-              </nav>
-            ) : (
-              <span className="text-sm font-medium">Basecamp</span>
-            )}
+            <PageBreadcrumb sections={visibleSections} pathname={pathname} />
+            <div className="ml-auto flex items-center gap-2">
+              <ModeSwitch />
+              {isMobile && <PageSearch key={pathname} sections={visibleSections} />}
+            </div>
           </header>
         </div>
         {children}
       </div>
     </>
+  );
+}
+
+function PageBreadcrumb({ sections, pathname }: { sections: NavSection[]; pathname: string }) {
+  const currentSection = sections.find(({ items }) =>
+    linksIn(items).some(({ href }) => isCurrent(pathname, href)),
+  );
+  const currentPage =
+    currentSection && linksIn(currentSection.items).find(({ href }) => isCurrent(pathname, href));
+  const currentGroup = currentSection?.items.find(
+    (item) => 'children' in item && item.children.some(({ href }) => isCurrent(pathname, href)),
+  );
+
+  return currentPage && currentSection ? (
+    <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
+      <span className="hidden text-muted-foreground sm:inline">
+        {currentGroup?.label ?? currentSection.label}
+      </span>
+      <ChevronRight aria-hidden="true" className="hidden size-3 text-muted-foreground sm:block" />
+      <span aria-current="page">{currentPage.label}</span>
+    </nav>
+  ) : (
+    <span className="text-sm font-medium">Basecamp</span>
+  );
+}
+
+function PageSearch({ sections }: { sections: NavSection[] }) {
+  const router = useRouter();
+  const { isMobile, open: sidebarOpen } = useSidebar();
+  const [open, setOpen] = useState(false);
+  const [shortcut, setShortcut] = useState('Ctrl K');
+  const iconOnly = isMobile || !sidebarOpen;
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut('⌘ K');
+
+    function handleShortcut(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== 'k' ||
+        event.altKey ||
+        event.shiftKey ||
+        event.defaultPrevented ||
+        event.isComposing
+      )
+        return;
+      if (!open && document.querySelector('[role="dialog"][data-state="open"]')) return;
+      event.preventDefault();
+      if (!event.repeat) setOpen((current) => !current);
+    }
+
+    document.addEventListener('keydown', handleShortcut);
+    return () => document.removeEventListener('keydown', handleShortcut);
+  }, [open]);
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <Button
+          type="button"
+          aria-label="Find a page"
+          aria-keyshortcuts="Meta+K Control+K"
+          title="Find a page"
+          variant={iconOnly ? 'ghost' : 'outline'}
+          size={iconOnly ? 'icon' : 'default'}
+          className={isMobile ? 'ml-auto size-11' : 'w-full gap-2 text-muted-foreground'}
+        >
+          <Search aria-hidden="true" />
+          {!iconOnly && (
+            <>
+              Find a page
+              <kbd className="ml-auto rounded border px-1.5 font-sans text-xs">{shortcut}</kbd>
+            </>
+          )}
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 supports-backdrop-filter:backdrop-blur-xs" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl md:top-[15dvh]"
+        >
+          <Dialog.Title className="sr-only">Find a page</Dialog.Title>
+          <Command label="Find a page" loop>
+            <div className="flex items-center gap-3 border-b pr-1 pl-4">
+              <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <Command.Input
+                placeholder="Find a page"
+                className="h-13 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
+              />
+              <Dialog.Close asChild>
+                <Button variant="ghost" size="icon" className="size-11" aria-label="Close search">
+                  <X aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+            <Command.List className="max-h-[min(45dvh,24rem)] overflow-y-auto overscroll-contain p-1.5 md:max-h-[min(65dvh,24rem)]">
+              <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
+                No matching pages
+              </Command.Empty>
+              {sections.map(({ label, items }) => (
+                <Command.Group
+                  key={label}
+                  heading={label}
+                  className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
+                >
+                  {linksIn(items).map(({ href, label, icon: Icon, keywords }) => (
+                    <Command.Item
+                      key={href}
+                      value={label}
+                      keywords={keywords}
+                      onSelect={() => {
+                        setOpen(false);
+                        router.push(href);
+                      }}
+                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm aria-selected:bg-brand/15 aria-selected:text-brand md:min-h-9"
+                    >
+                      <Icon aria-hidden="true" className="size-4" />
+                      {label}
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              ))}
+            </Command.List>
+          </Command>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

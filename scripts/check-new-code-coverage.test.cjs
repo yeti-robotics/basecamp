@@ -1,3 +1,7 @@
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -63,4 +67,32 @@ test('counts executable added lines covered by Istanbul statements', () => {
     calculateNewLineCoverage(new Map([['apps/api/src/example.ts', new Set([1, 2, 3])]]), coverage),
     { covered: 1, total: 2, percentage: 50 },
   );
+});
+
+test('excludes large JSON files before buffering the diff and still counts source', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd });
+  git('init', '--quiet');
+  git('config', 'commit.gpgSign', 'false');
+  git('config', 'user.name', 'Coverage Test');
+  git('config', 'user.email', 'coverage@example.com');
+  git('commit', '--quiet', '--allow-empty', '-m', 'base');
+  const dir = path.join(cwd, 'apps/dashboard/app/attendance/display');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'teams.json'), JSON.stringify('a'.repeat(1024 * 1024)));
+  fs.writeFileSync(path.join(dir, 'team-directory.ts'), 'export const team = 1;\n');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'add directory');
+
+  const output = execFileSync(
+    process.execPath,
+    [require.resolve('./check-new-code-coverage.cjs')],
+    {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, COVERAGE_BASE: 'HEAD^', NEW_CODE_COVERAGE_THRESHOLD: '0' },
+    },
+  );
+  assert.match(output, /New source lines: 0\/1 covered/);
 });

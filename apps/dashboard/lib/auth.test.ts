@@ -54,6 +54,30 @@ it('returns the session when the API is up', async () => {
   );
 });
 
+it('forwards the proxy chain on every attempt without accepting a caller-provided client identity', async () => {
+  vi.useFakeTimers();
+  (headers as Mock).mockResolvedValue(
+    new Headers({
+      cookie: 'session=one',
+      'x-forwarded-for': '192.0.2.5, 10.0.0.9',
+      'x-basecamp-client-ip': '192.0.2.99',
+    }),
+  );
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse(null, 503))
+    .mockResolvedValue(jsonResponse({ ...session, needsRefresh: true }));
+  global.fetch = fetcher;
+  const pending = getSession();
+  await vi.advanceTimersByTimeAsync(200);
+  await expect(pending).resolves.toMatchObject({ needsRefresh: true });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  for (const [, init] of fetcher.mock.calls) {
+    expect(init.headers.get('x-forwarded-for')).toBe('192.0.2.5, 10.0.0.9');
+    expect(init.headers.has('x-basecamp-client-ip')).toBe(false);
+  }
+});
+
 it('waits through an API restart and then returns the existing session', async () => {
   vi.useFakeTimers();
   global.fetch = vi

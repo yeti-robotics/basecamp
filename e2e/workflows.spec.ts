@@ -1,17 +1,33 @@
-import { createHmac } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
+import { discordServers } from './fixtures/discord-servers.js';
+import { googleSpreadsheetId, type PublishedSheet } from './fixtures/google-sheets.js';
+
+// Playwright's direct API client does not send the browser Origin on empty writes.
+const writeOrigin = { headers: { origin: 'http://127.0.0.1:43170' } };
 
 async function signIn(
   page: Page,
   identity:
+    | 'bot-student'
     | 'mentor'
     | 'new-student'
+    | 'second-server-student'
+    | 'outsider'
+    | 'uninvited'
+    | 'member'
+    | 'departed'
     | 'mobile-student'
     | 'admin'
     | 'credit-student'
     | 'progress-leader',
-  { returnTo = '/', landingPage = returnTo }: { returnTo?: string; landingPage?: string } = {},
+  {
+    returnTo = '/',
+    landingPage = returnTo,
+  }: { returnTo?: string; landingPage?: string | RegExp } = {},
 ) {
   // Only the external consent screen is simulated. Better Auth supplies the state
   // and redirect URI and handles the real callback through the dashboard proxy.
@@ -59,6 +75,224 @@ function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', ur
     url,
   };
 }
+
+test('team branding survives reload and light mode stays personal', async ({ page, browser }) => {
+  test.slow();
+  await signIn(page, 'admin');
+  await openDashboardPage(page, 'Branding');
+  await page.getByLabel('Team display name').fill('Test Robotics');
+  await page.getByLabel('Primary hex').fill('#591616');
+  await page.getByLabel('Secondary hex').fill('#e86d38');
+  await expect(page.getByText('Secondary · #e86d38')).toBeVisible();
+  const upload = {
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
+  await page.getByLabel('Team logo').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove logo' })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save branding' });
+  await save.click();
+  const home = page.getByRole('link', { name: 'Basecamp home' });
+  await expect(home).toContainText('Test Robotics');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await expect(home.locator('img')).toBeVisible();
+  const member = await browser.newPage();
+  await member.goto('/auth');
+  await expect(member.getByText('Test Robotics')).toBeVisible();
+  await expect(member.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(member.locator('link[rel="icon"]')).toHaveAttribute('href', /branding/);
+  const icon = await member.locator('link[rel="icon"]').getAttribute('href');
+  const generated = await member.request.get(icon!);
+  expect(generated.headers()['content-type']).toContain('image/png');
+  expect((await generated.body()).readUInt32BE(16)).toBe(48);
+  await signIn(member, 'mentor');
+  await expect(member.getByRole('link', { name: 'Basecamp home' })).toContainText('Test Robotics');
+  expect(
+    (await member.request.put('/api/access/branding', { ...writeOrigin, data: {} })).status(),
+  ).toBe(403);
+  await member.close();
+  await page.getByLabel('Favicon override').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.locator('link[rel="icon"]')).not.toHaveAttribute('href', icon!);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await expect(home.locator('img')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore defaults' }).click();
+  await save.click();
+  await expect(home).toContainText('YETI Robotics');
+});
+
+test('admin page widths stay aligned across settings', async ({ page }) => {
+  test.slow();
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const references = new Map<number, { left: number; right: number }>();
+  for (const route of ['attendance', 'admission', 'discord', 'google', 'time-zone', 'branding']) {
+    if (route !== 'attendance') await page.goto(`/settings/${route}`);
+    const panel = page
+      .getByRole('main')
+      .locator(route === 'time-zone' || route === 'branding' ? 'form' : '[data-slot="card"]')
+      .first();
+    await expect(panel).toBeVisible();
+    for (const width of [1600, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByRole('navigation', { name: 'Dashboard' })).toBeVisible({
+        visible: width === 1600,
+      });
+      const bounds = await panel.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      });
+      if (route === 'attendance') references.set(width, bounds);
+      expect(bounds, `${route} at ${width}px`).toEqual(references.get(width));
+      expect(bounds.right).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disconnects', async ({
+  page,
+}) => {
+  const email = 'basecamp-browser@fixture-project.iam.gserviceaccount.com';
+  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${googleSpreadsheetId}/edit`;
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const credentials = JSON.stringify({
+    type: 'service_account',
+    client_email: email,
+    private_key: privateKey,
+  });
+
+  async function sheets(): Promise<PublishedSheet[]> {
+    const response = await page.request.get('http://127.0.0.1:43171/e2e/google-sheets');
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+
+  await signIn(page, 'admin');
+  const navigation = page.getByRole('navigation', { name: 'Dashboard' });
+  const integrations = navigation.getByRole('button', { name: 'Integrations', exact: true });
+  const discord = navigation.getByRole('link', { name: 'Discord', exact: true });
+  const google = navigation.getByRole('link', { name: 'Google', exact: true });
+  await expect(integrations).toHaveAttribute('aria-expanded', 'true');
+  await expect(discord).toHaveAttribute('href', '/settings/discord');
+  await integrations.click();
+  await expect(integrations).toHaveAttribute('aria-expanded', 'false');
+  await expect(google).toHaveCount(0);
+  await integrations.click();
+  await google.click();
+  await expect(page).toHaveURL('/settings/google');
+  await expect(page.getByRole('heading', { name: 'Google Sheets', exact: true })).toBeVisible();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  const originalSheets = await sheets();
+  await page.getByLabel('Spreadsheet URL').fill(spreadsheetUrl);
+  await page.getByLabel('Service account JSON').setInputFiles({
+    name: 'service-account.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(credentials),
+  });
+  await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await expect(page.getByText('Connection verified.')).toBeVisible();
+  expect(await sheets()).toEqual(originalSheets);
+
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByText(/\d+ records/)).toBeVisible();
+  await expect.poll(sheets).toEqual(
+    expect.arrayContaining([
+      ...originalSheets,
+      expect.objectContaining({
+        title: '2001',
+        writes: 1,
+        rows: [
+          ['Member Name', 'Event', 'Date', 'Check In', 'Check Out', 'Session Open', 'Edited'],
+          [
+            'Alex Smith',
+            'Google Sheets historical meeting',
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(Number),
+            false,
+            false,
+          ],
+        ],
+      }),
+      expect.objectContaining({
+        writes: 1,
+        rows: expect.arrayContaining([expect.arrayContaining(['Progress optional build'])]),
+      }),
+    ]),
+  );
+  const firstSync = await sheets();
+  expect(firstSync).toHaveLength(originalSheets.length + 2);
+  const historical = firstSync.find((sheet) => sheet.title === '2001')!;
+  const active = firstSync.find((sheet) =>
+    sheet.rows.some((row) => row.includes('Progress optional build')),
+  )!;
+
+  await page.reload();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Service account JSON')).toHaveValue('');
+  const response = await page.request.get('/api/integrations/google');
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).not.toContain('PRIVATE KEY');
+
+  await page.getByRole('button', { name: 'Disable daily sync', exact: true }).click();
+  await expect(page.getByText(/Daily sync is off/)).toBeVisible();
+  const syncNow = page.getByRole('button', { name: 'Sync now', exact: true });
+  await syncNow.click();
+  const afterCurrent = firstSync.map((sheet) =>
+    sheet.id === active.id ? { ...sheet, writes: 2 } : sheet,
+  );
+  await expect.poll(sheets).toEqual(afterCurrent);
+
+  await page.getByLabel('Season', { exact: true }).selectOption({ label: '2001' });
+  await page.getByRole('button', { name: 'Resync season', exact: true }).click();
+  const afterHistorical = afterCurrent.map((sheet) =>
+    sheet.id === historical.id ? { ...sheet, writes: 2 } : sheet,
+  );
+  await expect.poll(sheets).toEqual(afterHistorical);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  expect(await sheets()).toEqual(afterHistorical);
+});
+
+test('a mentor cannot manage the Google Sheets integration', async ({ page }) => {
+  await signIn(page, 'mentor');
+  const integrations = page.getByRole('button', { name: 'Integrations', exact: true });
+  await expect(integrations).toHaveCount(0);
+  await page.goto('/settings/google');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(
+    'Only Team Admins can manage Google Sheets.',
+  );
+
+  const endpoint = '/api/integrations/google';
+  const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${googleSpreadsheetId}/edit`;
+  expect((await page.request.get(endpoint)).status()).toBe(403);
+  expect(
+    (await page.request.put(endpoint, { data: { spreadsheetUrl, enabled: true } })).status(),
+  ).toBe(403);
+  expect((await page.request.post(`${endpoint}/test`, { data: { spreadsheetUrl } })).status()).toBe(
+    403,
+  );
+  expect((await page.request.post(`${endpoint}/sync`, { data: {} })).status()).toBe(403);
+  expect((await page.request.delete(endpoint, writeOrigin)).status()).toBe(403);
+});
 
 test('an existing session enrolls on the dashboard only when viewing as yourself', async ({
   page,
@@ -175,9 +409,9 @@ test('a mentor downloads every matching attendance row, including the one beyond
   await signIn(page, 'mentor');
   await openDashboardPage(page, 'Attendance');
   const filters = page.getByRole('form', { name: 'Filter attendance records' });
-  await filters.getByLabel('Member').fill('Export Student');
-  await filters.getByRole('combobox', { name: 'Status' }).click();
-  await page.getByRole('option', { name: 'Signed in', exact: true }).click();
+  await filters.getByRole('searchbox', { name: 'Member' }).fill('Export Student');
+  await filters.getByRole('combobox', { name: 'Record type' }).click();
+  await page.getByRole('option', { name: 'Sign-in', exact: true }).click();
   await filters.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('link', { name: 'Clear' })).toBeVisible();
   await expect(page.getByText(/Showing the 200 most recent matches/)).toBeVisible();
@@ -219,21 +453,67 @@ test('a mentor downloads every matching attendance row, including the one beyond
   ]);
 });
 
+test('a mentor filters attendance by current and missing sign-outs', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await openDashboardPage(page, 'Attendance');
+  const filters = page.getByRole('form', { name: 'Filter attendance records' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const more = filters.getByRole('button', { name: /Filters/ });
+  const session = filters.getByRole('combobox', { name: 'Session' });
+  const active = page.getByRole('row', { name: /Sam Active/ });
+  const overdue = page.getByRole('row', { name: /Alex Overdue/ });
+  const completed = page.getByRole('row', { name: /Correction Student/ });
+  await expect(active).toContainText('Signed in');
+  await expect(overdue).toContainText('Missing sign-out');
+  await expect(completed).toBeVisible();
+  await expect(completed).not.toContainText('Signed in');
+
+  await expect(session).toBeHidden();
+  await expect(active.getByRole('button', { name: /Actions/ })).toBeInViewport();
+  await more.click();
+  await session.click();
+  await page.getByRole('option', { name: 'Signed in', exact: true }).click();
+  await filters.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(overdue).toHaveCount(0);
+  await expect(completed).toHaveCount(0);
+  await expect(active).toBeVisible();
+
+  await expect(more).toContainText('(1)');
+  await more.click();
+  await session.click();
+  await page.getByRole('option', { name: 'Missing sign-out', exact: true }).click();
+  await filters.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(overdue).toBeVisible();
+  await expect(active).toHaveCount(0);
+  await expect(completed).toHaveCount(0);
+
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export attendance CSV' }).click();
+  const csv = await readFile(await (await downloading).path(), 'utf8');
+  expect(csv).toContain('Alex Overdue');
+  expect(csv).not.toContain('Sam Active');
+  expect(csv).not.toContain('Correction Student');
+});
+
 test('a mentor corrects attendance and can read the reason and change after reloading', async ({
   page,
 }) => {
   await signIn(page, 'mentor');
   await openDashboardPage(page, 'Attendance');
   const row = page.getByRole('row', { name: /Correction Student/ });
-  await row.getByRole('button', { name: 'Edit record for Correction Student' }).click();
-  await page.getByLabel('End time').fill('21:00');
+  const actions = row.getByRole('button', { name: 'Actions for Correction Student' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('End time')).toHaveValue('15:00');
+  await page.getByLabel('End time').fill('16:00');
   await page.getByLabel('Reason').fill('Verified late checkout with the meeting lead');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '2h', exact: true })).toBeVisible();
   await page.reload();
-  await expect(row.getByRole('cell', { name: '2.00', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '2h', exact: true })).toBeVisible();
   await expect(row.getByText('Edited')).toBeVisible();
-  await row.getByRole('button', { name: 'History for Correction Student' }).click();
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'History', exact: true }).click();
   const history = page
     .getByRole('listitem')
     .filter({ hasText: 'Verified late checkout with the meeting lead' });
@@ -435,6 +715,55 @@ test('a Team Admin can change season membership and account access independently
   await expect(member).toBeVisible();
 });
 
+test('a Team Admin configures missed sign-out credit independently of the display', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const threshold = page.getByLabel('Minimum elapsed minutes');
+  const credit = page.getByLabel('Credit minutes');
+  const original = [await threshold.inputValue(), await credit.inputValue()];
+  try {
+    await threshold.fill('240');
+    await page.getByLabel('Credit method').selectOption('percentage');
+    await page.getByLabel('Scheduled meeting percentage').fill('60');
+    await credit.fill('45');
+    await page.getByRole('button', { name: 'Save credit rules' }).click();
+    await expect(page.getByText('Credit rules saved.')).toBeVisible();
+    await page.reload();
+    await expect(threshold).toHaveValue('240');
+    await expect(page.getByLabel('Scheduled meeting percentage')).toHaveValue('60');
+    await expect(credit).toHaveValue('45');
+    const basic = await browser.newPage({
+      baseURL,
+      storageState: await page.context().storageState(),
+      javaScriptEnabled: false,
+    });
+    try {
+      await basic.goto('/settings/attendance');
+      await basic.getByLabel('Credit method').selectOption('fixed');
+      await basic.getByLabel('Credit minutes').fill('75');
+      await basic.getByRole('button', { name: 'Save credit rules' }).click();
+      await expect(basic.getByText('Credit rules saved.')).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel('Credit method')).toHaveValue('fixed');
+      await expect(credit).toHaveValue('75');
+    } finally {
+      await basic.context().close();
+    }
+  } finally {
+    await page.request.put('/api/settings/attendance/credit', {
+      ...writeOrigin,
+      data: {
+        staleMinutes: Number(original[0]),
+        creditMinutes: Number(original[1]),
+        meetingPercent: null,
+      },
+    });
+  }
+});
+
 test('a Team Admin rotates the display password and locks an active attendance monitor', async ({
   browser,
   baseURL,
@@ -473,6 +802,7 @@ test('a Team Admin rotates the display password and locks an active attendance m
     const documentResponse = await display.reload();
     await expect(code).toBeVisible();
     const { secret } = await (await seedResponse).json();
+    expect(/^[A-Z2-7]{32}$/.test(secret)).toBe(true);
     expect(typeof secret).toBe('string');
     const html = await documentResponse?.text();
     expect(Boolean(html)).toBe(true);
@@ -499,8 +829,10 @@ test('a Team Admin rotates the display password and locks an active attendance m
     await unlock.click();
     await expect(display.getByText('Incorrect display password.')).toBeVisible();
     await password.fill('second-display-password');
+    const afterRotation = display.waitForResponse('**/api/attendance-display/seed');
     await unlock.click();
     await expect(code).toBeVisible();
+    expect((await (await afterRotation).json()).secret === secret).toBe(true);
     await display.getByRole('button', { name: 'Log out' }).click();
     await expect(unlock).toBeEnabled();
     await display.reload();
@@ -556,14 +888,51 @@ test('a student completes onboarding and facility attendance on a phone', async 
       await student.evaluate(() => window.innerWidth),
     );
 
-    for (const [action, confirmation] of [
-      ['Sign in', 'You signed in.'],
-      ['Sign out', 'You signed out.'],
-    ]) {
-      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
-      await student.getByLabel('Facility code').fill(await displayedCode.innerText());
-      await student.getByRole('button', { name: action, exact: true }).click();
-      await expect(student.getByText(confirmation)).toBeVisible();
+    expect((await student.request.get('/api/attendance/records/present')).status()).toBe(403);
+    const mentor = await browser.newPage({ baseURL });
+    try {
+      await signIn(mentor, 'mentor', { returnTo: '/attendance' });
+      await mentor.getByRole('link', { name: 'Who’s signed in' }).click();
+      const roster = mentor.getByRole('main');
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+      await expect(roster.getByText('Alex Overdue')).toHaveCount(0);
+      const search = mentor.getByRole('searchbox', { name: 'Find a person' });
+      await expect(mentor.getByLabel('Team date and time')).toBeHidden();
+      await search.fill('rook');
+      await expect(roster.getByText('Sam Active')).toHaveCount(0);
+      await expect(roster.getByText('No matching sign-in')).toBeVisible();
+      const rookie = roster.getByText('Mobile Rookie');
+      await expect(rookie).toHaveCount(0);
+      for (const [action, confirmation] of [
+        ['Sign in', 'You signed in.'],
+        ['Sign out', 'You signed out.'],
+      ]) {
+        await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+        await student.getByLabel('Facility code').fill(await displayedCode.innerText());
+        await student.getByRole('button', { name: action, exact: true }).click();
+        await expect(student.getByText(confirmation)).toBeVisible();
+        if (action === 'Sign in') await expect(rookie).toBeVisible();
+        else {
+          await expect(rookie).toHaveCount(0);
+          await expect(roster.getByText('No matching sign-in')).toBeVisible();
+        }
+      }
+      await search.fill('Correction');
+      await mentor.getByRole('button', { name: /Live now/ }).click();
+      await mentor.getByRole('button', { name: '15 minutes ago' }).click();
+      await expect(mentor.getByRole('link', { name: 'Go live' })).toBeVisible();
+      await mentor.getByRole('button', { name: /Attendance at/ }).click();
+      await mentor.getByLabel('Team date and time').fill('2025-01-15T14:00');
+      await mentor.getByRole('button', { name: 'Apply' }).click();
+      await expect(mentor.getByRole('button', { name: /Jan 15, 2025.*2:00 PM ET/ })).toBeVisible();
+      await expect(search).toHaveValue('Correction');
+      await expect(roster.getByText('Correction Student')).toBeVisible();
+      await search.clear();
+      await expect(roster.getByText('Export Student')).toHaveCount(0);
+      await mentor.getByRole('link', { name: 'Go live' }).click();
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+    } finally {
+      await mentor.context().close();
     }
     await student.reload();
     await expect(
@@ -636,6 +1005,8 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
     // Finish the closing animation and focus restoration before opening the next picker.
     await expect(trigger).toBeFocused();
   }
+  await expect(page.getByLabel('Event time zone')).toHaveValue('America/New_York');
+  await page.getByLabel('Event time zone').selectOption('America/Chicago');
   await page.getByLabel('Start time').fill('23:58');
   await page.getByLabel('End time').fill('23:59');
   await page.getByRole('button', { name: 'Create event' }).click();
@@ -644,6 +1015,8 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   await expect(page.getByText('Browser test meeting', { exact: true })).toBeVisible();
   const scheduled = page.locator('[data-slot=card]').filter({ hasText: 'Browser test meeting' });
   await scheduled.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Event time zone')).toHaveValue('America/Chicago');
+  await expect(page.getByLabel('Start time')).toHaveValue('23:58');
   await page.getByLabel('Location').fill('Updated practice room');
   await page.getByRole('button', { name: 'Save event' }).click();
   await expect(page.getByText('Updated practice room', { exact: true })).toBeVisible();
@@ -656,6 +1029,15 @@ test('a Team Admin can schedule from the mobile calendar, then edit and cancel a
   const pastEvents = page.getByRole('region', { name: 'Past and cancelled events' });
   await expect(pastEvents.getByText('Browser test meeting', { exact: true })).toBeVisible();
   await expect(pastEvents.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('meeting removal protects existing attendance', async ({ page }) => {
+  await signIn(page, 'admin', { returnTo: '/events' });
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  const meeting = page.locator('[data-slot=card]').filter({ hasText: 'Progress excused meeting' });
+  await meeting.getByRole('button', { name: 'Added by mistake?' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(meeting.getByRole('alert')).toContainText('linked records');
 });
 
 test('a Team Admin previews and publishes a season meeting schedule', async ({
@@ -743,6 +1125,11 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   try {
     await signIn(mentor, 'mentor', { returnTo: '/events' });
     await expect(mentor.getByRole('button', { name: 'More event actions' })).toBeHidden();
+    const published = await mentor.request.get('/api/events');
+    const practice = (await published.json()).find(
+      (event: { name: string }) => event.name === 'Team practice',
+    );
+    expect((await mentor.request.delete(`/api/events/${practice.id}`)).status()).toBe(403);
     for (const path of ['/api/events/recurring/preview', '/api/events/recurring']) {
       expect((await mentor.request.post(path, { data: schedule })).status()).toBe(403);
     }
@@ -782,6 +1169,18 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
       hourCategory: 'meeting',
     }),
   ]);
+
+  const practice = upcoming.locator('[data-slot=card]').filter({ hasText: 'Team practice' });
+  await practice.nth(1).getByRole('button', { name: 'Added by mistake?' }).click();
+  const confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toContainText('Cancel event');
+  await expect(confirmation.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await confirmation.getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(practice).toHaveCount(2);
+  const remaining = await page.request.get('/api/events');
+  expect(
+    (await remaining.json()).filter((event: { name: string }) => event.name === 'Team practice'),
+  ).toEqual([meetings[0], meetings[2]]);
 });
 
 test('outreach signups enforce permissions and serialize the last available spot', async ({
@@ -812,15 +1211,23 @@ test('outreach signups enforce permissions and serialize the last available spot
     expect((await first.request.post('/api/outreach', { data: opportunity })).status()).toBe(403);
     expect((await first.request.get(`/api/outreach/${id}/participants`)).status()).toBe(403);
     const results = await Promise.all(
-      [first, second].map((student) => student.request.post(`/api/outreach/${id}/register`)),
+      [first, second].map((student) =>
+        student.request.post(`/api/outreach/${id}/register`, writeOrigin),
+      ),
     );
     expect(results.map((result) => result.status()).sort()).toEqual([201, 409]);
     const [winner, waiting] = results[0]?.ok() ? [first, second] : [second, first];
-    expect((await winner.request.post(`/api/outreach/${id}/register`)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/register`, writeOrigin)).ok()).toBe(
+      true,
+    );
     const roster = await page.request.get(`/api/outreach/${id}/participants`);
     expect(await roster.json()).toHaveLength(1);
-    expect((await winner.request.post(`/api/outreach/${id}/withdraw`)).status()).toBe(409);
-    expect((await waiting.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
+    expect((await winner.request.post(`/api/outreach/${id}/withdraw`, writeOrigin)).status()).toBe(
+      409,
+    );
+    expect((await waiting.request.post(`/api/outreach/${id}/register`, writeOrigin)).status()).toBe(
+      409,
+    );
     const listing = await waiting.request.get('/api/outreach');
     expect((await listing.json()).opportunities).toContainEqual(
       expect.objectContaining({ id, capacity: 1, registeredCount: 1 }),
@@ -829,8 +1236,10 @@ test('outreach signups enforce permissions and serialize the last available spot
     expect(await calendar.json()).toContainEqual(
       expect.objectContaining({ id, name: 'Community demo', eventType: 'outreach' }),
     );
-    expect((await page.request.post(`/api/outreach/${id}/cancel`)).ok()).toBe(true);
-    expect((await winner.request.post(`/api/outreach/${id}/register`)).status()).toBe(409);
+    expect((await page.request.post(`/api/outreach/${id}/cancel`, writeOrigin)).ok()).toBe(true);
+    expect((await winner.request.post(`/api/outreach/${id}/register`, writeOrigin)).status()).toBe(
+      409,
+    );
   } finally {
     await first.close();
     await second.close();
@@ -910,8 +1319,8 @@ test('an outreach spot transfers only when the named replacement accepts', async
     expect(pendingRoster[0].withdrawnAt).toBeNull();
     const outgoingId: string = pendingRoster[0].userId;
     const accept = `/api/outreach/${id}/swaps/${swap.id}/accept`;
-    expect((await outgoing.request.post(accept)).status()).toBe(403);
-    expect((await page.request.post(accept)).status()).toBe(403);
+    expect((await outgoing.request.post(accept, writeOrigin)).status()).toBe(403);
+    expect((await page.request.post(accept, writeOrigin)).status()).toBe(403);
     expect(
       (
         await page.request.post(
@@ -926,7 +1335,7 @@ test('an outreach spot transfers only when the named replacement accepts', async
     await showCommitments(incoming);
     await expect(incomingEvent.getByText('Registered', { exact: true })).toBeVisible();
     await expect(incomingEvent.getByText('0 of 1 spots available')).toBeVisible();
-    expect((await incoming.request.post(accept)).status()).toBe(409);
+    expect((await incoming.request.post(accept, writeOrigin)).status()).toBe(409);
     await outgoing.reload();
     await outgoing.getByRole('checkbox', { name: 'Show all upcoming events' }).check();
     await expect(outgoingEvent.getByText('Swap accepted')).toBeVisible();
@@ -946,8 +1355,8 @@ test('an outreach spot transfers only when the named replacement accepts', async
     const { id: reverseId } = await reverse.json();
     const reversePath = `/api/outreach/${id}/swaps/${reverseId}`;
     const [accepted, cancelled] = await Promise.all([
-      outgoing.request.post(`${reversePath}/accept`),
-      incoming.request.post(`${reversePath}/cancel`),
+      outgoing.request.post(`${reversePath}/accept`, writeOrigin),
+      incoming.request.post(`${reversePath}/cancel`, writeOrigin),
     ]);
     expect([accepted.status(), cancelled.status()].sort()).toEqual([201, 409]);
     const finalRoster = await (await page.request.get(`/api/outreach/${id}/participants`)).json();
@@ -1108,7 +1517,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
   let connection: 'connected' | 'connecting' = 'connected';
-  await signIn(page, 'admin', { returnTo: '/settings/bot' });
+  await signIn(page, 'admin', { returnTo: '/settings/bot', landingPage: '/settings/discord' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
       json: {
@@ -1145,17 +1554,22 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await expect(nav.getByRole('group', { name: 'Team', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible();
 
-  const search = page.getByRole('searchbox', { name: 'Find a page' });
+  const findPage = page.getByRole('button', { name: 'Find a page' });
+  const palette = page.getByRole('dialog', { name: 'Find a page' });
+  const search = palette.getByRole('combobox');
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
   await search.fill('Discord');
-  await expect(nav.getByRole('status')).toHaveText('No matching pages');
+  await expect(palette.getByText('No matching pages')).toBeVisible();
   await search.fill('Outreach');
-  await expect(nav.getByRole('link', { name: 'Outreach' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toHaveCount(0);
-  await search.clear();
+  await expect(palette.getByRole('option', { name: 'Outreach' })).toBeVisible();
+  await search.press('Escape');
+  await expect(membership).toHaveAttribute('aria-expanded', 'false');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(search).toBeHidden();
+  await expect(findPage).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toHaveCount(0);
   await membership.click();
@@ -1165,11 +1579,21 @@ test('a mentor can use nested navigation, the icon rail, and the mobile drawer',
   await membership.click();
   await page.setViewportSize({ width: 390, height: 844 });
   let drawer = await openMobileNavigation(page);
+  await expect(drawer.locator('input')).toHaveCount(0);
+  await expect(palette).toBeHidden();
   const mobileMembership = drawer.getByRole('button', { name: 'Membership', exact: true });
   await expect(mobileMembership).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(toggle).toBeFocused();
+
+  await findPage.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await search.fill('Outreach');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\/outreach$/);
+  await expect(palette).toBeHidden();
 
   drawer = await openMobileNavigation(page);
   await drawer.getByRole('link', { name: 'Calendar', exact: true }).click();
@@ -1788,7 +2212,8 @@ test('outreach mentorship protects the roster and respects a single-session swap
     const firstOffer = await student.request.post(swapPath, { data: swapData });
     expect(firstOffer.ok(), await firstOffer.text()).toBe(true);
     const { id: expiredId } = await firstOffer.json();
-    const acceptExpired = () => replacement.request.post(`${swapPath}/${expiredId}/accept`);
+    const acceptExpired = () =>
+      replacement.request.post(`${swapPath}/${expiredId}/accept`, writeOrigin);
 
     await page.getByRole('tab', { name: /Programs/ }).click();
     await page.getByRole('button', { name: program.name, exact: true }).click();
@@ -1824,7 +2249,10 @@ test('outreach mentorship protects the roster and respects a single-session swap
     await session.getByLabel('Replacement').selectOption(incoming.user.id);
     await session.getByRole('button', { name: 'Send swap request' }).click();
     await expect(swapPanels.getByText(/Waiting for .* to accept/)).toBeVisible();
-    const end = await page.request.post(`${path}/roster/${(await member.json()).id}/end`);
+    const end = await page.request.post(
+      `${path}/roster/${(await member.json()).id}/end`,
+      writeOrigin,
+    );
     expect(end.ok(), await end.text()).toBe(true);
     const offers = await (await replacement.request.get('/api/outreach')).json();
     const pending = offers.swaps.find(
@@ -1843,6 +2271,7 @@ test('outreach mentorship protects the roster and respects a single-session swap
     expect(await assigned(middle.id)).toEqual([roster.userId]);
     const accepted = await replacement.request.post(
       `/api/outreach/${middle.id}/swaps/${pending.id}/accept`,
+      writeOrigin,
     );
     expect(accepted.ok(), await accepted.text()).toBe(true);
     const moved = await page.request.post(`${path}/sessions/${first.id}`, {
@@ -1923,5 +2352,393 @@ test('outreach mentorship protects the roster and respects a single-session swap
     expect((await publish()).status()).toBe(409);
   } finally {
     await Promise.all([student.close(), replacement.close()]);
+  }
+});
+
+test('Team Admin changes the team time zone without rebuilding', async ({ page }) => {
+  await signIn(page, 'admin', { returnTo: '/settings/time-zone' });
+  const zone = page.getByLabel('Team time zone');
+  await expect(zone).toHaveValue('America/New_York');
+  try {
+    await zone.selectOption('America/Chicago');
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Saved');
+    await page.reload();
+    await expect(zone).toHaveValue('America/Chicago');
+    await page.goto('/events/schedule');
+    await expect(page.getByText(/All times use America\/Chicago/)).toBeVisible();
+  } finally {
+    await page.goto('/settings/time-zone');
+    await zone.selectOption('America/New_York');
+    await page.getByRole('button', { name: 'Save time zone' }).click();
+    await expect(page.getByRole('status')).toContainText('Saved');
+  }
+});
+
+test('a mentor cannot manage admission or invite another Discord user', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Admission settings' })).toHaveCount(0);
+  const settings = '/api/access/admission';
+  const invitations = `${settings}/invitations`;
+  const discordId = '100000000000000018';
+  expect((await page.request.get(settings)).status()).toBe(403);
+  const changeServer = await page.request.put(`${settings}/server`, {
+    data: { guildId: discordServers.second },
+  });
+  expect(changeServer.status()).toBe(403);
+  expect((await page.request.get(`${settings}/oauth`)).status()).toBe(403);
+  const stage = await page.request.put(`${settings}/oauth`, {
+    data: { clientId: '100000000000000011', clientSecret: 'unauthorized' },
+  });
+  expect(stage.status()).toBe(403);
+  expect((await page.request.put(settings, { data: { policy: 'invite' } })).status()).toBe(403);
+  expect((await page.request.post(invitations, { data: { discordId } })).status()).toBe(403);
+  expect((await page.request.delete(`${invitations}/${discordId}`, writeOrigin)).status()).toBe(
+    403,
+  );
+});
+
+// Switching policy revokes other sessions, including the rollover fixtures. Run this after tests that rely on seeded sessions.
+test('first Discord attendance creates the same account used on the portal', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const display = await browser.newPage({ baseURL });
+  try {
+    await signIn(display, 'admin');
+    const response = await display.request.put('/api/settings/attendance/display-password', {
+      data: { password: 'bot-test-password' },
+    });
+    expect(response.status()).toBe(204);
+    await display.goto('/attendance/display');
+    await display.getByLabel('Display password').fill('bot-test-password');
+    await display.getByRole('button', { name: 'Unlock display' }).click();
+    const displayedCode = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+    const checkIn = async (guild: string, invited = false) =>
+      (
+        await page.request.post('http://127.0.0.1:43171/e2e/bot-signin', {
+          ...writeOrigin,
+          params: { code: await displayedCode.innerText(), guild, invited },
+        })
+      ).json();
+    expect(await checkIn(discordServers.second)).toEqual({ error: 'Guild membership required' });
+    expect(await checkIn(discordServers.original)).toEqual({ created: true });
+    expect(await checkIn(discordServers.original)).toEqual({ error: 'User is already signed in' });
+    await signIn(page, 'bot-student', { landingPage: '/onboarding' });
+    const session = await page.request.get('/api/attendance/session');
+    expect(await session.json()).toEqual({ checkedInAt: expect.any(String) });
+
+    const settings = '/api/access/admission';
+    const setPolicy = async (policy: string) => {
+      expect((await display.request.put(settings, { data: { policy } })).ok()).toBe(true);
+    };
+    await setPolicy('invite');
+    try {
+      expect(await checkIn(discordServers.original, true)).toEqual({ error: 'Admission denied' });
+      const invite = await display.request.post(`${settings}/invitations`, {
+        data: { discordId: '100000000000000089' },
+      });
+      expect(invite.ok()).toBe(true);
+      expect(await checkIn(discordServers.second, true)).toEqual({ created: true });
+    } finally {
+      await setPolicy('guild');
+    }
+  } finally {
+    await display.context().close();
+  }
+});
+
+test('a Team Admin switches admission from Discord server membership to invitations and back', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const outsider = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const uninvited = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const denied = /\/auth\?error=/;
+  const membershipPath = '/api/roster/me';
+  const outsiderId = '100000000000000018';
+  const guildMemberId = '100000000000000019';
+
+  async function outsiderGuildChecks(): Promise<number> {
+    const response = await page.request.get('http://127.0.0.1:43171/e2e/outsider-guild-checks');
+    return response.json();
+  }
+
+  async function issueInvitation(discordId: string) {
+    await page.getByLabel('Discord user ID').fill(discordId);
+    await page.getByRole('button', { name: 'Invite', exact: true }).click();
+    await expect(page.getByText(discordId, { exact: true })).toBeVisible();
+  }
+
+  try {
+    await signIn(outsider, 'outsider', { landingPage: denied });
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+
+    const checksBeforeInvitations = await outsiderGuildChecks();
+    expect(checksBeforeInvitations).toBeGreaterThan(0);
+    await signIn(page, 'admin');
+    await openDashboardPage(page, 'Admission settings');
+    await expect(page).toHaveURL('/settings/admission');
+    const guild = page.getByRole('radio', { name: 'Discord server membership' });
+    const invite = page.getByRole('radio', { name: 'Invitation only' });
+    const save = page.getByRole('button', { name: 'Save policy' });
+    await expect(guild).toBeChecked();
+    await invite.click();
+    await save.click();
+
+    // A guild member without a valid invitation cannot use the old admission rule.
+    await issueInvitation(guildMemberId);
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await expect(page.getByText(guildMemberId, { exact: true })).toHaveCount(0);
+    await signIn(uninvited, 'uninvited', { landingPage: denied });
+    await expect(
+      uninvited.getByRole('main').getByText('Ask a Team Admin to invite your Discord user ID.'),
+    ).toBeVisible();
+    expect((await uninvited.request.get(membershipPath)).status()).toBe(401);
+
+    await issueInvitation(outsiderId);
+    await page.reload();
+    await expect(invite).toBeChecked();
+    await expect(page.getByText(outsiderId, { exact: true })).toBeVisible();
+    await signIn(outsider, 'outsider', { returnTo: membershipPath });
+    const membership = await (await outsider.request.get(membershipPath)).json();
+    expect(membership).toMatchObject({
+      role: 'student',
+      state: 'active',
+      studentExperience: 'rookie',
+    });
+    // The admin still sees a pending row from before the sign-in.
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: /already accepted.*suspend/i }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(invite).toBeChecked();
+    await expect(page.getByText(outsiderId, { exact: true })).toHaveCount(0);
+
+    // A consumed invitation leaves the same local user approved for future sign-ins.
+    const logout = await outsider.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    await signIn(outsider, 'outsider', { returnTo: membershipPath });
+    expect(await (await outsider.request.get(membershipPath)).json()).toEqual(membership);
+
+    expect(await outsiderGuildChecks()).toBe(checksBeforeInvitations);
+    const promoted = await page.request.patch(`/api/roster/members/${membership.id}`, {
+      data: { role: 'team_admin' },
+    });
+    expect(promoted.ok()).toBe(true);
+    const deniedSwitch = await outsider.request.put('/api/access/admission', {
+      data: { policy: 'guild' },
+    });
+    expect(deniedSwitch.status()).toBe(403);
+    await page.reload();
+    await expect(invite).toBeChecked();
+    await guild.click();
+    await save.click();
+    await expect(page.getByLabel('Discord user ID')).toBeHidden();
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    await page.reload();
+    await expect(guild).toBeChecked();
+    // The other Team Admin only had an invitation and cannot sign in under the guild rule.
+    const suspend = await page.request.post('/api/access/users/admin/suspend', { data: {} });
+    expect(suspend.status()).toBe(409);
+    expect((await page.request.get('/api/access/admission')).status()).toBe(200);
+    const checksAfterSwitch = await outsiderGuildChecks();
+    await signIn(outsider, 'outsider', { landingPage: denied });
+    expect((await outsider.request.get(membershipPath)).status()).toBe(401);
+    expect(await outsiderGuildChecks()).toBeGreaterThan(checksAfterSwitch);
+  } finally {
+    await Promise.all([outsider.close(), uninvited.close()]);
+  }
+});
+
+test('guild admission denial invalidates a former member as a backup Team Admin', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const backup = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(page, 'admin');
+    await signIn(backup, 'member', { returnTo: '/api/roster/me' });
+    const membership = await (await backup.request.get('/api/roster/me')).json();
+    const promoted = await page.request.patch(`/api/roster/members/${membership.id}`, {
+      data: { role: 'team_admin' },
+    });
+    expect(promoted.ok()).toBe(true);
+    expect((await backup.request.get('/api/access/admission')).status()).toBe(200);
+    const logout = await backup.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    await signIn(backup, 'departed', {
+      landingPage: /\/auth\?error=discord_guild_membership_required/,
+    });
+    expect((await backup.request.get('/api/access/admission')).status()).toBe(401);
+    const suspend = await page.request.post('/api/access/users/admin/suspend', { data: {} });
+    expect(suspend.status()).toBe(409);
+    expect((await page.request.get('/api/access/admission')).status()).toBe(200);
+  } finally {
+    await backup.close();
+  }
+});
+
+test('a Team Admin changes the Discord server only after membership verification', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const mentor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const newcomer = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  const { original, second, inaccessible } = discordServers;
+  const server = page.getByLabel('Discord server ID');
+  const membership = '/api/roster/me';
+  const denied = /\/auth\?error=discord_guild_membership_required/;
+
+  async function saveServer(guildId: string, status: number) {
+    await server.fill(guildId);
+    const response = page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/access/admission/server') && res.request().method() === 'PUT',
+    );
+    await page.getByRole('button', { name: 'Save server' }).click();
+    expect((await response).status()).toBe(status);
+    if (status === 200) await expect(page.getByText('Discord server saved.')).toBeVisible();
+  }
+
+  try {
+    await signIn(page, 'admin');
+    await expect(page.getByRole('link', { name: 'Discord', exact: true })).toBeVisible();
+    await openDashboardPage(page, 'Discord');
+    await expect(page).toHaveURL('/settings/discord');
+    await expect(server).toHaveValue(original);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+    await signIn(newcomer, 'second-server-student', { landingPage: denied });
+
+    await saveServer(inaccessible, 403);
+    await expect(page.getByRole('region', { name: 'Sign-in' }).getByRole('alert')).toBeVisible();
+    await page.reload();
+    await expect(server).toHaveValue(original);
+    expect((await mentor.request.get(membership)).status()).toBe(200);
+    const logout = await mentor.request.post('/api/auth/sign-out', {
+      headers: { origin: baseURL! },
+    });
+    expect(logout.ok()).toBe(true);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+
+    await saveServer(second, 200);
+    await page.reload();
+    await expect(server).toHaveValue(second);
+    expect((await mentor.request.get(membership)).status()).toBe(401);
+    await signIn(mentor, 'mentor', { landingPage: denied });
+    await signIn(newcomer, 'second-server-student', { returnTo: membership });
+    const joined = await newcomer.request.get(membership);
+    expect(await joined.json()).toMatchObject({ role: 'student', state: 'active' });
+
+    await saveServer(original, 200);
+    await page.reload();
+    await expect(server).toHaveValue(original);
+    expect((await newcomer.request.get(membership)).status()).toBe(401);
+    await signIn(mentor, 'mentor', { returnTo: membership });
+    expect((await mentor.request.get(membership)).status()).toBe(200);
+  } finally {
+    await Promise.all([mentor.close(), newcomer.close()]);
+  }
+});
+
+// Run last. Confirmation changes the OAuth client for the entire installation.
+test('a Team Admin stages Discord OAuth credentials without exposing the secret', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const endpoint = '/api/access/admission/oauth';
+  const clientId = '100000000000000010';
+  const pendingClientId = '100000000000000011';
+  const clientSecret = 'synthetic-new-client-secret';
+  await signIn(page, 'admin', { returnTo: '/settings/discord' });
+  const secret = page.getByLabel(/client secret/i);
+  await expect(secret).toHaveValue('');
+  await page.getByLabel(/client ID/i).fill(pendingClientId);
+  await secret.fill(clientSecret);
+  let stageResponse: unknown;
+  await page.route(
+    `**${endpoint}`,
+    async (route) => {
+      // The form leaves successful response bodies unread. Inspect the actual API reply.
+      const response = await route.fetch();
+      stageResponse = await response.json();
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Stage credentials' }).click();
+  const staged = {
+    clientId,
+    pendingClientId,
+    loadedClientId: clientId,
+    pendingLoaded: false,
+    activeLoaded: true,
+  };
+  await expect(page.getByRole('status').filter({ hasText: 'Restart the API' })).toBeVisible();
+  expect(stageResponse).toEqual(staged);
+  await expect(secret).toHaveCount(0);
+  await page.reload();
+  expect(await (await page.request.get(endpoint)).json()).toEqual(staged);
+  await expect(page.getByRole('status').filter({ hasText: 'Restart the API' })).toBeVisible();
+  const html = await page.content();
+  expect(html).not.toContain(clientSecret);
+  expect(html).not.toContain('test-client-secret');
+
+  // Use a second API process to exercise loading the encrypted credentials at startup.
+  const api = fork(new URL('./dist/browser-api.js', import.meta.url), {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  try {
+    const [origin] = await Promise.race([
+      once(api, 'message', { signal: AbortSignal.timeout(15000) }),
+      once(api, 'exit').then(([code]) => {
+        throw new Error(`Restarted API exited with ${code}`);
+      }),
+    ]);
+    expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const loaded = await page.request.get(origin + endpoint);
+    expect(await loaded.json()).toEqual({
+      ...staged,
+      loadedClientId: pendingClientId,
+      pendingLoaded: true,
+      activeLoaded: false,
+    });
+
+    // A fresh OAuth round trip through the restarted API confirms the replacement.
+    const start = await request.post(`${origin}/api/auth/sign-in/social`, {
+      data: { provider: 'discord', callbackURL: baseURL, disableRedirect: true },
+      headers: { origin: baseURL! },
+    });
+    expect(start.status()).toBe(200);
+    const authorization = new URL((await start.json()).url);
+    expect(authorization.searchParams.get('client_id')).toBe(pendingClientId);
+    const callback = new URL('/api/auth/callback/discord', origin);
+    callback.searchParams.set('state', authorization.searchParams.get('state')!);
+    callback.searchParams.set('code', 'admin');
+    const login = await request.get(callback.href, { maxRedirects: 0 });
+    expect(login.status()).toBe(302);
+    expect((await page.request.get(endpoint)).status()).toBe(401);
+    const confirmed = await request.get(origin + endpoint);
+    expect(await confirmed.json()).toEqual({
+      clientId: pendingClientId,
+      pendingClientId: null,
+      loadedClientId: pendingClientId,
+      pendingLoaded: false,
+      activeLoaded: true,
+    });
+  } finally {
+    api.kill();
   }
 });

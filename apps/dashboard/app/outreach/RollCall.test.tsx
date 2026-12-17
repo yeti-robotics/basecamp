@@ -114,10 +114,10 @@ it('approves default and adjusted hours for present volunteers including a subst
   expect(screen.getByText('2 of 3 present')).toBeVisible();
   const casey = volunteer('Casey');
   fireEvent.click(casey.getByText('Times and note'));
-  const start = '2026-05-08T17:15';
-  const end = '2026-05-08T18:30';
-  change(casey.getByLabelText('Actual start (local)'), start);
-  change(casey.getByLabelText('Actual end (local)'), end);
+  const start = '2026-05-08T13:15';
+  const end = '2026-05-08T14:30';
+  change(casey.getByLabelText('Actual start (ET)'), start);
+  change(casey.getByLabelText('Actual end (ET)'), end);
   expect(screen.getByText('Save attendance')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('Session held'));
   change(screen.getByLabelText('Impact notes'), 'Built a robot');
@@ -137,8 +137,8 @@ it('approves default and adjusted hours for present volunteers including a subst
         outcome: 'present',
         note: null,
         substitute: true,
-        checkedInAt: new Date(start).toISOString(),
-        checkedOutAt: new Date(end).toISOString(),
+        checkedInAt: '2026-05-08T17:15:00.000Z',
+        checkedOutAt: '2026-05-08T18:30:00.000Z',
       },
     ],
     approve: true,

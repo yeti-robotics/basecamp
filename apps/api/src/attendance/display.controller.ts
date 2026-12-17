@@ -10,7 +10,6 @@ import {
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import { IsNotEmpty, IsString } from 'class-validator';
@@ -33,7 +32,6 @@ export class DisplayController {
   constructor(
     private readonly settings: AttendanceSettingsService,
     private readonly sessions: DisplaySessionService,
-    private readonly config: ConfigService,
   ) {}
 
   @Post('login')
@@ -73,12 +71,15 @@ export class DisplayController {
     return response.set('Cache-Control', 'no-store').status(204).send();
   }
 
+  // The trusted facility display is the TOTP generator. See the device trust model in README.md.
   @Get('seed')
   async seed(@Req() request: Request, @Res() response: Response) {
     const expiresAt = await this.requireSession(request);
+    const secret = await this.settings.readSeed();
+    if (!secret) throw new UnauthorizedException();
     response.setHeader('Cache-Control', 'no-store');
     return response.json({
-      secret: this.config.getOrThrow<string>('ATTENDANCE_TOTP_SECRET'),
+      secret,
       expiresAt,
     });
   }

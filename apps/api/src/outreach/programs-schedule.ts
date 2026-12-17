@@ -9,7 +9,7 @@ type Timing = Range & {
   breaks: (Range & { name: string })[];
 };
 
-export function planSessions(input: Timing, season: Range) {
+export function planSessions(input: Timing, season: Range, timeZone: string) {
   const { startsOn, endsOn, days, startsAt, endsAt, breaks } = input;
   const plan = expandMeetingSchedule(
     {
@@ -17,6 +17,7 @@ export function planSessions(input: Timing, season: Range) {
       breaks,
     },
     season,
+    timeZone,
     input.intervalWeeks,
   );
   return plan.meetings;

@@ -6,21 +6,12 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { BotConnectionState, BotStatus } from '@repo/contracts/bot';
 import { ActivityType, Client, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
 import { BotTokenCipher } from './bot-token-cipher.js';
-
-export type BotConnectionState = 'off' | 'connecting' | 'connected' | 'failed';
-
-export interface BotStatus {
-  desiredEnabled: boolean;
-  tokenConfigured: boolean;
-  connection: BotConnectionState;
-  statusMessage: string;
-  message?: string;
-}
 
 @Injectable()
 export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -201,13 +192,10 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     let token: string;
     try {
       token = this.cipher.decrypt(ciphertext);
-    } catch (error) {
+    } catch {
       this.startup = null;
       this.connection = 'failed';
-      this.message =
-        error instanceof Error && error.message.includes('BOT_SETTINGS_ENCRYPTION_KEY')
-          ? 'Configure BOT_SETTINGS_ENCRYPTION_KEY to use the Discord bot'
-          : 'The saved Discord bot token could not be decrypted';
+      this.message = 'The saved Discord bot token could not be decrypted';
       return;
     }
 

@@ -1,5 +1,7 @@
 'use client';
 
+import type { MembershipCorrection } from '@repo/contracts/roster';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { AlertDialog, Dialog } from 'radix-ui';
@@ -21,7 +23,7 @@ import { useServerMutation } from '@/lib/use-server-mutation';
 import { EligibilitySummary, OverrideEditor } from './CompetitionEligibility';
 import { fitViewport } from './fit-viewport';
 import { MemberAvatar } from './MemberAvatar';
-import { roleLabels } from './roster-utils';
+import { experienceLabels, roleLabels } from './roster-utils';
 import { saveRosterChange } from './save-roster-change';
 
 type Role = RosterMember['role'];
@@ -37,8 +39,9 @@ type AssignmentEditorProps = {
   onClose: (savedCount?: number | 'decision') => void;
 };
 
-type Change = Pick<RosterMember, 'role' | 'studentExperience' | 'leadershipAtStart'> & {
+type Change = MembershipCorrection & {
   member: RosterMember;
+  studentExperience: RosterMember['studentExperience'];
 };
 
 function isStudent(role: Role | '') {
@@ -91,9 +94,15 @@ async function saveAssignments(
     const path = season.readOnly
       ? `/api/roster/seasons/${season.id}/members/${member.id}`
       : `/api/roster/members/${member.id}`;
-    const message = await saveRosterChange(path, 'PATCH', assignment);
-    if (message) failures.push({ member, message });
-    else successes.add(member.id);
+    try {
+      await saveRosterChange(path, 'PATCH', assignment);
+      successes.add(member.id);
+    } catch (error) {
+      failures.push({
+        member,
+        message: error instanceof Error ? error.message : 'The change could not be saved.',
+      });
+    }
   }
 
   await ordered.reduce(
@@ -104,8 +113,7 @@ async function saveAssignments(
 }
 
 function experienceLabel(value: RosterMember['studentExperience']) {
-  if (value === null) return 'Not applicable';
-  return value === 'rookie' ? 'Rookie' : 'Veteran';
+  return value ? experienceLabels[value] : 'Not applicable';
 }
 
 function PendingChanges({ changes, bulk }: { changes: Change[]; bulk: boolean }) {
@@ -348,7 +356,11 @@ export function AssignmentEditor({
   onClose,
 }: AssignmentEditorProps) {
   const single = members.length === 1 ? members[0] : undefined;
-  const [draft, setDraft] = useState(() => initialDraft(single));
+  const form = useForm({
+    defaultValues: { assignment: initialDraft(single) },
+    onSubmit: save,
+  });
+  const draft = useStore(form.store, (state) => state.values.assignment);
   const { role, experience, leadershipAtStart } = draft;
   const [decisionDirty, setDecisionDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -375,9 +387,9 @@ export function AssignmentEditor({
   });
   const decision = useServerMutation({
     mutationFn: (body: object) => saveRosterChange('/api/eligibility/override', 'PUT', body),
-    onSuccess(message) {
-      if (message && single) setErrors([{ member: single, message }]);
-      else if (!message) onClose('decision');
+    onSuccess: () => onClose('decision'),
+    onError({ message }) {
+      if (single) setErrors([{ member: single, message }]);
     },
   });
   const saving = assignments.isPending || decision.isPending;
@@ -435,7 +447,7 @@ export function AssignmentEditor({
               single={!!single}
               disabled={saving || decisionDirty}
               onChange={(value) => {
-                setDraft(value);
+                form.setFieldValue('assignment', value);
                 setErrors([]);
               }}
             />
@@ -461,7 +473,11 @@ export function AssignmentEditor({
             <Button ref={cancel} size="lg" variant="outline" disabled={saving} onClick={close}>
               Cancel
             </Button>
-            <Button size="lg" disabled={saving || !changes.length} onClick={save}>
+            <Button
+              size="lg"
+              disabled={saving || !changes.length}
+              onClick={() => void form.handleSubmit()}
+            >
               {saving ? 'Saving…' : single ? 'Save assignment' : 'Save assignments'}
             </Button>
           </footer>

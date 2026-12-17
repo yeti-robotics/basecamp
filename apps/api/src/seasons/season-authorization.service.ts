@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { and, gte, lte } from 'drizzle-orm';
 import { BootstrapService } from '../access/bootstrap.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { seasons } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import {
   authorizationSeasonIds,
   effectiveSeasonMembership,
@@ -16,18 +16,25 @@ export class SeasonAuthorizationService {
   constructor(
     private readonly database: DatabaseService,
     private readonly bootstrap: BootstrapService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   async accessFor(userId: string): Promise<ReadonlySet<SeasonPermission>> {
+    return (await this.resolveAccess(userId, 'optional')).permissions;
+  }
+
+  async resolveAccess(userId: string, purpose: 'optional' | 'seasons') {
     const db = this.database.db;
-    const seasonIds = await authorizationSeasonIds(db, this.timeZone());
+    const seasonIds = await authorizationSeasonIds(db, await this.timeZone(db));
     const membership = await effectiveSeasonMembership(db, userId, seasonIds);
     const permissions = seasonPermissions(membership);
-    if (permissions.has('season.view')) return permissions;
+    if (permissions.has('season.view')) return { permissions, bootstrapDiscordId: null };
 
-    const canBootstrap = (await this.bootstrap.bootstrapDiscordIdForUser(userId)) !== null;
-    return canBootstrap ? seasonPermissions(membership, true) : permissions;
+    const bootstrapDiscordId = await this.bootstrap.bootstrapDiscordIdForUser(userId, purpose);
+    return {
+      permissions: bootstrapDiscordId ? seasonPermissions(membership, true) : permissions,
+      bootstrapDiscordId,
+    };
   }
 
   async allows(userId: string, permission: SeasonPermission): Promise<boolean> {
@@ -49,7 +56,7 @@ export class SeasonAuthorizationService {
     return rows[0] ?? null;
   }
 
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
+  timeZone(db: Pick<DatabaseService['db'], 'select'>) {
+    return this.zones.get(db);
   }
 }

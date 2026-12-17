@@ -7,6 +7,10 @@
 
 For a new user workflow, start with a Chromium scenario that exercises the dashboard and API together. Keep focused tests for domain rules and edge cases. See the [browser workflow guide](docs/browser-tests.md).
 
+## Dates and time zones
+
+Follow the [date and time zone convention](docs/time-zones.md). Store instants as `timestamptz`, keep calendar dates as `date`, and use the team zone unless an event overrides it.
+
 ## Commits and pull requests
 
 - Use Conventional Commits for commit subjects and PR titles. Write `type: summary` or `type(scope): summary`, for example `fix(auth): prevent dashboard flash`.

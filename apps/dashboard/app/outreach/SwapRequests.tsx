@@ -1,14 +1,11 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  type OutreachPerson,
-  type OutreachSwap,
-  outreachBody,
-  outreachRequest,
-} from '@/lib/outreach';
+import { type OutreachSwap, writeOutreach } from '@/lib/outreach';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
 const swapResult = {
@@ -47,7 +44,7 @@ export function SwapRequests({
 
   function resolve(swap: OutreachSwap, action: 'accept' | 'decline' | 'cancel') {
     void run(async () => {
-      await outreachRequest(`${path}/swaps/${swap.id}/${action}`, outreachBody('POST'));
+      await writeOutreach(`${path}/swaps/${swap.id}/${action}`);
       changed();
       return { events: [eventId] };
     });
@@ -117,7 +114,7 @@ export function SwapRequests({
           close={() => setOpen(false)}
           send={(incomingUserId) => {
             run(async () => {
-              await outreachRequest(`${path}/swaps`, outreachBody('POST', { incomingUserId }));
+              await writeOutreach(`${path}/swaps`, 'POST', { incomingUserId });
               changed();
               return { events: [eventId] };
             });
@@ -139,7 +136,11 @@ function ReplacementPicker({
   close: () => void;
   send: (incomingUserId: string) => void;
 }) {
-  const picker = useOpportunityPanel<OutreachPerson[]>(eventId, 'swap-candidates');
+  const picker = useOpportunityPanel(eventId, 'swap-candidates');
+  const form = useForm({
+    defaultValues: { replacement: '' },
+    onSubmit: ({ value }) => send(value.replacement),
+  });
   if (picker.isError)
     return (
       <p role="alert">
@@ -149,34 +150,30 @@ function ReplacementPicker({
   if (picker.isPending) return <p role="status">Loading replacements…</p>;
   const candidates = picker.data;
   return (
-    <form
-      className="space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const incomingUserId = new FormData(event.currentTarget).get('replacement');
-        if (typeof incomingUserId === 'string') send(incomingUserId);
-      }}
-    >
+    <form className="space-y-2" onSubmit={submitForm(form)}>
       {candidates.length > 0 ? (
         <>
           <p>You keep your spot until your replacement accepts.</p>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 font-medium">
-              Replacement
-              <select
-                name="replacement"
-                className="h-9 rounded-lg border border-input bg-background px-3"
-                defaultValue=""
-                required
-              >
-                <option value="">Choose a student</option>
-                {candidates.map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <form.Field name="replacement">
+              {(input) => (
+                <label className="grid gap-1 font-medium">
+                  Replacement
+                  <select
+                    {...stringField(input)}
+                    className="h-9 rounded-lg border border-input bg-background px-3"
+                    required
+                  >
+                    <option value="">Choose a student</option>
+                    {candidates.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </form.Field>
             <Button type="submit" size="sm" disabled={busy}>
               Send swap request
             </Button>

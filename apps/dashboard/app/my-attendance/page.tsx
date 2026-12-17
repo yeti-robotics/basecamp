@@ -5,7 +5,7 @@ import { AttendanceCard } from '@/app/AttendanceCard';
 import { CompetitionEligibility } from '@/app/CompetitionEligibility';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { attendanceDateTime } from '@/lib/absence-requests';
+import { attendanceDateTime, meetingDateTime } from '@/lib/absence-requests';
 import {
   getAttendanceOverview,
   getAttendanceSession,
@@ -21,6 +21,8 @@ import {
   formatDuration,
 } from '@/lib/attendance-format';
 import { requireMember } from '@/lib/require-member';
+import { teamZoneLabel } from '@/lib/team-time-zone';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { RequestAbsence } from './RequestAbsence';
 import { RetryAttendance } from './RetryAttendance';
 
@@ -42,12 +44,12 @@ const requestStatus = {
   },
 };
 
-function recordTime(start: Date, end: Date | null) {
-  if (!end) return attendanceTime.format(start);
-  if (attendanceDay.format(start) !== attendanceDay.format(end)) {
-    return `${attendanceTime.format(start)} – ${attendanceDateTime.format(end)}`;
+function recordTime(teamZone: string, start: Date, end: Date | null) {
+  if (!end) return attendanceTime(teamZone).format(start);
+  if (attendanceDay(teamZone).format(start) !== attendanceDay(teamZone).format(end)) {
+    return `${attendanceTime(teamZone).format(start)} – ${attendanceDateTime(teamZone).format(end)}`;
   }
-  return attendanceTime.formatRange(start, end);
+  return attendanceTime(teamZone).formatRange(start, end);
 }
 
 function HoursValue({ hours }: { hours: number }) {
@@ -177,6 +179,7 @@ function MeetingHours({ data }: OverviewProps) {
 
 function Absences({ data }: { data: ReturnType<typeof getOwnAbsenceRequests> }) {
   const absences = use(data);
+  const teamZone = use(getTeamTimeZone());
   return (
     <section aria-labelledby="my-absences" className="grid gap-2">
       <h2 id="my-absences" className="text-lg font-semibold tracking-tight">
@@ -218,7 +221,7 @@ function Absences({ data }: { data: ReturnType<typeof getOwnAbsenceRequests> }) 
                       <div className="min-w-0">
                         <p className="wrap-anywhere text-sm font-medium">{request.eventName}</p>
                         <p className="text-xs text-muted-foreground">
-                          {attendanceDateTime.format(new Date(request.startsAt))}
+                          {meetingDateTime(request, teamZone)}
                         </p>
                       </div>
                       <Badge variant="outline" className={className}>
@@ -252,15 +255,23 @@ function Absences({ data }: { data: ReturnType<typeof getOwnAbsenceRequests> }) 
   );
 }
 
-function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; page: number }) {
-  const history = use(data);
-  const days = new Map<string, NonNullable<typeof history>['records']>();
-  for (const record of history?.records ?? []) {
-    const date = attendanceDay.format(new Date(record.checkedInAt));
+type HistoryRecord = NonNullable<Awaited<ReturnType<typeof getMeetingHistory>>>['records'][number];
+
+function groupHistoryByDay(teamZone: string, records: HistoryRecord[]) {
+  const days = new Map<string, HistoryRecord[]>();
+  for (const record of records) {
+    const date = attendanceDay(teamZone).format(new Date(record.checkedInAt));
     const sameDay = days.get(date);
     if (sameDay) sameDay.push(record);
     else days.set(date, [record]);
   }
+  return days;
+}
+
+function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; page: number }) {
+  const history = use(data);
+  const teamZone = use(getTeamTimeZone());
+  const days = groupHistoryByDay(teamZone, history?.records ?? []);
 
   return (
     <section aria-labelledby="my-history" className="grid scroll-mt-4 gap-2">
@@ -268,7 +279,9 @@ function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; p
         <h2 id="my-history" className="text-lg font-semibold tracking-tight">
           Attendance history
         </h2>
-        {!!history?.records.length && <p className="text-xs text-muted-foreground">All times ET</p>}
+        {!!history?.records.length && (
+          <p className="text-xs text-muted-foreground">All times {teamZoneLabel(teamZone)}</p>
+        )}
       </div>
       {days.size ? (
         <div className="divide-y overflow-hidden rounded-xl border">
@@ -287,14 +300,18 @@ function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; p
                       ? 'Excused'
                       : end
                         ? null
-                        : 'Signed in';
+                        : record.session === 'missing'
+                          ? 'Missing sign-out'
+                          : 'Signed in';
                   return (
                     <li
                       key={record.id}
                       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:px-5"
                     >
                       <div className="grid gap-0.5">
-                        <p className="text-sm font-medium tabular-nums">{recordTime(start, end)}</p>
+                        <p className="text-sm font-medium tabular-nums">
+                          {recordTime(teamZone, start, end)}
+                        </p>
                         <p className="wrap-anywhere text-xs text-muted-foreground">
                           {record.name ?? 'Team meeting'}
                         </p>

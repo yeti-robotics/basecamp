@@ -22,8 +22,7 @@ describe('AttendanceModule', () => {
       .overrideProvider(ConfigService)
       .useValue(
         new ConfigService({
-          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
+          BETTER_AUTH_SECRET: 'a-display-session-secret-longer-than-32-chars',
         }),
       )
       .overrideProvider(DatabaseService)

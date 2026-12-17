@@ -16,3 +16,13 @@ export function fetchWithCookie(path: string, cookie: string, init: RequestInit)
   const origin = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
   return fetch(origin + path, { ...init, headers: requestHeaders, cache: 'no-store' });
 }
+
+/** For optional sections where denial and an outage both render as unavailable. */
+export async function readOptional<T>(path: string): Promise<T | null> {
+  try {
+    const response = await apiFetch(path);
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}

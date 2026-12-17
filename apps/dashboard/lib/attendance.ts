@@ -1,85 +1,29 @@
+import type {
+  AttendanceOverview,
+  AttendanceSnapshot,
+  MeetingHistory,
+  Progress,
+} from '@repo/contracts/attendance';
 import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
-import { apiFetch } from './api-server';
+import { apiFetch, readOptional } from './api-server';
 import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
-import type { Eligibility, RosterEligibility } from './eligibility';
 
-export type AttendanceOverview = {
-  eligibility?: Eligibility | null;
-  season: { id: number; name: string } | null;
-  hours: { meeting: number; outreach: number; total: number };
-  /** `meeting` is the target that applies to this member; `track` says which one it is. */
-  requirements: {
-    meeting: number | null;
-    outreach: number | null;
-    track?: 'member' | 'leadership';
-  } | null;
-  /** Finished meetings this season compared with the member's attendance. */
-  progress?: {
-    remainingSeconds?: number;
-    completedMeetings: number;
-    attendedMeetings: number;
-    excusedMeetings: number;
-    missedMeetings: number;
-    completedMeetingHours: number;
-    scheduledMeetingHours: number;
-    expectedHours: { member: number | null; leadership: number | null };
-  } | null;
-  recentActivity: {
-    id: number;
-    category: 'meeting' | 'outreach';
-    status?: 'normal' | 'manual' | 'excused';
-    name: string;
-    checkedInAt: string;
-    checkedOutAt: string | null;
-    hours: number;
-  }[];
-};
-
-type MeetingHistory = {
-  records: {
-    id: number;
-    name: string | null;
-    status: 'normal' | 'manual' | 'excused';
-    cancelled: boolean;
-    checkedInAt: string;
-    checkedOutAt: string | null;
-  }[];
-  hasMore: boolean;
-};
-
-export type Progress = {
-  id: string;
-  name: string;
-  leader: boolean;
-  earned: number;
-  required: number;
-  behind: number;
-  eligibility?: RosterEligibility;
-};
-
-async function readAttendance<T>(resource: string): Promise<T | null> {
-  try {
-    const response = await apiFetch(`/api/attendance/${resource}`);
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null;
-  }
-}
+export type { AttendanceOverview, Progress } from '@repo/contracts/attendance';
 
 export function getAttendanceOverview() {
-  return readAttendance<AttendanceOverview>('overview');
+  return readOptional<AttendanceOverview>('/api/attendance/overview');
 }
 
 export function getMeetingHistory(page: number) {
-  return readAttendance<MeetingHistory>(`records/mine?category=meeting&page=${page}`);
+  return readOptional<MeetingHistory>(`/api/attendance/records/mine?category=meeting&page=${page}`);
 }
 
 export function getOwnAbsenceRequests() {
-  return readAttendance<OwnAbsenceRequests>('absence-requests');
+  return readOptional<OwnAbsenceRequests>('/api/attendance/absence-requests');
 }
 
 export function getPendingAbsenceRequests() {
-  return readAttendance<PendingAbsenceRequest[]>('absence-requests/pending');
+  return readOptional<PendingAbsenceRequest[]>('/api/attendance/absence-requests/pending');
 }
 
 export async function getMemberProgress(): Promise<
@@ -105,4 +49,17 @@ export async function getAttendanceSession(): Promise<SessionSnapshot> {
   } catch {
     return { data: unavailableSession, updatedAt: Date.now() };
   }
+}
+
+export async function getPresentMembers(at?: string) {
+  try {
+    const response = await apiFetch(
+      `/api/attendance/records/present${at ? `?at=${encodeURIComponent(at)}` : ''}`,
+    );
+    if (response.status === 403) return 'forbidden';
+    if (response.ok) return (await response.json()) as AttendanceSnapshot;
+  } catch {
+    // A failed read must never appear to be an empty facility.
+  }
+  return 'unavailable';
 }

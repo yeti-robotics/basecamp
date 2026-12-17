@@ -9,8 +9,11 @@ vi.mock('../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
 vi.mock('next/font/local', () => ({
   default: ({ variable }: { variable: string }) => ({ variable }),
 }));
-vi.mock('next/headers', () => ({ headers: vi.fn() }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+vi.mock('next/headers', () => ({ headers: vi.fn(), cookies: async () => new Map() }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock('../lib/auth', () => ({ getSession: vi.fn() }));
 vi.mock('./SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out of Basecamp</button>,
@@ -59,7 +62,21 @@ it.each([
   {
     role: 'team admin',
     access: { canView: true, canManageAttendance: true, canManage: true },
-    links: [...mentorLinks, 'Attendance settings', 'Discord bot'],
+    links: [
+      ...mentorLinks,
+      'Branding',
+      'Time zone',
+      'Admission settings',
+      'Attendance settings',
+      'Discord',
+      'Google',
+    ],
+  },
+  {
+    role: 'Team Admin viewed through impersonation',
+    impersonatedBy: 'maintainer',
+    access: { canView: true, canManageAttendance: true, canManage: true },
+    links: [...mentorLinks, 'Attendance settings', 'Discord'],
   },
   {
     role: 'member without a season assignment',
@@ -91,9 +108,19 @@ it.each([
     links: baseLinks,
   },
 ])('shows only the authorized links for a $role', async (scenario) => {
-  const { membership, access, failureStatus, links } = scenario;
+  const { membership, access, failureStatus, links, impersonatedBy } = scenario;
+  if (impersonatedBy) {
+    vi.mocked(getSession).mockResolvedValue({
+      user,
+      session: { id: 'session', expiresAt: '2027-01-01', impersonatedBy },
+    });
+  }
   fetchApi.mockImplementation((url: string) => {
     switch (new URL(url).pathname) {
+      case '/api/access/branding':
+        return { ok: true, json: async () => ({ branding: null }) };
+      case '/api/access/time-zone':
+        return { ok: true, json: async () => ({ timeZone: 'America/New_York' }) };
       case '/api/seasons':
         return access
           ? { ok: true, json: async () => access }
@@ -118,7 +145,7 @@ it.each([
     expectedCategories.push('Team');
   }
   if (links.includes('Member progress')) expectedCategories.push('Reports');
-  if (links.includes('Discord bot')) expectedCategories.push('Administration');
+  if (links.includes('Discord')) expectedCategories.push('Administration');
   expect(nav.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
     expectedCategories,
   );

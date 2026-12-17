@@ -23,6 +23,6 @@ export const inventory_movements = pgTable('inventory_movements', {
   part_id: integer('part_id').references(() => parts.id),
   quantity_delta: integer('quantity_delta').notNull(),
   reason: text('reason').notNull(),
-  occured_at: timestamp('occured_at').notNull().defaultNow(),
+  occured_at: timestamp('occured_at', { withTimezone: true }).notNull().defaultNow(),
   user_id: text('user_id').references(() => user.id),
 });

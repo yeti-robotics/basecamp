@@ -1,0 +1,1 @@
+ALTER TABLE "account" ADD COLUMN "guild_denials" integer DEFAULT 0 NOT NULL;

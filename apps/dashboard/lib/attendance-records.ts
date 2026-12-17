@@ -1,36 +1,22 @@
+import type {
+  AttendanceRecordList,
+  AttendanceRecordFilter as AttendanceRecordSearch,
+  AttendanceRecordSnapshot,
+} from '@repo/contracts/attendance';
+
 import { apiFetch } from './api-server';
-export const ATTENDANCE_TIME_ZONE = 'America/New_York';
 
-export type AttendanceStatus = 'normal' | 'manual' | 'excused';
+export type {
+  AttendanceRecord,
+  AttendanceRecordFilter as AttendanceRecordSearch,
+  AttendanceRecordList,
+  AttendanceRecordSnapshot,
+  AttendanceStatus,
+} from '@repo/contracts/attendance';
 
-export interface AttendanceRecord {
-  id: number;
-  userId: string | null;
-  memberName: string | null;
-  memberImage: string | null;
-  eventId: number | null;
-  eventName: string | null;
-  category: 'meeting' | 'outreach';
-  status: AttendanceStatus;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  hours: number;
-  edited: boolean;
-}
-
-export interface AttendanceRecordList {
-  records: AttendanceRecord[];
-  truncated: boolean;
-}
-
-export interface AttendanceRecordSnapshot {
-  userId: string | null;
-  checkedInAt: string;
-  checkedOutAt: string | null;
-  category: AttendanceRecord['category'];
-  eventId: number | null;
-  status: AttendanceStatus;
-}
+import { Temporal } from '@js-temporal/polyfill';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+export const ATTENDANCE_TIME_ZONE = TEAM_TIME_ZONE;
 
 export interface AttendanceHistoryEntry {
   id: number;
@@ -47,70 +33,48 @@ export interface AttendanceHistoryEntry {
   createdAt: string;
 }
 
-/** Search params the attendance page accepts; dates are YYYY-MM-DD in the team's time zone. */
-export interface AttendanceRecordSearch {
-  q?: string;
-  from?: string;
-  to?: string;
-  status?: string;
-}
-
 export type AttendanceRecordsResult = AttendanceRecordList | 'forbidden' | null;
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-function zoneOffsetMs(instant: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant);
-  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  const asUtc = Date.UTC(
-    value('year'),
-    value('month') - 1,
-    value('day'),
-    value('hour'),
-    value('minute'),
-    value('second'),
-  );
-  return asUtc - instant.getTime();
-}
-
-/** The instant a local calendar day starts (or the last millisecond it covers) in a time zone. */
 export function dayBoundary(day: string, edge: 'start' | 'end', timeZone = ATTENDANCE_TIME_ZONE) {
   if (!datePattern.test(day)) return null;
-  const [year = Number.NaN, month = Number.NaN, date = Number.NaN] = day.split('-').map(Number);
-  const localMidnight = Date.UTC(year, month - 1, edge === 'start' ? date : date + 1);
-  if (Number.isNaN(localMidnight)) return null;
-  const firstGuess = localMidnight - zoneOffsetMs(new Date(localMidnight), timeZone);
-  const instant = localMidnight - zoneOffsetMs(new Date(firstGuess), timeZone);
-  return new Date(edge === 'start' ? instant : instant - 1);
+  try {
+    const date = Temporal.PlainDate.from(day);
+    const boundary = edge === 'start' ? date : date.add({ days: 1 });
+    return new Date(
+      boundary.toZonedDateTime(timeZone).epochMilliseconds - (edge === 'end' ? 1 : 0),
+    );
+  } catch {
+    return null;
+  }
 }
 
-export function recordQuery(search: AttendanceRecordSearch): URLSearchParams {
+export function recordQuery(
+  search: AttendanceRecordSearch,
+  zone = TEAM_TIME_ZONE,
+): URLSearchParams {
   const query = new URLSearchParams();
   const q = search.q?.trim();
   if (q) query.set('q', q);
-  const from = search.from ? dayBoundary(search.from, 'start') : null;
+  const from = search.from ? dayBoundary(search.from, 'start', zone) : null;
   if (from) query.set('from', from.toISOString());
-  const to = search.to ? dayBoundary(search.to, 'end') : null;
+  const to = search.to ? dayBoundary(search.to, 'end', zone) : null;
   if (to) query.set('to', to.toISOString());
   if (search.status === 'normal' || search.status === 'manual' || search.status === 'excused') {
     query.set('status', search.status);
+  }
+  if (search.session === 'active' || search.session === 'missing') {
+    query.set('session', search.session);
   }
   return query;
 }
 
 export async function getAttendanceRecords(
   search: AttendanceRecordSearch,
+  zone = TEAM_TIME_ZONE,
 ): Promise<AttendanceRecordsResult> {
-  const query = recordQuery(search).toString();
+  const query = recordQuery(search, zone).toString();
   try {
     const response = await apiFetch(`/api/attendance/records${query ? `?${query}` : ''}`);
     if (response.status === 403) return 'forbidden';
