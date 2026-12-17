@@ -2696,6 +2696,8 @@ test('a Team Admin stages Discord OAuth credentials without exposing the secret'
 
 test('a Team Admin configures missed sign-out credit independently of the display', async ({
   page,
+  browser,
+  baseURL,
 }) => {
   await signIn(page, 'admin', { returnTo: '/settings/attendance' });
   const threshold = page.getByLabel('Minimum elapsed minutes');
@@ -2712,6 +2714,23 @@ test('a Team Admin configures missed sign-out credit independently of the displa
     await expect(threshold).toHaveValue('240');
     await expect(page.getByLabel('Scheduled meeting percentage')).toHaveValue('60');
     await expect(credit).toHaveValue('45');
+    const basic = await browser.newPage({
+      baseURL,
+      storageState: await page.context().storageState(),
+      javaScriptEnabled: false,
+    });
+    try {
+      await basic.goto('/settings/attendance');
+      await basic.getByLabel('Credit method').selectOption('fixed');
+      await basic.getByLabel('Credit minutes').fill('75');
+      await basic.getByRole('button', { name: 'Save credit rules' }).click();
+      await expect(basic.getByText('Credit rules saved.')).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel('Credit method')).toHaveValue('fixed');
+      await expect(credit).toHaveValue('75');
+    } finally {
+      await basic.context().close();
+    }
   } finally {
     await page.request.put('/api/settings/attendance/credit', {
       ...writeOrigin,
