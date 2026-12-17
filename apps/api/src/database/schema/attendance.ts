@@ -25,6 +25,7 @@ export const attendance = pgTable(
     event_id: integer('event_id').references(() => events.id),
     checked_in_at: timestamp('checked_in_at', { withTimezone: true }).notNull(),
     checked_out_at: timestamp('checked_out_at', { withTimezone: true }),
+    automatic_credit: boolean('automatic_credit').notNull().default(false),
     // Duration-only outreach uses equal timestamps as a date marker.
     credited_seconds: integer('credited_seconds'),
     category: eventCategory('category').notNull(),

@@ -67,7 +67,30 @@ describe('recordCoversMeeting', () => {
     expect(recordCoversMeeting(before, tuesday)).toBe(false);
   });
 
-  it('counts an open sign-in only until it would expire', () => {
+  it('does not use an open or estimated end to mark a later meeting attended', () => {
+    const later = meeting(5, '2026-11-03T22:30:00Z', 1);
+    for (const visit of [record({ checkedOutAt: null }), record({ automaticCredit: true })]) {
+      expect(meetingOutcome(tuesday, [visit])).toBe('attended');
+      expect(meetingOutcome(later, [visit])).toBe('missed');
+      expect(meetingOutcome(later, [visit, record({ eventId: 5, status: 'excused' })])).toBe(
+        'excused',
+      );
+    }
+    expect(meetingOutcome(later, [record({})])).toBe('attended');
+  });
+
+  it('assigns an open visit to one meeting when schedules overlap', () => {
+    const earlier = meeting(9, '2026-11-03T20:30:00Z', 3);
+    const result = calculateMeetingProgress(
+      [earlier, tuesday],
+      [record({ checkedOutAt: null })],
+      now,
+      [],
+    );
+    expect(result).toMatchObject({ attendedMeetings: 1, missedMeetings: 1 });
+  });
+
+  it('counts an open sign-in only during its meeting', () => {
     const open = record({ checkedOutAt: null });
     expect(recordCoversMeeting(open, tuesday)).toBe(true);
     expect(recordCoversMeeting(open, thursday)).toBe(false);

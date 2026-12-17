@@ -230,3 +230,19 @@ it('lets a slow status poll finish instead of restarting it every interval', asy
     vi.useRealTimers();
   }
 });
+
+it('offers one-step sign-in for a missing sign-out', async () => {
+  (global.fetch as Mock).mockResolvedValueOnce(
+    Response.json({ checkedInAt: null, missingSignOut: true }),
+  );
+  renderDashboard(<WebAttendance />);
+  expect(await screen.findByText(/last visit is missing a sign-out/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Facility code'), { target: { value: '0042' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/attendance/check-in',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  );
+});

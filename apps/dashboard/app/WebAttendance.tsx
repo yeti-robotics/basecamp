@@ -192,6 +192,12 @@ export function WebAttendance({
             Loading your session…
           </p>
         )}
+        {session?.missingSignOut && (
+          <p className="text-sm text-muted-foreground">
+            Your last visit is missing a sign-out. Signing in will credit that visit and start a new
+            one.
+          </p>
+        )}
         {start && <SessionDuration start={start} now={query.dataUpdatedAt} />}
         {session && (
           <form onSubmit={submitForm(form)} className="grid gap-2">

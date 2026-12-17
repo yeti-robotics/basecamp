@@ -17,7 +17,7 @@ type AttendanceRecord = {
   name: string | null;
 };
 
-// Count completed sessions only; an open sign-in is shown as in progress.
+// Count completed sessions only.
 export function completedHours(record: AttendanceRecord, start: Date, end: Date): number {
   if (record.creditedSeconds != null) {
     return record.checkedInAt >= start && record.checkedInAt <= end
@@ -113,6 +113,7 @@ export class AttendanceOverviewService {
       progress,
       recentActivity: records.slice(0, 5).map((record) => ({
         id: record.id,
+        session: record.session,
         category: record.category,
         status: record.status,
         name: record.name ?? (record.category === 'meeting' ? 'Team meeting' : 'Outreach event'),

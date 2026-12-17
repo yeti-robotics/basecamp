@@ -15,6 +15,7 @@ import {
   attendanceThroughDate,
   groupByUser,
   scheduledMeetingEvents,
+  sessionState,
   visibleAttendance,
 } from './attendance-queries.js';
 
@@ -102,6 +103,8 @@ export function attendanceHistory(db: AppDatabase, userIds: string[], start: Dat
       userId: attendance.user_id,
       category: attendance.category,
       checkedInAt: attendance.checked_in_at,
+      session: sessionState(),
+      automaticCredit: attendance.automatic_credit,
       checkedOutAt: attendance.checked_out_at,
       creditedSeconds: attendance.credited_seconds,
       eventId: attendance.event_id,

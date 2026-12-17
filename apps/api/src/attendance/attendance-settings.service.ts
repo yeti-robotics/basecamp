@@ -1,11 +1,16 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AttendanceCreditRules } from '@repo/contracts/attendance';
 import { eq, sql } from 'drizzle-orm';
 import { SettingsCipher } from '../common/settings-cipher.js';
 import { DatabaseService } from '../database/database.service.js';
-import { attendance_settings as settings } from '../database/schema/attendance-settings.js';
+import {
+  attendanceCreditRules,
+  attendance_settings as settings,
+} from '../database/schema/attendance-settings.js';
 import { user } from '../database/schema/auth.js';
+import { readCreditRules } from './attendance-credit.js';
 
 function deriveKey(password: string, salt: string): Promise<Buffer> {
   const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -52,10 +57,22 @@ export class AttendanceSettingsService {
       .leftJoin(user, eq(user.id, settings.updated_by))
       .limit(1);
     return {
+      creditRules: await readCreditRules(this.database.db),
       displayPasswordConfigured: Boolean(row),
       updatedAt: row?.updatedAt ?? null,
       updatedBy: row?.name == null ? null : { name: row.name },
     };
+  }
+
+  async setCreditRules(rules: AttendanceCreditRules, actorId: string) {
+    const values = { ...rules, updatedBy: actorId };
+    await this.database.db
+      .insert(attendanceCreditRules)
+      .values(values)
+      .onConflictDoUpdate({
+        target: attendanceCreditRules.id,
+        set: { ...values, updatedAt: sql`clock_timestamp()` },
+      });
   }
 
   async setPassword(password: string, actorId: string): Promise<void> {

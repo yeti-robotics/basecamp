@@ -27,6 +27,7 @@ describe('AttendanceSettingsService', () => {
   it('locks the monitor until an admin sets a password', async () => {
     const { service } = fixture();
     await expect(service.status()).resolves.toEqual({
+      creditRules: { staleMinutes: 1080, creditMinutes: 90, meetingPercent: null },
       displayPasswordConfigured: false,
       updatedAt: null,
       updatedBy: null,
@@ -83,10 +84,14 @@ describe('AttendanceSettingsService', () => {
     expect(second.display_password_hash).not.toBe(first.display_password_hash);
     expect(JSON.stringify(values.mock.calls)).not.toContain(password);
     const updatedAt = new Date();
-    rows.mockResolvedValue([
-      { hash: second.display_password_hash, version: 2, updatedAt, name: 'Admin' },
-    ]);
+    rows
+      .mockResolvedValueOnce([{ updatedAt, name: 'Admin' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { hash: second.display_password_hash, version: 2, updatedAt, name: 'Admin' },
+      ]);
     await expect(service.status()).resolves.toEqual({
+      creditRules: { staleMinutes: 1080, creditMinutes: 90, meetingPercent: null },
       displayPasswordConfigured: true,
       updatedAt,
       updatedBy: { name: 'Admin' },
