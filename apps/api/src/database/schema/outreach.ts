@@ -16,6 +16,7 @@ import {
 import { attendance } from './attendance.js';
 import { user } from './auth.js';
 import { events } from './events.js';
+import { integrations } from './integrations.js';
 import { outreachProgramMemberships } from './programs.js';
 
 export const outreachRegistrations = pgTable(
@@ -62,9 +63,8 @@ export const outreachAttendanceAudit = pgTable('outreach_attendance_audit', {
   user_id: text('user_id')
     .notNull()
     .references(() => user.id),
-  actor_user_id: text('actor_user_id')
-    .notNull()
-    .references(() => user.id),
+  integration_id: integer('integration_id').references(() => integrations.id),
+  actor_user_id: text('actor_user_id').references(() => user.id),
   before: jsonb('before').$type<AttendanceSnapshot>(),
   after: jsonb('after').$type<AttendanceSnapshot>(),
   reason: text('reason').notNull(),

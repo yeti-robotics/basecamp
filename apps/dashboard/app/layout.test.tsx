@@ -70,6 +70,7 @@ it.each([
       'Attendance settings',
       'Discord',
       'Google',
+      'Service tokens',
     ],
   },
   {

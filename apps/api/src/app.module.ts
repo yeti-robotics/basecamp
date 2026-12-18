@@ -11,6 +11,7 @@ import { EventsModule } from './events/events.module.js';
 import { GoogleModule } from './google/google.module.js';
 import { HandbookModule } from './handbook/handbook.module.js';
 import { HealthModule } from './health/health.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 import { LifecycleModule } from './lifecycle/lifecycle.module.js';
 import { OutreachModule } from './outreach/outreach.module.js';
 import { OutreachHttpModule } from './outreach/outreach-http.module.js';
@@ -27,6 +28,7 @@ import { SeasonsModule } from './seasons/seasons.module.js';
     AuthHttpModule,
     LifecycleModule,
     GoogleModule,
+    IntegrationsModule,
     HandbookModule,
     OutreachModule,
     OutreachHttpModule,

@@ -7,6 +7,7 @@ export * from './discord-oauth.js';
 export * from './enums.js';
 export * from './events.js';
 export * from './google.js';
+export * from './integrations.js';
 export * from './outreach.js';
 export * from './procurement.js';
 export * from './programs.js';

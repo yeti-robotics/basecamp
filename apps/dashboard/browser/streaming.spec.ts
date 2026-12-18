@@ -19,6 +19,14 @@ async function timings(
 
 const cases = [
   [
+    '/settings/integrations',
+    'integrations/tokens',
+    'Service tokens',
+    '#integration-name',
+    'Loading integration settings',
+  ],
+
+  [
     '/settings/google',
     'integrations/google',
     'Google Sheets',
@@ -168,6 +176,7 @@ for (const [route, resource, sibling, section, fallback] of cases) {
 
 for (const [route, protectedPath, denied] of [
   ['/settings/google', '/api/integrations/google', 'Only Team Admins'],
+  ['/settings/integrations', '/api/integrations/tokens', 'Only Team Admins'],
   [
     '/reports/member-progress',
     '/api/attendance/absence-requests/pending',

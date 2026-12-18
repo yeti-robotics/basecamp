@@ -51,6 +51,7 @@ const nextConfig = {
       '/api/roster/:path*',
       '/api/access/:path*',
       '/api/integrations/google/:path*',
+      '/api/integrations/tokens/:path*',
       '/api/settings/attendance/:path*',
       '/api/settings/bot',
       '/api/settings/bot/:path*',

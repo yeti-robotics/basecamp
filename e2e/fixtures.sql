@@ -157,4 +157,10 @@ INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category, status
 VALUES ('sheet-member', '2001-06-01 15:00+00', '2001-06-01 15:00+00', 'outreach', 'manual', 3600),
        ('sheet-member', '2001-06-02 15:00+00', '2001-06-02 16:00+00', 'outreach', 'manual', NULL);
 
+-- Keep machine-import credits isolated from the credit-student UI scenarios.
+INSERT INTO "user" (id,name,email) VALUES ('import-student','Import Student','import@example.invalid');
+INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
+VALUES ('import-discord','100000000000000987','discord','import-student',now());
+INSERT INTO season_memberships (season_id,user_id,role,student_experience)
+SELECT id,'import-student','student','rookie' FROM seasons;
 COMMIT;

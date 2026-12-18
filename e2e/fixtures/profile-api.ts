@@ -29,6 +29,7 @@ const streamingData: Record<string, unknown> = {
     connection: 'off',
     statusMessage: 'Ready',
   },
+  '/api/integrations/tokens': [],
   '/api/integrations/google': {
     email: null,
     spreadsheetUrl: null,

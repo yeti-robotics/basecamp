@@ -155,6 +155,13 @@ const sections: readonly NavSection[] = [
             icon: Sheet,
             permission: 'canManageTeamSettings',
           },
+          {
+            href: '/settings/integrations',
+            label: 'Service tokens',
+            keywords: ['api', 'outreach sync', 'integrations'],
+            icon: Plug,
+            permission: 'canManageTeamSettings',
+          },
         ],
       },
     ],

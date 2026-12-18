@@ -242,7 +242,7 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
   )!;
 
   await page.reload();
-  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.locator('#main-content').getByText(email, { exact: true })).toBeVisible();
   await expect(page.getByLabel('Service account JSON')).toHaveValue('');
   const response = await page.request.get('/api/integrations/google');
   expect(response.ok()).toBe(true);
@@ -595,6 +595,7 @@ test('a Team Admin can discard an individual edit and save an experience change'
 }) => {
   await signIn(page, 'admin', { returnTo: '/roster' });
   const member = page.getByRole('row', { name: /Correction Student/ });
+  await expect(page.getByRole('searchbox', { name: 'Search members' })).toBeEditable();
   const editor = page.getByRole('dialog', { name: 'Edit member' });
   const experience = editor.getByRole('combobox', { name: 'Experience' });
   const chooseVeteran = async () => {
@@ -685,6 +686,7 @@ test('a Team Admin can change season membership and account access independently
   const enabled = member.getByText('Enabled', { exact: true });
   const suspended = member.getByRole('cell', { name: 'Suspended', exact: true });
   const change = async (action: string, reason?: string) => {
+    await expect(page.getByRole('searchbox', { name: 'Search members' })).toBeEditable();
     await member.getByRole('button', { name: 'Actions for Credit Student' }).click();
     await page.getByRole('menuitem', { name: action, exact: true }).click();
     const confirmation = page.getByRole('alertdialog');

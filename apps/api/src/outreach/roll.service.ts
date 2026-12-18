@@ -12,6 +12,7 @@ import {
   attendance,
   outreachAttendanceAudit as audit,
   events,
+  integrations,
   outreachRegistrations as registrations,
   user,
 } from '../database/schema/index.js';
@@ -116,14 +117,15 @@ export class RollService {
       const history = await tx
         .select({
           userId: audit.user_id,
-          actorName: user.name,
+          actorName: sql<string | null>`coalesce(${user.name},${integrations.name})`,
           before: audit.before,
           after: audit.after,
           reason: audit.reason,
           createdAt: audit.created_at,
         })
         .from(audit)
-        .innerJoin(user, eq(audit.actor_user_id, user.id))
+        .leftJoin(user, eq(audit.actor_user_id, user.id))
+        .leftJoin(integrations, eq(audit.integration_id, integrations.id))
         .where(eq(audit.event_id, id))
         .orderBy(desc(audit.created_at), desc(audit.id));
       return {
