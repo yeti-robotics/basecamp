@@ -44,7 +44,7 @@ it('counts only expected present and absent dates toward volunteer attendance ra
   expect(table.getByRole('row', { name: /Avery/ })).toHaveTextContent('50%');
   expect(table.getByRole('row', { name: /Blair/ })).not.toHaveTextContent('%');
   expect(screen.getByText('1.5 volunteer hours')).toBeVisible();
-  expect(screen.getByText('12 people reached')).toBeVisible();
+  expect(screen.getByText('12 unique people reached')).toBeVisible();
 });
 
 it('exports program reach once on the first held date and links matrix cells to the right session', () => {
@@ -59,6 +59,7 @@ it('exports program reach once on the first held date and links matrix cells to 
     status: 'scheduled' as const,
     heldAt: id === 0 ? null : `2026-10-${day}T18:00:00Z`,
     impactNotes: id === 1 ? 'Build, test' : null,
+    engagements: id > 0 ? 21 : null,
   }));
   const marks = [1, 2, 99].map((eventId) => ({
     eventId,
@@ -78,6 +79,8 @@ it('exports program reach once on the first held date and links matrix cells to 
     />,
   );
   expect(screen.getByText('2 volunteer hours')).toBeVisible();
+  expect(screen.getByText('42 engagements')).toBeVisible();
+  expect(screen.getByText('18 unique people reached')).toBeVisible();
   expect(screen.getByText(/^1 unique volunteer/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /Oct 15/ }));
   expect(select).toHaveBeenLastCalledWith(2);
@@ -87,8 +90,8 @@ it('exports program reach once on the first held date and links matrix cells to 
   expect(downloadCsv).toHaveBeenCalledWith('program-7-impact.csv', expect.any(String));
   const content = vi.mocked(downloadCsv).mock.calls[0]![1];
   expect(content.split('\r\n').slice(1)).toEqual([
-    '"School tour","2026-10-01T17:00:00Z","false","0","0","0","0","0","",""',
-    '"School tour","2026-10-08T17:00:00Z","true","1","0","0","0","1","Build, test","18"',
-    '"School tour","2026-10-15T17:00:00Z","true","1","0","0","0","1","",""',
+    '"School tour","2026-10-01T17:00:00Z","false","0","0","0","0","0","","",""',
+    '"School tour","2026-10-08T17:00:00Z","true","1","0","0","0","1","Build, test","21","18"',
+    '"School tour","2026-10-15T17:00:00Z","true","1","0","0","0","1","","21",""',
   ]);
 });

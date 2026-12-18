@@ -30,7 +30,7 @@ describe('OutreachController', () => {
       reason: 'Verified attendance',
     };
     controller.list(session);
-    const reach = { previous: null, peopleReached: 37 };
+    const reach = { previous: null, engagements: 37 };
     controller.reach(session, 3, reach);
     expect(service.saveReach).toHaveBeenCalledWith('actor', 3, reach);
     controller.create(session, input);

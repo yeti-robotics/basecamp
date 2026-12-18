@@ -16,6 +16,7 @@ type Session = Pick<
   | 'status'
   | 'heldAt'
   | 'impactNotes'
+  | 'engagements'
 >;
 type Props = {
   peopleReached: number | null;
@@ -65,6 +66,11 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
   const rows = [...volunteers.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
   const entries = [...bySession.values()].flat();
   const held = sessions.filter((s) => s.heldAt);
+  const engagements = sessions.flatMap((session) =>
+    session.engagements == null ? [] : [session.engagements],
+  );
+
+  const totalEngagements = engagements.reduce((total, value) => total + value, 0);
 
   const monthly = new Map<string, Mark[]>();
   for (const session of sessions) {
@@ -88,7 +94,8 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
           'Unmarked',
           'Volunteer hours',
           'Notes',
-          'Program reach (counted once)',
+          'Engagements',
+          'Unique people reached (program)',
         ],
         ...sessions.map((s) => {
           const roster = bySession.get(s.id) ?? [];
@@ -101,6 +108,7 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
             ),
             approvedHours(roster),
             s.impactNotes,
+            s.engagements,
             s.id === held[0]?.id ? peopleReached : null,
           ];
         }),
@@ -116,14 +124,17 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
           Export impact CSV
         </Button>
       </div>
-      <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-2 text-sm lg:grid-cols-5">
         {[
           `${held.length} sessions held`,
           `${approvedHours(entries)} volunteer hours`,
           `${activeVolunteers(entries)} unique volunteers`,
           peopleReached === null
-            ? 'Reach unknown'
-            : `${peopleReached} ${peopleReached === 1 ? 'person' : 'people'} reached`,
+            ? 'Unique reach unknown'
+            : `${peopleReached} ${peopleReached === 1 ? 'unique person' : 'unique people'} reached`,
+          engagements.length
+            ? `${totalEngagements} ${totalEngagements === 1 ? 'engagement' : 'engagements'}`
+            : 'Engagements unknown',
         ].map((text) => (
           <li className="rounded-lg bg-muted/60 p-3 font-medium tabular-nums" key={text}>
             {text}
@@ -131,7 +142,8 @@ export function ProgramReport({ sessions, marks, select, programId, peopleReache
         ))}
       </ul>
       <p className="text-sm text-muted-foreground">
-        Reach is set once in Edit program and applies to all sessions.
+        The unique count covers the entire program. Session engagements can count the same person
+        again.
       </p>
       <div className="overflow-auto rounded-lg border">
         <table

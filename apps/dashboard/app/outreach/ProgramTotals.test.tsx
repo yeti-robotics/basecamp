@@ -10,10 +10,10 @@ it('counts each program once and deduplicates schools and volunteers within the 
     heldAt: '2026-10-01T18:00:00Z',
   };
   const opportunities = [
-    { ...session, id: 1 },
-    { ...session, id: 2, programId: 2 },
+    { ...session, id: 1, engagements: 10 },
+    { ...session, id: 2, programId: 2, engagements: 20 },
     { ...session, id: 6 },
-    { ...session, id: 3, seasonId: 2 },
+    { ...session, id: 3, seasonId: 2, engagements: 500 },
     { ...session, id: 4, status: 'cancelled' as const },
     { ...session, id: 5, programId: null },
   ];
@@ -36,7 +36,8 @@ it('counts each program once and deduplicates schools and volunteers within the 
   for (const [name, total] of Object.entries({
     'Sessions held': 3,
     'Schools served': 1,
-    'People reached': 15,
+    'Unique people reached': 15,
+    Engagements: 30,
     'Unique volunteers': 1,
     'Approved hours': 4.5,
   })) {

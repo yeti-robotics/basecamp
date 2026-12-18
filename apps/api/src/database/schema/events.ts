@@ -47,9 +47,9 @@ export const events = pgTable(
   },
   (table) => [
     check(
-      'standalone_outreach_reach',
+      'outreach_event_engagements',
       sql`${table.people_reached} IS NULL OR
-      (${table.people_reached} >= 0 AND ${table.outreach_capacity} IS NOT NULL AND ${table.outreach_program_id} IS NULL)`,
+      (${table.people_reached} >= 0 AND ${table.outreach_capacity} IS NOT NULL)`,
     ),
     foreignKey({
       name: 'event_outreach_schedule_scope_fk',

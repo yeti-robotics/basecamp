@@ -278,7 +278,7 @@ it('opens the latest outstanding roll, reviews the oldest and saves to that date
     />,
   );
   expect(await screen.findByText('Attendance needed for 2 sessions')).toBeVisible();
-  expect(screen.getByText('18 people reached')).toBeVisible();
+  expect(screen.getByText('18 unique people reached')).toBeVisible();
   const selector = screen.getByLabelText(/Session to review/);
   expect(selector).toHaveValue('2');
   fireEvent.click(screen.getByText('Review oldest'));

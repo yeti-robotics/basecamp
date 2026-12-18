@@ -222,7 +222,7 @@ it('creates a mentorship with one reach total and retains input on failure', asy
   change('Location', 'Gym');
   change(/FIRST program/, 'FTC');
   change('Team number', '123');
-  change(/People reached/, '18');
+  change(/Unique people reached/, '18');
   const allowSwaps = screen.getByRole('checkbox', { name: 'Allow volunteer swaps' });
   expect(allowSwaps).toBeChecked();
   fireEvent.click(allowSwaps);
@@ -268,8 +268,8 @@ it('distinguishes unknown reach from zero when editing a program', async () => {
       close={vi.fn()}
     />,
   );
-  expect(screen.getByLabelText(/People reached/)).toHaveValue(25);
-  change(/People reached/, '');
+  expect(screen.getByLabelText(/Unique people reached/)).toHaveValue(25);
+  change(/Unique people reached/, '');
   change(/Status/, 'paused');
   click('Save program');
   await waitFor(() => expect(refresh).toHaveBeenCalledWith(program.id));
@@ -279,7 +279,7 @@ it('distinguishes unknown reach from zero when editing a program', async () => {
     firstProgram: null,
     teamNumber: null,
   });
-  change(/People reached/, '0');
+  change(/Unique people reached/, '0');
   click('Save program');
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
   expect(submitted('/5', 'PUT')).toMatchObject({ peopleReached: 0 });

@@ -1501,27 +1501,23 @@ test('students use the Outreach page on mobile and staff export an approved part
 
   await page.getByRole('tab', { name: /Past/ }).click();
   const completed = page.getByRole('article').filter({ hasText: 'Outreach credit UI rehearsal' });
-  await completed.getByRole('button', { name: 'Record reach', exact: true }).click();
-  await completed.getByLabel('People reached').fill('125');
-  await completed.getByRole('button', { name: 'Save reach' }).click();
-  await expect(completed.getByText('125 people reached')).toBeVisible();
+  await completed.getByRole('button', { name: 'Record engagements', exact: true }).click();
+  await completed.getByLabel('Engagements').fill('125');
+  await completed.getByRole('button', { name: 'Save engagements' }).click();
+  await expect(completed.getByText('125 engagements')).toBeVisible();
   const { opportunities } = await (await page.request.get('/api/outreach')).json();
-  const stale = { data: { previous: null, peopleReached: 9 } };
-  for (const name of [
-    'Outreach credit UI rehearsal',
-    'Outreach UI opportunity',
-    'Ridgeview Robotics Club',
-  ]) {
+  const stale = { data: { previous: null, engagements: 9 } };
+  for (const name of ['Outreach credit UI rehearsal', 'Outreach UI opportunity']) {
     const target = opportunities.find((item: { name: string }) => item.name === name);
     const rejected = await page.request.patch(`/api/outreach/${target.id}/reach`, stale);
     expect(rejected.status()).toBe(409);
   }
   await page.reload();
   await page.getByRole('tab', { name: /Past/ }).click();
-  await completed.getByRole('button', { name: 'Edit reach', exact: true }).click();
-  await expect(completed.getByLabel('People reached')).toHaveValue('125');
+  await completed.getByRole('button', { name: 'Edit engagements', exact: true }).click();
+  await expect(completed.getByLabel('Engagements')).toHaveValue('125');
   const reachDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export standalone reach' }).click();
+  await page.getByRole('button', { name: 'Export engagements' }).click();
   const reachCsv = await readFile(await (await reachDownload).path(), 'utf8');
   expect(
     reachCsv.split('\n').filter((line) => line.includes('Outreach credit UI rehearsal')),
@@ -2042,7 +2038,7 @@ test('outreach attendance on mobile records substitutes, protects hours and corr
     await page.getByRole('tab', { name: /Programs/ }).click();
     await page.getByRole('button', { name: program, exact: true }).click();
     await page.getByRole('button', { name: 'Edit program' }).click();
-    await page.getByLabel('People reached').fill('14');
+    await page.getByLabel('Unique people reached').fill('14');
     await page.getByRole('button', { name: 'Save program' }).click();
     await page.getByRole('tab', { name: 'Attendance' }).click();
     await page.getByLabel('Session to review').selectOption(String(latest.id));
@@ -2054,7 +2050,7 @@ test('outreach attendance on mobile records substitutes, protects hours and corr
     await page.getByRole('button', { name: 'Add substitute' }).click();
     await participant('Export Student').getByRole('button', { name: 'Present' }).click();
     await page.getByLabel('Session held').check();
-    await expect(page.getByLabel('People reached')).toHaveCount(0);
+    await expect(page.getByLabel('Unique people reached')).toHaveCount(0);
     await page.getByLabel('Impact notes').fill('Students built a line-following robot');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => window.innerWidth),
@@ -2066,7 +2062,11 @@ test('outreach attendance on mobile records substitutes, protects hours and corr
     await openAttendance();
     await expect(page.getByText('Attendance needed for 1 session')).toBeVisible();
     await expect(page.getByText('4 volunteer hours')).toBeVisible();
-    await expect(page.getByText('14 people reached')).toBeVisible();
+    await page.getByRole('button', { name: 'Record engagements' }).click();
+    await page.getByLabel('Engagements').fill('21');
+    await page.getByRole('button', { name: 'Save engagements' }).click();
+    await expect(page.getByText('21 engagements', { exact: true })).toHaveCount(2);
+    await expect(page.getByText('14 unique people reached')).toBeVisible();
     const matrix = page.getByRole('table', { name: 'Attendance matrix' });
     const correction = matrix.getByRole('row', { name: /Correction Student/ });
     await expect(correction).toContainText('Absent');
@@ -2138,7 +2138,7 @@ test('outreach attendance on mobile records substitutes, protects hours and corr
     await page.getByLabel('Session held').check();
     await page.getByRole('button', { name: 'Save attendance', exact: true }).click();
     await expect(page.getByText('2 sessions held')).toBeVisible();
-    await expect(page.getByText('14 people reached')).toBeVisible();
+    await expect(page.getByText('14 unique people reached')).toBeVisible();
     await page.getByRole('button', { name: 'All programs' }).click();
     await expect(
       page.getByRole('region', { name: 'Season impact' }).getByText('14', { exact: true }),

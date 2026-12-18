@@ -44,7 +44,7 @@ import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
 
 const reachCount = z.int().min(0).max(2147483647).nullable();
-const reachInput = z.strictObject({ peopleReached: reachCount, previous: reachCount });
+const reachInput = z.strictObject({ engagements: reachCount, previous: reachCount });
 
 const creditedHours = sql<number>`coalesce(round(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 2), 0)::float8`;
 
@@ -78,7 +78,7 @@ export class OutreachService {
         scheduleId: events.outreach_schedule_id,
         isScheduleOverride: events.is_schedule_override,
         heldAt: events.held_at,
-        peopleReached: canManage ? events.people_reached : sql<null>`null`,
+        engagements: canManage ? events.people_reached : sql<null>`null`,
         impactNotes: canManage ? events.impact_notes : sql<null>`null`,
         seasonId: seasons.id,
         seasonName: seasons.name,
@@ -663,24 +663,23 @@ export class OutreachService {
       const parsed = reachInput.safeParse(input);
       if (!parsed.success)
         throw new BadRequestException('Enter a nonnegative whole number or clear the count');
-      const { peopleReached, previous } = parsed.data;
+      const { engagements, previous } = parsed.data;
       const [updated] = await tx
         .update(events)
-        .set({ people_reached: peopleReached, updated_at: now })
+        .set({ people_reached: engagements, updated_at: now })
         .where(
           and(
             eq(events.id, id),
             isNotNull(events.outreach_capacity),
-            isNull(events.outreach_program_id),
             eq(events.status, 'scheduled'),
             lte(events.ends_at, now),
             previous === null ? isNull(events.people_reached) : eq(events.people_reached, previous),
           ),
         )
-        .returning({ peopleReached: events.people_reached });
+        .returning({ engagements: events.people_reached });
       if (!updated)
         throw new ConflictException(
-          'Only completed standalone events can record reach. Reload to check for changes.',
+          'Engagements can only be recorded for completed outreach events. Reload to check for changes.',
         );
       return updated;
     });

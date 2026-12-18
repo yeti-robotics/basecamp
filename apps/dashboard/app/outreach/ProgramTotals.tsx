@@ -13,7 +13,7 @@ type Props = {
     seasonId: number | null;
     opportunities: Pick<
       OutreachOpportunity,
-      'id' | 'seasonId' | 'programId' | 'status' | 'heldAt'
+      'id' | 'seasonId' | 'programId' | 'status' | 'heldAt' | 'engagements'
     >[];
   };
 };
@@ -39,18 +39,22 @@ export function ProgramTotals({ data, view }: Props) {
   const counts = data.programs.flatMap((p) =>
     delivered.has(p.id) && p.peopleReached != null ? [p.peopleReached] : [],
   );
+  const engagements = sessions.flatMap((session) =>
+    session.engagements == null ? [] : [session.engagements],
+  );
   const metrics = [
     ['Sessions held', held.length],
     ['Schools served', schools.size],
     ['FLL / FTC teams', teams.size],
-    ['People reached', counts.length ? counts.reduce((total, n) => total + n, 0) : '—'],
+    ['Unique people reached', counts.length ? counts.reduce((total, n) => total + n, 0) : '—'],
+    ['Engagements', engagements.length ? engagements.reduce((total, n) => total + n, 0) : '—'],
     ['Unique volunteers', activeVolunteers(marks)],
     ['Approved hours', approvedHours(marks)],
   ];
   return (
     <section aria-label="Season impact" className="space-y-3 rounded-xl border bg-card p-4">
       <h3 className="font-semibold">Program impact this season</h3>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-7">
         {metrics.map(([label, value]) => (
           <div key={label}>
             <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -59,8 +63,8 @@ export function ProgramTotals({ data, view }: Props) {
         ))}
       </dl>
       <p className="text-xs text-muted-foreground">
-        {counts.length} of {delivered.size} programs with held sessions reported reach. A person who
-        joins two programs counts once in each.
+        {counts.length} of {delivered.size} programs with held sessions reported unique reach.
+        Counts may overlap across programs.
       </p>
     </section>
   );

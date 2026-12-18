@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { formatOutreachDate, type OutreachOpportunity } from '@/lib/outreach';
 import { missingAttendance, type ProgramsView } from '@/lib/programs';
 import { useTeamTimeZone } from '@/lib/use-team-time-zone';
+import { EventEngagements } from './EventEngagements';
 import { ProgramReport } from './ProgramReport';
 import { RollCall } from './RollCall';
 
@@ -77,6 +78,16 @@ export function ProgramAttendance({ programId, sessions, data, now, refresh }: P
               await refresh();
             }}
           />
+          {Date.parse(current.endsAt) <= Date.parse(now) && (
+            <EventEngagements
+              key={`${current.id}-${current.engagements ?? 'unknown'}`}
+              event={current}
+              onChanged={async () => {
+                setSelected(current.id);
+                await refresh();
+              }}
+            />
+          )}
           <ProgramReport
             sessions={started}
             marks={data.marks}

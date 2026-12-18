@@ -58,8 +58,22 @@ async function roster(tx: Transaction, event: Opportunity) {
     .where(and(eq(registrations.event_id, event.id), isNull(registrations.withdrawn_at)))
     .orderBy(asc(user.name), asc(user.id));
 
+  // Engagement edits are independent of the roll. Only changes to attendance
+  // inputs should invalidate a mentor's open draft.
   const version = createHash('sha256')
-    .update(JSON.stringify([event.id, event.updated_at, participants]))
+    .update(
+      JSON.stringify([
+        event.id,
+        event.season_id,
+        event.starts_at,
+        event.ends_at,
+        event.status,
+        event.outreach_capacity,
+        event.held_at,
+        event.impact_notes,
+        participants,
+      ]),
+    )
     .digest('hex');
   return { participants, version };
 }

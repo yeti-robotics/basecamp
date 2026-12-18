@@ -151,7 +151,7 @@ export function ProgramForm({
           )}
         </form.Field>
         <label htmlFor="program-reach" className={fieldStyle}>
-          People reached
+          Unique people reached
           <form.Field name="peopleReached">
             {(input) => (
               <Input

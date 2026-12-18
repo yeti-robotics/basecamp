@@ -526,15 +526,15 @@ it.each([
   },
 );
 
-it('reports standalone reach once per completed event and keeps an unknown count distinct from zero', async () => {
+it('reports engagement once per completed event and keeps an unknown count distinct from zero', async () => {
   const { downloadCsv } = await import('@/lib/csv');
   const opportunities: OutreachOpportunity[] = [
-    { ...completed, peopleReached: 0 },
-    { ...completed, id: 3, peopleReached: 1 },
-    { ...completed, id: 4, peopleReached: null },
-    { ...completed, id: 5, peopleReached: 8, seasonId: 2 },
-    { ...completed, id: 6, peopleReached: 12, status: 'cancelled' },
-    { ...completed, id: 7, programId: 2 },
+    { ...completed, engagements: 0 },
+    { ...completed, id: 3, engagements: 1 },
+    { ...completed, id: 4, engagements: null },
+    { ...completed, id: 5, engagements: 8, seasonId: 2 },
+    { ...completed, id: 6, engagements: 12, status: 'cancelled' },
+    { ...completed, id: 7, programId: 2, engagements: 5 },
     { ...completed, id: 8, endsAt: upcoming.endsAt },
   ];
   renderDashboard(
@@ -544,27 +544,27 @@ it('reports standalone reach once per completed event and keeps an unknown count
     />,
   );
   fireEvent.mouseDown(screen.getByRole('tab', { name: /Past/ }), { button: 0 });
-  const report = within(screen.getByRole('region', { name: 'Standalone reach' }));
-  expect(report.getByText(/1 person reached · 2 of 3 events reported/)).toBeVisible();
-  fireEvent.click(report.getByRole('button', { name: 'Export standalone reach' }));
+  const report = within(screen.getByRole('region', { name: 'Season engagements' }));
+  expect(report.getByText(/6 engagements · 3 of 4 events reported/)).toBeVisible();
+  fireEvent.click(report.getByRole('button', { name: 'Export engagements' }));
   expect(downloadCsv).toHaveBeenCalledWith(
-    'standalone-reach-1.csv',
+    'outreach-engagements-1.csv',
     expect.stringContaining('"2026-11-01","0"'),
   );
-  fireEvent.click(screen.getByText('Record reach'));
-  fireEvent.change(screen.getByLabelText('People reached'), { target: { value: '25' } });
+  fireEvent.click(screen.getByText('Record engagements'));
+  fireEvent.change(screen.getByLabelText('Engagements'), { target: { value: '25' } });
   fireEvent.click(screen.getByText('Cancel'));
-  expect(screen.queryByLabelText('People reached')).toBeNull();
-  fireEvent.click(screen.getByText('Record reach'));
-  fetchMock.mockResolvedValue(response({ peopleReached: 0 }));
-  fireEvent.change(screen.getByLabelText('People reached'), { target: { value: '0' } });
-  fireEvent.click(screen.getByText('Save reach'));
+  expect(screen.queryByLabelText('Engagements')).toBeNull();
+  fireEvent.click(screen.getByText('Record engagements'));
+  fetchMock.mockResolvedValue(response({ engagements: 0 }));
+  fireEvent.change(screen.getByLabelText('Engagements'), { target: { value: '0' } });
+  fireEvent.click(screen.getByText('Save engagements'));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(fetchMock).toHaveBeenCalledWith(
     '/api/outreach/4/reach',
     expect.objectContaining({
       method: 'PATCH',
-      body: JSON.stringify({ peopleReached: 0, previous: null }),
+      body: JSON.stringify({ engagements: 0, previous: null }),
     }),
   );
 });

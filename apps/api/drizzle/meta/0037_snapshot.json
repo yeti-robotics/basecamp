@@ -1533,9 +1533,9 @@
       },
       "policies": {},
       "checkConstraints": {
-        "standalone_outreach_reach": {
-          "name": "standalone_outreach_reach",
-          "value": "\"events\".\"people_reached\" IS NULL OR\n      (\"events\".\"people_reached\" >= 0 AND \"events\".\"outreach_capacity\" IS NOT NULL AND \"events\".\"outreach_program_id\" IS NULL)"
+        "outreach_event_engagements": {
+          "name": "outreach_event_engagements",
+          "value": "\"events\".\"people_reached\" IS NULL OR\n      (\"events\".\"people_reached\" >= 0 AND \"events\".\"outreach_capacity\" IS NOT NULL)"
         },
         "outreach_event_scope": {
           "name": "outreach_event_scope",

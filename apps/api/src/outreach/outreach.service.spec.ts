@@ -69,11 +69,11 @@ describe('OutreachService', () => {
 
   it.each([-1, 2.1, 2147483648, '5', undefined])(
     'rejects invalid reach %s',
-    async (peopleReached) => {
+    async (engagements) => {
       const { service, tx } = setup([season], [staff]);
-      await expect(
-        service.saveReach('mentor', 4, { previous: null, peopleReached }),
-      ).rejects.toThrow('whole number');
+      await expect(service.saveReach('mentor', 4, { previous: null, engagements })).rejects.toThrow(
+        'whole number',
+      );
       expect(tx.update).not.toHaveBeenCalled();
     },
   );
@@ -81,19 +81,19 @@ describe('OutreachService', () => {
   it('restricts reach to staff', async () => {
     const { service, tx } = setup([season], [student]);
     await expect(
-      service.saveReach('student', 4, { previous: null, peopleReached: 17 }),
+      service.saveReach('student', 4, { previous: null, engagements: 17 }),
     ).rejects.toThrow('Only active');
     expect(tx.update).not.toHaveBeenCalled();
   });
 
-  it.each([0, null, 17])('writes reach independently of attendance (%s)', async (peopleReached) => {
+  it.each([0, null, 17])('writes reach independently of attendance (%s)', async (engagements) => {
     const { service, tx } = setup([season], [staff]);
-    tx.where.mockReturnValue({ returning: async () => [{ peopleReached }] });
-    await expect(service.saveReach('mentor', 4, { previous: 45, peopleReached })).resolves.toEqual({
-      peopleReached,
+    tx.where.mockReturnValue({ returning: async () => [{ engagements }] });
+    await expect(service.saveReach('mentor', 4, { previous: 45, engagements })).resolves.toEqual({
+      engagements,
     });
     expect(tx.set).toHaveBeenCalledWith({
-      people_reached: peopleReached,
+      people_reached: engagements,
       updated_at: expect.any(Date),
     });
   });
@@ -102,7 +102,7 @@ describe('OutreachService', () => {
     const { service, tx } = setup([season], [staff]);
     tx.where.mockReturnValue({ returning: async () => [] });
     await expect(
-      service.saveReach('mentor', 4, { previous: null, peopleReached: 1 }),
+      service.saveReach('mentor', 4, { previous: null, engagements: 1 }),
     ).rejects.toThrow('Reload');
   });
 
