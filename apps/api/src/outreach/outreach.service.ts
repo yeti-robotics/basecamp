@@ -24,6 +24,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { z } from 'zod';
 import { authorizationLock } from '../access/authorization-lock.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import {
@@ -41,6 +42,9 @@ import { EventsService } from '../events/events.service.js';
 import { instant } from '../instant.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
+
+const reachCount = z.int().min(0).max(2147483647).nullable();
+const reachInput = z.strictObject({ peopleReached: reachCount, previous: reachCount });
 
 const creditedHours = sql<number>`coalesce(round(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 2), 0)::float8`;
 
@@ -74,6 +78,7 @@ export class OutreachService {
         scheduleId: events.outreach_schedule_id,
         isScheduleOverride: events.is_schedule_override,
         heldAt: events.held_at,
+        peopleReached: canManage ? events.people_reached : sql<null>`null`,
         impactNotes: canManage ? events.impact_notes : sql<null>`null`,
         seasonId: seasons.id,
         seasonName: seasons.name,
@@ -650,6 +655,35 @@ export class OutreachService {
         and(eq(outreachRegistrations.event_id, id), isNull(outreachRegistrations.withdrawn_at)),
       );
     return result?.count ?? 0;
+  }
+
+  saveReach(actorId: string, id: number, input: unknown) {
+    return this.transaction(async (tx, now) => {
+      await this.requireStaff(tx, actorId, now);
+      const parsed = reachInput.safeParse(input);
+      if (!parsed.success)
+        throw new BadRequestException('Enter a nonnegative whole number or clear the count');
+      const { peopleReached, previous } = parsed.data;
+      const [updated] = await tx
+        .update(events)
+        .set({ people_reached: peopleReached, updated_at: now })
+        .where(
+          and(
+            eq(events.id, id),
+            isNotNull(events.outreach_capacity),
+            isNull(events.outreach_program_id),
+            eq(events.status, 'scheduled'),
+            lte(events.ends_at, now),
+            previous === null ? isNull(events.people_reached) : eq(events.people_reached, previous),
+          ),
+        )
+        .returning({ peopleReached: events.people_reached });
+      if (!updated)
+        throw new ConflictException(
+          'Only completed standalone events can record reach. Reload to check for changes.',
+        );
+      return updated;
+    });
   }
 
   async opportunity(tx: Transaction, id: number) {

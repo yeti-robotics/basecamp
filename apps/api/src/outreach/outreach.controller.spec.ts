@@ -8,6 +8,7 @@ describe('OutreachController', () => {
   it('passes the actor into outreach operations', () => {
     const service = {
       list: vi.fn(),
+      saveReach: vi.fn(),
       save: vi.fn(),
       cancel: vi.fn(),
       register: vi.fn(),
@@ -29,6 +30,9 @@ describe('OutreachController', () => {
       reason: 'Verified attendance',
     };
     controller.list(session);
+    const reach = { previous: null, peopleReached: 37 };
+    controller.reach(session, 3, reach);
+    expect(service.saveReach).toHaveBeenCalledWith('actor', 3, reach);
     controller.create(session, input);
     controller.edit(session, 3, input);
     controller.cancel(session, 3);

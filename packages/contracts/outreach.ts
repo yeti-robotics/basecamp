@@ -10,6 +10,7 @@ export type OutreachOpportunity<Time = string> = Omit<
   scheduleId?: number | null;
   isScheduleOverride?: boolean;
   heldAt?: Time | null;
+  peopleReached?: number | null;
   impactNotes?: string | null;
   capacity: number;
   registrationClosesAt: Time;

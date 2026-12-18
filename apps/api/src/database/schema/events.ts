@@ -38,6 +38,7 @@ export const events = pgTable(
     outreach_schedule_id: integer('outreach_schedule_id'),
     original_starts_at: timestamp('original_starts_at', { withTimezone: true }),
     is_schedule_override: boolean('is_schedule_override').notNull().default(false),
+    people_reached: integer('people_reached'),
     impact_notes: text('impact_notes'),
     held_at: timestamp('held_at', { withTimezone: true }),
     outreach_capacity: integer('outreach_capacity'),
@@ -45,6 +46,11 @@ export const events = pgTable(
     supervisor_user_id: text('supervisor_user_id').references(() => user.id),
   },
   (table) => [
+    check(
+      'standalone_outreach_reach',
+      sql`${table.people_reached} IS NULL OR
+      (${table.people_reached} >= 0 AND ${table.outreach_capacity} IS NOT NULL AND ${table.outreach_program_id} IS NULL)`,
+    ),
     foreignKey({
       name: 'event_outreach_schedule_scope_fk',
       columns: [table.outreach_schedule_id, table.outreach_program_id, table.season_id],

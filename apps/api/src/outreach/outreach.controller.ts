@@ -41,6 +41,15 @@ export class OutreachController {
     return this.outreach.save(session.user.id, input, id);
   }
 
+  @Patch(':id/reach')
+  reach(
+    @Session() session: UserSession,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() input: unknown,
+  ) {
+    return this.outreach.saveReach(session.user.id, id, input);
+  }
+
   @Post(':id/cancel')
   cancel(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
     return this.outreach.cancel(session.user.id, id);

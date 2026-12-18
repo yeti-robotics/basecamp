@@ -93,6 +93,8 @@ A season has one default **requirement set**. When a Team Admin creates a season
 
 An **outreach opportunity** is a team calendar event with a supervising Mentor or Team Admin, a signup deadline, and a capacity. Active Students and Student Leaders can sign up before the deadline and withdraw before the event starts. Mentors and Team Admins can manage registrations until the start, including after the signup deadline. Capacity applies to staff and student signups. Basecamp retains cancelled events and their registrations for history.
 
+**People reached** measures the audience served. Mentors and Team Admins can record a whole number after a standalone event ends. Zero is a reported count. A blank means unknown. Outreach → Past totals completed standalone events for the current season and exports one row per event. The same visitor may count at several events. Programs keep their own reach figure.
+
 A **registration** reserves a spot. **Outreach credit** is recorded separately. After the event ends, staff can approve actual participation within the scheduled time window for someone with an active registration. Credit counts toward the member's season goal. Attendance history records who approved or corrected the credit and why. A registration alone earns zero hours. Approving the same actual times again keeps the existing credit. Correct approved hours through Outreach. Staff can export participation for earlier seasons. [Outreach workflows](e2e/workflows.spec.ts)
 
 ## Example dialogue

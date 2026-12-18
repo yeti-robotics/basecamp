@@ -25,6 +25,7 @@ import { useTeamTimeZone } from '@/lib/use-team-time-zone';
 import { OpportunityForm } from './OpportunityForm';
 import { Participants } from './Participants';
 import { useOutreachAction } from './queries';
+import { EventReach, StandaloneReach } from './StandaloneReach';
 import { SwapRequests } from './SwapRequests';
 
 const eventDayByZone = dateFormatterByZone('en-US', { day: 'numeric' });
@@ -195,6 +196,16 @@ export function OutreachDashboard({
               </div>
             )}
           </div>
+          {view.canManage &&
+            event.programId == null &&
+            event.status === 'scheduled' &&
+            Date.parse(event.endsAt) <= currentTime && (
+              <EventReach
+                key={event.peopleReached ?? 'unknown'}
+                event={event}
+                onChanged={() => router.refresh()}
+              />
+            )}
           <SwapRequests
             eventId={event.id}
             canRequest={canSwap && registered}
@@ -296,6 +307,9 @@ export function OutreachDashboard({
               value={value}
               className="mt-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
+              {value === 'past' && view.canManage && (
+                <StandaloneReach history={history} seasonId={view.seasonId} now={currentTime} />
+              )}
               {value === 'past' && !view.canManage && (
                 <h2 className="sr-only">Participation history</h2>
               )}

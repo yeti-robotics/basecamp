@@ -1501,6 +1501,32 @@ test('students use the Outreach page on mobile and staff export an approved part
 
   await page.getByRole('tab', { name: /Past/ }).click();
   const completed = page.getByRole('article').filter({ hasText: 'Outreach credit UI rehearsal' });
+  await completed.getByRole('button', { name: 'Record reach', exact: true }).click();
+  await completed.getByLabel('People reached').fill('125');
+  await completed.getByRole('button', { name: 'Save reach' }).click();
+  await expect(completed.getByText('125 people reached')).toBeVisible();
+  const { opportunities } = await (await page.request.get('/api/outreach')).json();
+  const stale = { data: { previous: null, peopleReached: 9 } };
+  for (const name of [
+    'Outreach credit UI rehearsal',
+    'Outreach UI opportunity',
+    'Ridgeview Robotics Club',
+  ]) {
+    const target = opportunities.find((item: { name: string }) => item.name === name);
+    const rejected = await page.request.patch(`/api/outreach/${target.id}/reach`, stale);
+    expect(rejected.status()).toBe(409);
+  }
+  await page.reload();
+  await page.getByRole('tab', { name: /Past/ }).click();
+  await completed.getByRole('button', { name: 'Edit reach', exact: true }).click();
+  await expect(completed.getByLabel('People reached')).toHaveValue('125');
+  const reachDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export standalone reach' }).click();
+  const reachCsv = await readFile(await (await reachDownload).path(), 'utf8');
+  expect(
+    reachCsv.split('\n').filter((line) => line.includes('Outreach credit UI rehearsal')),
+  ).toEqual([expect.stringContaining('"125"')]);
+  await completed.getByRole('button', { name: 'Cancel', exact: true }).click();
   await completed.getByRole('button', { name: 'Participants', exact: true }).click();
   await completed.getByRole('button', { name: 'Approve hours' }).click();
   await completed.getByLabel('Reason').fill('Verified the demo shift');
