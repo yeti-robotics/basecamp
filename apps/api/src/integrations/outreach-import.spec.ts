@@ -140,7 +140,7 @@ it.each([
   { ...base, credits: [{ ...base.credits[0], sourceIds: [source, source.toUpperCase()] }] },
   { ...base, credits: [...base.credits, ...base.credits] },
   { ...base, credits: [...base.credits, { ...base.credits[0], discordId: otherStudent }] },
-])('rejects malformed payloads and duplicate sources or students before writes', async (input) => {
+])('rejects malformed payloads and duplicate sources or members before writes', async (input) => {
   const { tx, execute, insert } = setup();
   await expect(importEvent(tx, client, input)).rejects.toMatchObject({ status: 400 });
   expect(execute).not.toHaveBeenCalled();
@@ -321,7 +321,7 @@ it('rejects out-of-season dates, unknown programs and unresolved members', async
     'Unknown or inactive program',
   );
   rows(account).length = 0;
-  await expect(importEvent(tx, client, base)).rejects.toThrow('Check student mappings');
+  await expect(importEvent(tx, client, base)).rejects.toThrow('Check member mappings');
   expect(rows(events)).toHaveLength(0);
 });
 
@@ -337,7 +337,7 @@ it('lists the current season and active programs and only resolves requested Dis
   await expect(resolve(tx, { discordIds: [] })).resolves.toEqual({ matched: [] });
   await expect(resolve(tx, { discordIds: [123] })).rejects.toMatchObject({ status: 400 });
   rows(account).push({ id: student, uid: 'conflict' });
-  await expect(resolve(tx, { discordIds: [student] })).rejects.toThrow('Ambiguous student link');
+  await expect(resolve(tx, { discordIds: [student] })).rejects.toThrow('Ambiguous member link');
   rows(seasons).length = 0;
   await expect(catalog(tx)).rejects.toThrow('Expected one active season');
 });

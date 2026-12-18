@@ -34,7 +34,10 @@ test('machine import scopes, ownership, retries, corrections, rotation and revoc
   const headers = auth(client.token);
   const limited = await create(['outreach:read']);
   const discordId = '100000000000000987';
+  const mentorId = '100000000000000002';
+  const adminId = '100000000000000005';
   const credit = { discordId, sourceIds: [randomUUID(), randomUUID()], seconds: 14400 };
+  const mentorCredit = { discordId: mentorId, sourceIds: [randomUUID()], seconds: 7200 };
   const event = {
     day: new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10),
     externalId: randomUUID(),
@@ -42,7 +45,7 @@ test('machine import scopes, ownership, retries, corrections, rotation and revoc
     category: 'Community',
     programId: null,
     engagements: 0,
-    credits: [credit],
+    credits: [credit, mentorCredit],
   };
   const put = (data: unknown, token = client.token) =>
     request.put(`${api}/outreach`, { headers: auth(token), data });
@@ -50,9 +53,10 @@ test('machine import scopes, ownership, retries, corrections, rotation and revoc
   expect((await put(event, limited.token)).status()).toBe(403);
   const resolved = await request.post(`${api}/resolve`, {
     headers,
-    data: { discordIds: [discordId, '100000000000000005'] },
+    data: { discordIds: [discordId, mentorId, adminId, '100000000000001000'] },
   });
-  expect(await resolved.json()).toEqual({ matched: [discordId] });
+  expect(resolved.status()).toBe(201);
+  expect((await resolved.json()).matched.sort()).toEqual([discordId, mentorId, adminId].sort());
   const cat = await request.get(`${api}/catalog`, { headers });
   expect(cat.ok()).toBe(true);
   expect((await put({ ...event, credits: [credit, credit] })).status()).toBe(400);
@@ -76,13 +80,16 @@ test('machine import scopes, ownership, retries, corrections, rotation and revoc
     events: [
       {
         ...correction,
-        credits: [{ ...correction.credits[0], sourceIds: [...credit.sourceIds].sort() }],
+        credits: [
+          { ...correction.credits[0], sourceIds: [...credit.sourceIds].sort() },
+          mentorCredit,
+        ],
       },
     ],
   });
   const report = {
     status: 'warning',
-    credits: 1,
+    credits: 2,
     pending: 2,
     warnings: 1,
     message: 'Review changed rows',

@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { ImportedEvent } from '@repo/contracts/integrations';
-import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { authorizationLock } from '../access/authorization-lock.js';
-import { activeStudent } from '../attendance/eligibility.js';
+import { activeMembership } from '../attendance/eligibility.js';
 import {
   account,
   attendance,
@@ -47,14 +47,14 @@ export function parseEvent(input: unknown): ImportedEvent {
   const result = eventInput.safeParse(input);
   if (!result.success)
     throw new BadRequestException(
-      'Check the event fields, student identifiers and credit durations',
+      'Check the event fields, member identifiers and credit durations',
     );
-  const students = new Set<string>(),
+  const members = new Set<string>(),
     sources = new Set<string>();
   for (const credit of result.data.credits) {
-    if (students.has(credit.discordId))
-      throw new BadRequestException('Aggregate each student into a single credit');
-    students.add(credit.discordId);
+    if (members.has(credit.discordId))
+      throw new BadRequestException('Aggregate each member into a single credit');
+    members.add(credit.discordId);
     credit.sourceIds = credit.sourceIds.map((id) => id.toLowerCase()).sort();
     for (const id of credit.sourceIds) {
       if (sources.has(id)) throw new BadRequestException('Duplicate source ID');
@@ -81,7 +81,7 @@ export async function catalog(tx: Tx) {
     .where(eq(outreachPrograms.status, 'active'));
   return { ...season, programs };
 }
-async function students(tx: Tx, seasonId: number, ids: string[]) {
+async function members(tx: Tx, seasonId: number, ids: string[]) {
   const links = new Map<string, string>();
   if (!ids.length) return links;
   const rows = await tx
@@ -93,11 +93,12 @@ async function students(tx: Tx, seasonId: number, ids: string[]) {
       and(
         eq(account.providerId, 'discord'),
         inArray(account.accountId, ids),
-        activeStudent(seasonId, new Date()),
+        activeMembership(seasonId, new Date()),
+        or(isNull(user.banned), eq(user.banned, false)),
       ),
     );
   for (const row of rows) {
-    if (links.has(row.id)) throw new ConflictException('Ambiguous student link');
+    if (links.has(row.id)) throw new ConflictException('Ambiguous member link');
     links.set(row.id, row.uid);
   }
   return links;
@@ -106,7 +107,7 @@ export async function resolve(tx: Tx, input: unknown) {
   const parsed = z.strictObject({ discordIds: z.array(discordId).max(1000) }).safeParse(input);
   if (!parsed.success) throw new BadRequestException('Invalid Discord IDs');
   const { seasonId } = await current(tx);
-  return { matched: [...(await students(tx, seasonId, parsed.data.discordIds)).keys()] };
+  return { matched: [...(await members(tx, seasonId, parsed.data.discordIds)).keys()] };
 }
 export async function readEvents(tx: Tx, client: Client) {
   const { seasonId, timeZone } = await current(tx);
@@ -295,13 +296,13 @@ export async function importEvent(tx: Tx, client: Client, body: unknown) {
       .where(and(eq(outreachPrograms.id, input.programId), eq(outreachPrograms.status, 'active')));
     if (!program) throw new ConflictException('Unknown or inactive program');
   }
-  const links = await students(
+  const links = await members(
     tx,
     season.seasonId,
     input.credits.map((c) => c.discordId),
   );
   if (links.size !== input.credits.length || new Set(links.values()).size !== links.size)
-    throw new ConflictException('Check student mappings');
+    throw new ConflictException('Check member mappings');
   const credits = new Map((old?.credits ?? []).map((c) => [c.discordId, c]));
   if (old && old.day !== input.day && old.credits.some((c) => !links.has(c.discordId)))
     throw new ConflictException('Include every credit when changing date');
