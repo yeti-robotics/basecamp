@@ -194,7 +194,9 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
   await google.click();
   await expect(page).toHaveURL('/settings/google');
   await expect(page.getByRole('heading', { name: 'Google Sheets', exact: true })).toBeVisible();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   const originalSheets = await sheets();
   await page.getByLabel('Spreadsheet URL').fill(spreadsheetUrl);
   await page.getByLabel('Service account JSON').setInputFiles({
@@ -266,9 +268,13 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   expect(await sheets()).toEqual(afterHistorical);
 });
 
