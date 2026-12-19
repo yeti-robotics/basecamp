@@ -121,6 +121,10 @@ createServer(async (request, response) => {
           seasonId: null,
         });
     }
+    if (path === '/api/attendance/overview' && cookies.includes('malformed-overview=true')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      return response.end('{');
+    }
     const seasonId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('seasonId');
     if (path === '/api/roster/view' && seasonId === '99') return json(404, null);
     if (path === '/api/roster/view' && seasonId === '1') {

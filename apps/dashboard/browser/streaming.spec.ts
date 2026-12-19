@@ -230,6 +230,17 @@ for (const [route, path, interval, control] of [
   });
 }
 
+test('keeps dashboard check-in usable when the overview response is malformed', async ({
+  page,
+  context,
+}) => {
+  await setup(context, { 'malformed-overview': 'true' });
+  await page.goto('/');
+  await expect(page.locator('#facility-code')).toBeEditable();
+  await page.locator('#facility-code').fill('1234');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+});
+
 test('retries the requested historical roster after a server failure', async ({
   page,
   context,
