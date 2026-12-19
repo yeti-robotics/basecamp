@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadCsv, escapeCsvCell, toCsv } from './csv';
 
 // Verify that individual CSV cells are correctly formatted.
@@ -139,21 +140,21 @@ describe('downloadCsv', () => {
 
   beforeEach(() => {
     // Fake timers let us test delayed URL cleanup immediately.
-    jest.useFakeTimers();
+    vi.useFakeTimers();
 
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
-      value: jest.fn(() => 'blob:test-csv'),
+      value: vi.fn(() => 'blob:test-csv'),
     });
 
     Object.defineProperty(URL, 'revokeObjectURL', {
       configurable: true,
-      value: jest.fn(),
+      value: vi.fn(),
     });
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
 
     // Restore browser methods to avoid affecting other tests.
     if (originalCreate) {
@@ -168,12 +169,12 @@ describe('downloadCsv', () => {
       Reflect.deleteProperty(URL, 'revokeObjectURL');
     }
 
-    jest.clearAllTimers();
-    jest.useRealTimers();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it('creates a downloadable file', () => {
-    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     downloadCsv('roster.csv', '"Name"\r\n"Alex"');
 
@@ -182,7 +183,7 @@ describe('downloadCsv', () => {
   });
 
   it('uses the correct filename and temporary URL', () => {
-    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
       expect(this.download).toBe('attendance-records.csv');
@@ -196,14 +197,14 @@ describe('downloadCsv', () => {
   });
 
   it('creates a UTF-8 CSV blob with a byte-order mark', () => {
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const content = '"Name"\r\n"Alex"';
 
     downloadCsv('roster.csv', content);
 
-    const createObjectURL = URL.createObjectURL as jest.Mock;
-    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0];
+    if (!(blob instanceof Blob)) throw new Error('Expected a CSV blob');
 
     expect(blob.type).toBe('text/csv;charset=utf-8;');
 
@@ -213,7 +214,7 @@ describe('downloadCsv', () => {
   });
 
   it('removes the temporary download link', () => {
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     downloadCsv('roster.csv', '"Name"\r\n"Alex"');
 
@@ -221,21 +222,21 @@ describe('downloadCsv', () => {
   });
 
   it('releases the temporary URL after the download begins', () => {
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     downloadCsv('roster.csv', '"Name"\r\n"Alex"');
 
     // The URL should remain available while the download starts.
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1000);
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-csv');
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it('cleans up resources even when the download fails', () => {
-    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
       throw new Error('Download failed');
     });
 
@@ -245,7 +246,7 @@ describe('downloadCsv', () => {
 
     expect(document.querySelector('a[download="roster.csv"]')).toBeNull();
 
-    jest.runAllTimers();
+    vi.runAllTimers();
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-csv');
   });

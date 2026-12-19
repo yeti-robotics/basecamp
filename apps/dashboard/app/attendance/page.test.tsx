@@ -1,26 +1,29 @@
-import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+vi.mock('@/lib/team-time-zone-server', () => ({ getTeamTimeZone: async () => 'America/Chicago' }));
+
+import { act, fireEvent, screen } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { renderDashboard } from '@/src/render-dashboard';
 import { getAttendanceRecords } from '../../lib/attendance-records';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
-import { getMemberProfile, getRosterView } from '../../lib/roster';
+import { getActiveRosterMembers, getMemberProfile } from '../../lib/roster';
 import AttendancePage from './page';
 
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/attendance-records', () => ({
-  ...jest.requireActual('../../lib/attendance-records'),
-  getAttendanceRecords: jest.fn(),
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/attendance-records', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/attendance-records')>()),
+  getAttendanceRecords: vi.fn(),
 }));
-jest.mock('../../lib/events', () => ({ getEvents: jest.fn() }));
-jest.mock('../../lib/roster', () => ({
-  getRosterView: jest.fn(),
-  getMemberProfile: jest.fn(),
+vi.mock('../../lib/events', () => ({ getEvents: vi.fn() }));
+vi.mock('../../lib/roster', () => ({
+  getActiveRosterMembers: vi.fn(),
+  getMemberProfile: vi.fn(),
 }));
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(() => {
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(() => {
     throw new Error('NEXT_REDIRECT');
   }),
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 import { redirect } from 'next/navigation';
@@ -57,26 +60,30 @@ function searchParams(params: Record<string, string | string[]> = {}) {
   return Promise.resolve(params) as never;
 }
 
+async function renderPage(params: Record<string, string | string[]> = {}) {
+  const page = await AttendancePage({ searchParams: searchParams(params) });
+  await act(async () => {
+    renderDashboard(page);
+  });
+}
+
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue(session);
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue(session);
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Mia Mentor',
-    preferredName: 'Mia',
+    preferredName: 'Mia Mentor',
   });
-  (getAttendanceRecords as jest.Mock).mockResolvedValue({ records: [record], truncated: false });
-  (getEvents as jest.Mock).mockResolvedValue([]);
-  (getRosterView as jest.Mock).mockResolvedValue({
-    members: [
-      member('student-2', 'Grace Hopper'),
-      member('student-1', 'Ada Lovelace'),
-      member('student-3', 'Removed Member', 'removed'),
-    ],
-  });
+  (getAttendanceRecords as Mock).mockResolvedValue({ records: [record], truncated: false });
+  (getEvents as Mock).mockResolvedValue([]);
+  (getActiveRosterMembers as Mock).mockResolvedValue([
+    member('student-2', 'Grace Hopper'),
+    member('student-1', 'Ada Lovelace'),
+  ]);
 });
 
 it('redirects to sign-in without a session', async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  (getSession as Mock).mockResolvedValue(null);
 
   await expect(AttendancePage({ searchParams: searchParams() })).rejects.toThrow('NEXT_REDIRECT');
   expect(redirect).toHaveBeenCalledWith('/auth');
@@ -85,72 +92,71 @@ it('redirects to sign-in without a session', async () => {
 });
 
 it('sends members without a preferred name to onboarding', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Mia Mentor', preferredName: null });
+  (getMemberProfile as Mock).mockResolvedValue({ name: 'Mia Mentor', preferredName: null });
 
   await expect(AttendancePage({ searchParams: searchParams() })).rejects.toThrow('NEXT_REDIRECT');
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getAttendanceRecords).not.toHaveBeenCalled();
 });
 
 it('loads records for the search filters and offers active members to add', async () => {
-  render(
-    await AttendancePage({
-      searchParams: searchParams({ q: 'ada', from: '2026-11-01', status: ['excused', 'manual'] }),
-    }),
-  );
+  await renderPage({ q: 'ada', from: '2026-11-01', status: ['excused', 'manual'] });
 
-  expect(getAttendanceRecords).toHaveBeenCalledWith({
-    q: 'ada',
-    from: '2026-11-01',
-    to: undefined,
-    status: undefined,
-  });
+  expect(getAttendanceRecords).toHaveBeenCalledWith(
+    {
+      q: 'ada',
+      from: '2026-11-01',
+      to: undefined,
+      status: undefined,
+    },
+    'America/Chicago',
+  );
   expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
-  expect(screen.getByText('2.25')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
+  expect(screen.getByText('2h 15m')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
   const memberOptions = screen.getAllByRole('option').map((option) => option.textContent);
   expect(memberOptions).toEqual(['Ada Lovelace', 'Grace Hopper']);
 });
 
-it('identifies members by preferred and Discord names when adding a record', async () => {
-  (getRosterView as jest.Mock).mockResolvedValue({
-    members: [{ ...member('student-1', 'Ada Lovelace'), preferredName: 'Sam Rivers' }],
-  });
+it('shows the configured name without the Discord handle when adding a record', async () => {
+  (getActiveRosterMembers as Mock).mockResolvedValue([
+    { ...member('student-1', 'sam_123'), preferredName: 'Sam Rivers' },
+  ]);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add record' }));
+  await renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add record' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Member' }));
 
-  expect(
-    screen.getByRole('option', { name: 'Sam Rivers (Discord: Ada Lovelace)' }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Sam Rivers' })).toBeInTheDocument();
 });
 
 it('tells members without mentor access where their own hours are', async () => {
-  (getAttendanceRecords as jest.Mock).mockResolvedValue('forbidden');
+  (getAttendanceRecords as Mock).mockResolvedValue('forbidden');
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Attendance management is for mentors')).toBeInTheDocument();
-  expect(getRosterView).not.toHaveBeenCalled();
+  expect(getActiveRosterMembers).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
 });
 
 it('disables adding records when the roster cannot be loaded', async () => {
-  (getRosterView as jest.Mock).mockResolvedValue(null);
-  (getEvents as jest.Mock).mockResolvedValue(null);
+  (getActiveRosterMembers as Mock).mockResolvedValue(null);
+  (getEvents as Mock).mockResolvedValue(null);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Add record' })).toBeDisabled();
+  expect(await screen.findByText(/Editor options unavailable/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Edit record/ })).not.toBeInTheDocument();
 });
 
 it('explains when attendance could not be loaded', async () => {
-  (getAttendanceRecords as jest.Mock).mockResolvedValue(null);
+  (getAttendanceRecords as Mock).mockResolvedValue(null);
 
-  render(await AttendancePage({ searchParams: searchParams() }));
+  await renderPage();
 
   expect(screen.getByText('Attendance could not be loaded')).toBeInTheDocument();
   expect(screen.getByText('Reload the page to try again.')).toBeInTheDocument();

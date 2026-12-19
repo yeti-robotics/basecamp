@@ -106,6 +106,160 @@
       "when": 1796083610359,
       "tag": "0014_outreach_credit_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797026139036,
+      "tag": "0015_member_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797041246971,
+      "tag": "0016_optional_outreach_supervisor",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797055134809,
+      "tag": "0017_absence_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797055867584,
+      "tag": "0018_outreach_swaps",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797057266464,
+      "tag": "0019_outreach_programs",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797101111461,
+      "tag": "0020_outreach_program_swap_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797102160561,
+      "tag": "0021_season_names_from_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797103658076,
+      "tag": "0022_competition_requirements",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797105861050,
+      "tag": "0023_attendance_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797111813635,
+      "tag": "0024_utc_instants",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797112093436,
+      "tag": "0025_event_time_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797115684722,
+      "tag": "0026_admission",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797116601972,
+      "tag": "0027_guild_denials",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797116959881,
+      "tag": "0028_discord_server",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797117209411,
+      "tag": "0029_discord_oauth",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797120894847,
+      "tag": "0030_team_time_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797134437152,
+      "tag": "0031_attendance_seed",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797196502554,
+      "tag": "0032_google_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797200269337,
+      "tag": "0033_duration_credit",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797366993381,
+      "tag": "0034_team_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797370813671,
+      "tag": "0035_branding_bytea",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797457278618,
+      "tag": "0036_attendance_credit_rules",
+      "breakpoints": true
     }
   ]
 }

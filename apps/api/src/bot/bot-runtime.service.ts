@@ -6,21 +6,12 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { type BotConnectionState, type BotStatus, botStartupMessages } from '@repo/contracts/bot';
 import { ActivityType, Client, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
 import { BotTokenCipher } from './bot-token-cipher.js';
-
-export type BotConnectionState = 'off' | 'connecting' | 'connected' | 'failed';
-
-export interface BotStatus {
-  desiredEnabled: boolean;
-  tokenConfigured: boolean;
-  connection: BotConnectionState;
-  statusMessage: string;
-  message?: string;
-}
 
 function discordFailureMessage(error: unknown, developmentGuildId?: string): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -28,14 +19,14 @@ function discordFailureMessage(error: unknown, developmentGuildId?: string): str
 
   if (code === 50001 || code === 50013 || code === 10004) {
     return developmentGuildId
-      ? 'Discord could not register commands in the development guild. Check DISCORD_DEVELOPMENT_GUILD_ID and the bot installation permissions.'
-      : 'Discord could not register commands. Check the bot installation permissions.';
+      ? botStartupMessages.developmentGuild
+      : botStartupMessages.registration;
   }
   if (code === 'TokenInvalid' || code === 'TOKEN_INVALID' || status === 401) {
-    return 'Discord rejected the saved bot token. Replace it in Settings and retry.';
+    return botStartupMessages.token;
   }
   if (status === 429) {
-    return 'Discord is rate limiting the bot. Wait a few minutes, then retry.';
+    return botStartupMessages.rateLimit;
   }
   if (
     code === 'ETIMEDOUT' ||
@@ -43,9 +34,9 @@ function discordFailureMessage(error: unknown, developmentGuildId?: string): str
     code === 'ENOTFOUND' ||
     code === 'EAI_AGAIN'
   ) {
-    return 'Discord could not be reached. Check the network and retry.';
+    return botStartupMessages.network;
   }
-  return 'Discord bot connection failed. Check the token and configuration, then retry.';
+  return botStartupMessages.unknown;
 }
 
 @Injectable()
@@ -234,13 +225,10 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     let token: string;
     try {
       token = this.cipher.decrypt(ciphertext);
-    } catch (error) {
+    } catch {
       this.startup = null;
       this.connection = 'failed';
-      this.message =
-        error instanceof Error && error.message.includes('BOT_SETTINGS_ENCRYPTION_KEY')
-          ? 'Configure BOT_SETTINGS_ENCRYPTION_KEY to use the Discord bot'
-          : 'The saved Discord bot token could not be decrypted';
+      this.message = 'The saved Discord bot token could not be decrypted';
       return;
     }
 

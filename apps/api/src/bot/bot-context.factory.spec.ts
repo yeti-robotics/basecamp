@@ -17,14 +17,16 @@ describe('BotContextFactory', () => {
   const login = vi.fn();
   const close = vi.fn();
   const client = Object.assign(new EventEmitter(), { login });
-  const context = { get: vi.fn(() => client), close };
+  const context = {
+    get: vi.fn((token: unknown) => (token === Client ? client : undefined)),
+    close,
+  };
   let factory: BotContextFactory;
 
   beforeEach(() => {
     vi.clearAllMocks();
     login.mockResolvedValue('token');
     close.mockResolvedValue(undefined);
-    context.get.mockImplementation((token) => (token === Client ? client : undefined));
     vi.mocked(NestFactory.createApplicationContext).mockResolvedValue(context as never);
     factory = new BotContextFactory();
   });

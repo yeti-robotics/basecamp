@@ -3,6 +3,10 @@ packages:
   - "packages/*"
   - "e2e"
 
+catalog:
+  "@better-auth/drizzle-adapter": ^1.7.30
+  better-auth: ^1.7.30
+
 # Allow required native tooling; skip necord's donation message script.
 allowBuilds:
   "@swc/core": true

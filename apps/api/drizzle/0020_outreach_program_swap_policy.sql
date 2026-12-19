@@ -1,0 +1,1 @@
+ALTER TABLE "outreach_programs" ADD COLUMN "allow_swaps" boolean DEFAULT true NOT NULL;

@@ -1,31 +1,11 @@
-import { headers } from 'next/headers';
+import type { TeamEvent } from '@repo/contracts/events';
+import { apiFetch } from './api-server';
 
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000';
-
-export interface TeamEvent {
-  id: number;
-  seasonId: number;
-  seasonName: string;
-  name: string;
-  description: string | null;
-  location: string;
-  startsAt: string;
-  endsAt: string;
-  eventType: 'meeting' | 'extra_meeting' | 'outreach' | 'other';
-  hourCategory: 'meeting' | 'outreach' | 'none';
-  status: 'scheduled' | 'cancelled';
-  managedOutreach?: boolean;
-}
+export type { TeamEvent } from '@repo/contracts/events';
 
 export async function getEvents(): Promise<TeamEvent[] | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-
   try {
-    const response = await fetch(`${apiInternalUrl}/api/events`, {
-      headers: { cookie },
-      cache: 'no-store',
-    });
+    const response = await apiFetch('/api/events');
     if (!response.ok) return null;
     return (await response.json()) as TeamEvent[];
   } catch (error) {

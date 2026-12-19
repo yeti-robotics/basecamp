@@ -10,30 +10,30 @@ function executionContext(request: object) {
 }
 
 describe('TeamAdminGuard', () => {
-  const accessFor = vi.fn();
-  const guard = new TeamAdminGuard({ accessFor } as unknown as SeasonAuthorizationService);
+  const allows = vi.fn();
+  const guard = new TeamAdminGuard({ allows } as unknown as SeasonAuthorizationService);
 
   beforeEach(() => vi.clearAllMocks());
 
-  it('requires the identity attached by SessionGuard', async () => {
+  it('requires the identity attached by Better Auth', async () => {
     await expect(guard.canActivate(executionContext({}))).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
-    expect(accessFor).not.toHaveBeenCalled();
+    expect(allows).not.toHaveBeenCalled();
   });
 
   it('rejects users without effective Team Admin access', async () => {
-    accessFor.mockResolvedValue({ canManage: false, canView: true, canBootstrap: false });
+    allows.mockResolvedValue(false);
     await expect(
-      guard.canActivate(executionContext({ authUserId: 'member-1' })),
+      guard.canActivate(executionContext({ session: { user: { id: 'member-1' } } })),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(accessFor).toHaveBeenCalledWith('member-1');
+    expect(allows).toHaveBeenCalledWith('member-1', 'team.manage');
   });
 
   it('allows an effective active Team Admin', async () => {
-    accessFor.mockResolvedValue({ canManage: true, canView: true, canBootstrap: false });
-    await expect(guard.canActivate(executionContext({ authUserId: 'admin-1' }))).resolves.toBe(
-      true,
-    );
+    allows.mockResolvedValue(true);
+    await expect(
+      guard.canActivate(executionContext({ session: { user: { id: 'admin-1' } } })),
+    ).resolves.toBe(true);
   });
 });

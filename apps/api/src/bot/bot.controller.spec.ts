@@ -26,15 +26,10 @@ describe('BotController', () => {
       }),
     } as unknown as BotRuntimeService;
     const controller = new BotController(runtime);
-    const tokenResponse = { setHeader: vi.fn() };
-    const enabledResponse = { setHeader: vi.fn() };
-
-    await expect(
-      controller.setToken({ token: 'secret-token' }, tokenResponse as never),
-    ).resolves.toEqual(status);
-    await expect(
-      controller.setEnabled({ enabled: false }, enabledResponse as never),
-    ).resolves.toEqual(status);
+    const tokenResponse = await controller.setToken({ token: 'secret-token' });
+    const enabledResponse = await controller.setEnabled({ enabled: false });
+    expect(tokenResponse).toEqual(status);
+    expect(enabledResponse).toEqual(status);
     expect(runtime.replaceToken).toHaveBeenCalledWith('secret-token');
     expect(runtime.setEnabled).toHaveBeenCalledWith(false);
     await expect(

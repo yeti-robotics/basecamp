@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeDisplay } from './CodeDisplay';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -7,34 +8,36 @@ const expiresAt = startMs + 43_200_000;
 
 describe('facility code display', () => {
   beforeEach(() => {
-    jest.useFakeTimers().setSystemTime(new Date(startMs));
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }).setSystemTime(startMs);
   });
 
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('rotates a four-digit code locally and clears it when the session expires', async () => {
-    const onExpired = jest.fn();
-    const fetchMock = jest.fn();
+    const onExpired = vi.fn();
+    const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as typeof fetch;
 
     render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />);
     expect(await screen.findByText('0489')).toBeInTheDocument();
-    expect(screen.getByText('Facility attendance').parentElement).toHaveTextContent(
-      'Enter this code under Facility attendance on the Basecamp dashboard.',
-    );
-
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 30s');
     await act(async () => {
-      jest.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(29_000);
     });
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 1s');
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByRole('timer')).toHaveTextContent('New code in 30s');
     expect(await screen.findByText('3154')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    jest.setSystemTime(new Date(expiresAt));
+    vi.setSystemTime(new Date(expiresAt));
     await act(async () => {
-      jest.advanceTimersByTime(250);
+      vi.advanceTimersByTime(250);
     });
     expect(screen.queryByText('3154')).not.toBeInTheDocument();
     expect(onExpired).toHaveBeenCalledTimes(1);
