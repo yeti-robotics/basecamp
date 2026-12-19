@@ -1072,39 +1072,45 @@ test('event writes share validation and the calendar lists managed outreach', as
   const create = await page.request.post(endpoint, { ...writeOrigin, data: input });
   expect(create.status(), await create.text()).toBe(201);
   const event = await create.json();
-  expect(event).toMatchObject({
-    name: 'Event validation rehearsal',
-    description: 'Temporary notes',
-    startsAt: '2026-11-10T21:00:00.000Z',
-    endsAt: '2026-11-10T23:00:00.000Z',
-  });
+  try {
+    expect(event).toMatchObject({
+      name: 'Event validation rehearsal',
+      description: 'Temporary notes',
+      startsAt: '2026-11-10T21:00:00.000Z',
+      endsAt: '2026-11-10T23:00:00.000Z',
+    });
 
-  const patch = (id: number, data: object) =>
-    page.request.patch(`${endpoint}/${id}`, { ...writeOrigin, data });
-  const invalidLocation = await patch(event.id, { location: ' ' });
-  expect(invalidLocation.status()).toBe(400);
-  expect(await invalidLocation.json()).toMatchObject({ message: 'Location is required' });
-  const invalidEnd = await patch(event.id, { endsAt: event.startsAt });
-  expect(invalidEnd.status()).toBe(400);
-  expect(await invalidEnd.json()).toMatchObject({ message: 'End time must be after start time' });
-  expect((await patch(outreach.id, { description: null })).status()).toBe(403);
+    const patch = (id: number, data: object) =>
+      page.request.patch(`${endpoint}/${id}`, { ...writeOrigin, data });
+    const invalidLocation = await patch(event.id, { location: ' ' });
+    expect(invalidLocation.status()).toBe(400);
+    expect(await invalidLocation.json()).toMatchObject({ message: 'Location is required' });
+    const invalidEnd = await patch(event.id, { endsAt: event.startsAt });
+    expect(invalidEnd.status()).toBe(400);
+    expect(await invalidEnd.json()).toMatchObject({ message: 'End time must be after start time' });
+    expect((await patch(outreach.id, { description: null })).status()).toBe(403);
 
-  const update = await patch(event.id, { description: null });
-  expect(update.ok(), await update.text()).toBe(true);
-  expect(await update.json()).toMatchObject({
-    name: event.name,
-    description: null,
-    location: event.location,
-    startsAt: event.startsAt,
-    endsAt: event.endsAt,
-  });
+    const update = await patch(event.id, { description: null });
+    expect(update.ok(), await update.text()).toBe(true);
+    expect(await update.json()).toMatchObject({
+      name: event.name,
+      description: null,
+      location: event.location,
+      startsAt: event.startsAt,
+      endsAt: event.endsAt,
+    });
 
-  await page.reload();
-  await page.getByRole('button', { name: 'List', exact: true }).click();
-  await expect(page.getByText(event.name, { exact: true })).toBeVisible();
-  const outreachCard = page.locator('[data-slot=card]').filter({ hasText: outreach.name });
-  await expect(outreachCard.getByRole('link', { name: 'View in Outreach' })).toBeVisible();
-  await expect(outreachCard.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await expect(page.getByText(event.name, { exact: true })).toBeVisible();
+    const outreachCard = page.locator('[data-slot=card]').filter({ hasText: outreach.name });
+    await expect(outreachCard.getByRole('link', { name: 'View in Outreach' })).toBeVisible();
+    await expect(outreachCard.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  } finally {
+    // Remove the rehearsal meeting so it cannot change later attendance targets.
+    const removal = await page.request.delete(`${endpoint}/${event.id}`, writeOrigin);
+    expect(removal.ok(), await removal.text()).toBe(true);
+  }
 });
 
 test('meeting removal protects existing attendance', async ({ page }) => {
