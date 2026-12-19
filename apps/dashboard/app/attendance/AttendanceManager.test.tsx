@@ -609,3 +609,83 @@ it('cancels history when switching records and ignores late errors after a newer
   expect(screen.queryByText('Late failure')).not.toBeInTheDocument();
   expect(screen.getByText('No changes have been made to this record.')).toBeVisible();
 });
+
+it('keeps the selected record’s history when two successful responses arrive out of order', async () => {
+  let resolveFirst!: (response: Response) => void;
+  let resolveSecond!: (response: Response) => void;
+  const first = new Promise<Response>((resolve) => {
+    resolveFirst = resolve;
+  });
+  const second = new Promise<Response>((resolve) => {
+    resolveSecond = resolve;
+  });
+  const fetch = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+  global.fetch = fetch;
+  const entry = {
+    action: 'record_updated',
+    actorName: 'Mia Mentor',
+    before: null,
+    after: null,
+    createdAt: '2026-11-08T15:00:00.000Z',
+  };
+  await renderManager();
+
+  await rowAction('Ada Lovelace', 'History');
+  await rowAction('Grace Hopper', 'History');
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/attendance/records/1/history',
+    '/api/attendance/records/2/history',
+  ]);
+
+  resolveSecond(Response.json([{ ...entry, id: 2, reason: 'Corrected Grace’s checkout' }]));
+  expect(await screen.findByText('Reason: Corrected Grace’s checkout')).toBeVisible();
+
+  await act(async () => {
+    resolveFirst(Response.json([{ ...entry, id: 1, reason: 'Corrected Ada’s checkout' }]));
+    await first;
+  });
+  expect(screen.getByText('Reason: Corrected Grace’s checkout')).toBeVisible();
+  expect(screen.queryByText('Reason: Corrected Ada’s checkout')).not.toBeInTheDocument();
+});
+
+it('fetches fresh history when reopening the edited record', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse([]))
+    .mockResolvedValueOnce(jsonResponse({}))
+    .mockResolvedValueOnce(
+      jsonResponse([
+        {
+          id: 1,
+          action: 'record_updated',
+          actorName: 'Mia Mentor',
+          before: null,
+          after: null,
+          reason: 'Verified checkout time',
+          createdAt: '2026-11-08T15:00:00.000Z',
+        },
+      ]),
+    );
+  global.fetch = fetch;
+  await renderManager();
+
+  await rowAction('Grace Hopper', 'History');
+  expect(await screen.findByText('No changes have been made to this record.')).toBeVisible();
+
+  await rowAction('Grace Hopper', 'Edit');
+  enterDateTime('End', '19:30');
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Verified checkout time' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
+  expect(screen.queryByText('No changes have been made to this record.')).not.toBeInTheDocument();
+
+  await rowAction('Grace Hopper', 'History');
+  expect(await screen.findByText('Reason: Verified checkout time')).toBeVisible();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/attendance/records/2/history',
+    '/api/attendance/records/2',
+    '/api/attendance/records/2/history',
+  ]);
+});
