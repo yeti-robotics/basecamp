@@ -121,6 +121,24 @@ createServer(async (request, response) => {
           seasonId: null,
         });
     }
+    const seasonId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('seasonId');
+    if (path === '/api/roster/view' && seasonId === '99') return json(404, null);
+    if (path === '/api/roster/view' && seasonId === '1') {
+      if (log.filter((entry) => entry.path === path).length === 1) return json(503, null);
+      return json(200, {
+        season: {
+          id: 1,
+          name: '2024–25',
+          startsOn: '2024-05-15',
+          endsOn: '2025-05-14',
+          readOnly: true,
+        },
+        members: [],
+        canManage: true,
+        seasons: [],
+        selectedSeasonId: 1,
+      });
+    }
     if (path === '/api/auth/get-session' && cookies.includes('impersonating=true')) {
       return json(200, { user, session: { id: 'stream-test', impersonatedBy: 'staff' } });
     }

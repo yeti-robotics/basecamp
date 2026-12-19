@@ -230,6 +230,44 @@ for (const [route, path, interval, control] of [
   });
 }
 
+test('retries the requested historical roster after a server failure', async ({
+  page,
+  context,
+}) => {
+  await setup(context);
+
+  await page.goto('/roster?seasonId=1');
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
+
+  const retry = page.waitForRequest(
+    (request) => request.isNavigationRequest() && new URL(request.url()).search === '?seasonId=1',
+  );
+  await page.getByRole('button', { name: 'Reload roster' }).click();
+  await retry;
+  await expect(page).toHaveURL('/roster?seasonId=1');
+  await expect(page.getByText("That season's roster could not be loaded")).toHaveCount(0);
+  await expect(
+    page.getByText('Past season · admins can correct historical assignments'),
+  ).toBeVisible();
+  expect((await timings(context)).filter(({ path }) => path === '/api/roster/view')).toHaveLength(
+    2,
+  );
+});
+
+test('shows an error instead of the current roster for a missing season', async ({
+  page,
+  context,
+}) => {
+  await setup(context);
+
+  await page.goto('/roster?seasonId=99');
+  await expect(page).toHaveURL('/roster?seasonId=99');
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reload roster' })).toBeEnabled();
+});
+
 test('enables outreach and impersonation controls after hydration', async ({ page, context }) => {
   await setup(context, { impersonating: 'true' });
 

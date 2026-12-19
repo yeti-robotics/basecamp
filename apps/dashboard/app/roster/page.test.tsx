@@ -86,10 +86,9 @@ it('does not offer current roster edits when the requested past season failed to
 
   expect(RosterTable).not.toHaveBeenCalled();
   expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Reload roster' })).toHaveAttribute(
-    'href',
-    '/roster?seasonId=3',
-  );
+  const form = screen.getByRole('button', { name: 'Reload roster' }).closest('form')!;
+  expect(form).toHaveAttribute('action', '/roster');
+  expect(new FormData(form).get('seasonId')).toBe('3');
   expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
 });
 
