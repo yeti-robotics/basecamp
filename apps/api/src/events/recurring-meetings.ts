@@ -1,28 +1,8 @@
+import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
-import { localMidnightInTimeZone } from '../seasons/season-timezone.js';
+import type { DateRange, Meeting, MeetingSchedule } from '@repo/contracts/events';
 
-type DateRange = { startsOn: string; endsOn: string };
-type WeeklyTime = { days: number[]; startsAt: string; endsAt: string };
-type Period = DateRange & { times: WeeklyTime[] };
-type Break = DateRange & { name: string };
-type Meeting = { date: string; startsAt: Date; endsAt: Date; period: number };
-
-export type MeetingSchedule = {
-  seasonId: number;
-  name: string;
-  location: string;
-  periods: Period[];
-  breaks: Break[];
-};
-
-const teamTimeZone = 'America/New_York';
 const dayMs = 86_400_000;
-const clock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: teamTimeZone,
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
 
 function isDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -42,24 +22,19 @@ function validateRange(range: DateRange, season: DateRange, label: string) {
   }
 }
 
-function minutes(clockTime: string) {
-  return Number(clockTime.slice(0, 2)) * 60 + Number(clockTime.slice(3));
-}
-
-function localTime(date: string, time: string, midnight: Date): Date {
-  let instant = midnight.getTime() + minutes(time) * 60_000;
-  const difference = minutes(time) - minutes(clock.format(instant));
-  // Midnight and the meeting can have different offsets on a daylight saving change.
-  if (difference) instant += (((difference + 720 + 1440) % 1440) - 720) * 60_000;
-  if (clock.format(instant) !== time) {
-    throw new BadRequestException(`${time} on ${date} is skipped by the Eastern time change`);
+function localTime(date: string, time: string, timeZone: string): Date {
+  const local = Temporal.PlainDateTime.from(`${date}T${time}`);
+  const zoned = local.toZonedDateTime(timeZone);
+  if (!zoned.toPlainDateTime().equals(local)) {
+    throw new BadRequestException(`${time} on ${date} is skipped by the ${timeZone} time change`);
   }
-  return new Date(instant);
+  return new Date(zoned.epochMilliseconds);
 }
 
 export function expandMeetingSchedule(
   input: Partial<MeetingSchedule>,
   season: DateRange,
+  timeZone: string,
   intervalWeeks: 1 | 2 = 1,
 ) {
   if (!Array.isArray(input.periods) || input.periods.length < 1 || input.periods.length > 12) {
@@ -80,7 +55,7 @@ export function expandMeetingSchedule(
     new Map(namedBreaks.map((item) => [JSON.stringify(item), item])).values(),
   );
 
-  const meetings: Meeting[] = [];
+  const meetings: Meeting<Date>[] = [];
   const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   for (const [index, period] of input.periods.entries()) {
     const label = `schedule period ${index + 1}`;
@@ -125,12 +100,12 @@ export function expandMeetingSchedule(
       hasMatchingDay = true;
       const dateKey = date.toISOString().slice(0, 10);
       if (breaks.some((item) => item.startsOn <= dateKey && dateKey <= item.endsOn)) continue;
-      const midnight = localMidnightInTimeZone(dateKey, teamTimeZone);
+
       for (const time of times) {
         meetings.push({
           date: dateKey,
-          startsAt: localTime(dateKey, time.startsAt, midnight),
-          endsAt: localTime(dateKey, time.endsAt, midnight),
+          startsAt: localTime(dateKey, time.startsAt, timeZone),
+          endsAt: localTime(dateKey, time.endsAt, timeZone),
           period: index + 1,
         });
         if (meetings.length > 750) {

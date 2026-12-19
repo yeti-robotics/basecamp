@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { hour_requirements } from '../database/schema/attendance.js';
-import { season_memberships, seasons } from '../database/schema/seasons.js';
+import { season_memberships } from '../database/schema/seasons.js';
 import { loadOverrides, loadRules } from '../seasons/requirements.js';
 import { getRequirementStatus } from './attendance.repository.js';
-import { scheduledMeetingEvents } from './attendance-queries.js';
+import { attendanceSeason, scheduledMeetingEvents } from './attendance-queries.js';
 import { activeMembership, attendanceHistory, evaluateProgress } from './eligibility.js';
 
 type AttendanceRecord = {
@@ -13,11 +13,17 @@ type AttendanceRecord = {
   category: 'meeting' | 'outreach';
   checkedInAt: Date;
   checkedOutAt: Date | null;
+  creditedSeconds?: number | null;
   name: string | null;
 };
 
-// Count completed sessions only; an open sign-in is shown as in progress.
+// Count completed sessions only.
 export function completedHours(record: AttendanceRecord, start: Date, end: Date): number {
+  if (record.creditedSeconds != null) {
+    return record.checkedInAt >= start && record.checkedInAt <= end
+      ? record.creditedSeconds / 3600
+      : 0;
+  }
   if (!record.checkedOutAt) {
     return 0;
   }
@@ -37,12 +43,7 @@ export class AttendanceOverviewService {
 
   async overview(userId: string, now = new Date()) {
     const db = this.database.db;
-    const [season] = await db
-      .select()
-      .from(seasons)
-      .where(and(lte(seasons.started_at, now), gte(seasons.ended_at, now)))
-      .orderBy(desc(seasons.started_at))
-      .limit(1);
+    const season = await attendanceSeason(db, now);
 
     if (!season) {
       return {
@@ -112,6 +113,7 @@ export class AttendanceOverviewService {
       progress,
       recentActivity: records.slice(0, 5).map((record) => ({
         id: record.id,
+        session: record.session,
         category: record.category,
         status: record.status,
         name: record.name ?? (record.category === 'meeting' ? 'Team meeting' : 'Outreach event'),

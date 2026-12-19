@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AttendanceRecordsService,
@@ -10,7 +11,7 @@ function selectQuery(rows: unknown[]) {
   const builder = {
     from: vi.fn(() => builder),
     leftJoin: vi.fn(() => builder),
-    where: vi.fn(() => builder),
+    where: vi.fn((_condition: import('drizzle-orm').SQL) => builder),
     orderBy: vi.fn(() => builder),
     limit: vi.fn().mockResolvedValue(rows),
   };
@@ -82,7 +83,9 @@ const input = {
 };
 
 function makeService() {
-  return new AttendanceRecordsService({ db: database } as never, authorization as never);
+  return new AttendanceRecordsService({ db: database } as never, authorization as never, {
+    get: async () => 'America/New_York',
+  });
 }
 
 describe('AttendanceRecordsService', () => {
@@ -91,6 +94,25 @@ describe('AttendanceRecordsService', () => {
     authorization.allows.mockResolvedValue(true);
     database.transaction.mockImplementation(async (callback: (t: typeof tx) => unknown) =>
       callback(tx),
+    );
+  });
+
+  describe('present', () => {
+    it('checks manager access before parsing the requested time', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().present('student', 'invalid')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(authorization.allows).toHaveBeenCalledWith('student', 'attendance.manage');
+    });
+
+    it.each(['2025-01-15T14:00', '2999-01-15T19:00:00Z'])(
+      'rejects ambiguous or future times like %s',
+      async (at) => {
+        await expect(makeService().present('mentor', at)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      },
     );
   });
 
@@ -118,6 +140,19 @@ describe('AttendanceRecordsService', () => {
       expect(query.limit).toHaveBeenCalledWith(RECORD_LIST_LIMIT + 1);
     });
 
+    it('searches the same configured name shown on records, falling back to the account name', async () => {
+      const query = selectQuery([]);
+      database.select.mockReturnValueOnce(query);
+      await makeService().list('mentor', { q: 'Ada' });
+
+      const dialect = new PgDialect();
+      const name = dialect.sqlToQuery(database.select.mock.calls[0][0].memberName).sql;
+      expect(name).toBe(`coalesce(nullif(trim("user"."preferred_name"), ''), "user"."name")`);
+      const filter = dialect.sqlToQuery(query.where.mock.calls[0][0]);
+      expect(filter.sql).toContain(`${name} ilike`);
+      expect(filter.params).toContain('%Ada%');
+    });
+
     it('reports when more records match than the page shows', async () => {
       database.select.mockReturnValueOnce(
         selectQuery(Array.from({ length: RECORD_LIST_LIMIT + 1 }, (_, id) => ({ ...record, id }))),
@@ -135,6 +170,7 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s', async (_case, filter, message) => {
@@ -233,6 +269,7 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s before querying the database', async (_case, filter, message) => {
@@ -429,6 +466,7 @@ describe('AttendanceRecordsService', () => {
       ).resolves.toEqual({ ...record, hours: 2.25 });
       expect(update.set).toHaveBeenCalledWith({
         checked_out_at: new Date('2026-11-05T23:45:00.000Z'),
+        automatic_credit: false,
         category: 'outreach',
         event_id: 3,
         status: 'excused',

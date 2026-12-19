@@ -2,12 +2,14 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
+import { AuthScreen } from '../app/auth/components/AuthScreen';
 import { SignInForm } from '../app/auth/components/SignInForm';
 import { SignOutButton } from '../app/SignOutButton';
 import { authClient } from '../lib/auth-client';
 import { navigateAfterAuth } from '../lib/auth-navigation';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 vi.mock('../lib/auth-client', () => ({
   authClient: { signIn: { social: vi.fn() }, signOut: vi.fn() },
 }));
@@ -31,9 +33,16 @@ it('explicitly navigates to the Discord authorization URL after starting sign-in
   expect(social).toHaveBeenCalledWith({
     provider: 'discord',
     callbackURL: '/',
-    errorCallbackURL: '/auth?error=oauth',
+    errorCallbackURL: '/auth',
     disableRedirect: true,
   });
+});
+
+it('explains who can invite the Discord account after a denied sign-in', () => {
+  renderDashboard(<AuthScreen authError="basecamp_invitation_required" />);
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Ask a Team Admin to invite your Discord user ID',
+  );
 });
 
 it('shows sign-in errors and enables retry instead of leaving the button stuck', async () => {
@@ -107,4 +116,20 @@ it('shows sign-out errors and enables retry', async () => {
   });
   expect(screen.getByRole('button', { name: 'Sign out of Basecamp' })).toBeEnabled();
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it('remembers a signed-out visitor’s mode before login', async () => {
+  const set = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('cookieStore', { set });
+  try {
+    renderDashboard(<AuthScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light mode' }));
+    await waitFor(() =>
+      expect(set).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'basecamp-mode', value: 'light', path: '/' }),
+      ),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

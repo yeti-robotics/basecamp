@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -20,10 +20,13 @@ export function readCookie(header: string | undefined, name: string): string | n
 
 @Injectable()
 export class DisplaySessionService {
-  private readonly sessionSecret: string;
+  private readonly sessionSecret: Buffer;
 
   constructor(config: ConfigService) {
-    this.sessionSecret = config.getOrThrow<string>('ATTENDANCE_DISPLAY_SESSION_SECRET');
+    const secret = config.getOrThrow<string>('BETTER_AUTH_SECRET');
+    this.sessionSecret = Buffer.from(
+      hkdfSync('sha256', secret, '', 'basecamp:attendance-display:v1', 32),
+    );
   }
 
   create(version: number, nowMs = Date.now()): string {

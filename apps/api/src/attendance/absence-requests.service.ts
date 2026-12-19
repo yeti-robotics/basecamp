@@ -5,6 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { OwnAbsenceRequests, PendingAbsenceRequest } from '@repo/contracts/absences';
+import type { AbsenceDecision } from '@repo/contracts/forms';
 import { and, asc, desc, eq, isNull, ne, notExists } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -21,6 +23,7 @@ import { snapshot } from './attendance-records.service.js';
 const requestDetails = {
   id: absenceRequests.id,
   eventName: events.name,
+  timeZone: events.time_zone,
   startsAt: events.starts_at,
   reason: absenceRequests.reason,
   decision: absenceRequests.decision,
@@ -54,7 +57,7 @@ export class AbsenceRequestsService {
     return member.season_id;
   }
 
-  async own(userId: string, now = new Date()) {
+  async own(userId: string, now = new Date()): Promise<OwnAbsenceRequests<Date>> {
     const db = this.database.db;
     const seasonId = await this.requestSeason(userId, now);
     const requests = await db
@@ -68,7 +71,12 @@ export class AbsenceRequestsService {
       seasonId === null
         ? []
         : await db
-            .select({ id: events.id, name: events.name, startsAt: events.starts_at })
+            .select({
+              id: events.id,
+              name: events.name,
+              timeZone: events.time_zone,
+              startsAt: events.starts_at,
+            })
             .from(events)
             .where(
               and(
@@ -141,7 +149,7 @@ export class AbsenceRequestsService {
     });
   }
 
-  async pending(actorId: string) {
+  async pending(actorId: string): Promise<PendingAbsenceRequest<Date>[]> {
     await this.requireReviewer(actorId);
     return this.database.db
       .select({
@@ -157,7 +165,7 @@ export class AbsenceRequestsService {
       .orderBy(asc(absenceRequests.requested_at), asc(absenceRequests.id));
   }
 
-  async review(actorId: string, requestId: number, decision: 'approved' | 'declined') {
+  async review(actorId: string, requestId: number, decision: AbsenceDecision) {
     await this.requireReviewer(actorId);
     return this.database.db.transaction(async (tx) => {
       const [entry] = await tx

@@ -42,6 +42,7 @@ export function SignOutButton({
       const message = signOutError instanceof Error ? signOutError.message : 'Sign out failed.';
       setError(message);
       toast.error('Could not sign out', { description: message });
+      // eslint-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- Sign-out failures clear pending here. Successful redirects keep the button disabled until navigation.
       setIsPending(false);
     }
   }

@@ -29,7 +29,7 @@ it('saves a new preferred name and returns to the dashboard', async () => {
   await waitFor(() => expect(navigateAfterAuth).toHaveBeenCalledWith('/', 'replace'));
   expect(global.fetch).toHaveBeenCalledWith('/api/roster/profile', {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Basecamp-Onboarding': '1' },
     body: JSON.stringify({ firstName: 'Sam', lastName: 'Rivers' }),
   });
   expect(refresh).not.toHaveBeenCalled();

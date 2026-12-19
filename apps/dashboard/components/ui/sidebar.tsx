@@ -1,10 +1,9 @@
 'use client';
 
-import { PanelLeftIcon } from 'lucide-react';
-import { Slot } from 'radix-ui';
+import { PanelLeftIcon, XIcon } from 'lucide-react';
+import { Dialog, Slot } from 'radix-ui';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 
@@ -46,20 +45,23 @@ function SidebarProvider({ className, style, children, ...props }: React.Compone
     if (!isMobile) setOpenMobile(false);
   }, [isMobile]);
 
+  const context = React.useMemo<SidebarContextProps>(
+    () => ({
+      ready: mobile !== null,
+      open,
+      setOpen,
+      openMobile,
+      setOpenMobile,
+      isMobile,
+      toggleSidebar,
+      triggerRef,
+      panelId,
+    }),
+    [mobile, open, openMobile, isMobile, toggleSidebar, panelId],
+  );
+
   return (
-    <SidebarContext.Provider
-      value={{
-        ready: mobile !== null,
-        open,
-        setOpen,
-        openMobile,
-        setOpenMobile,
-        isMobile,
-        toggleSidebar,
-        triggerRef,
-        panelId,
-      }}
-    >
+    <SidebarContext.Provider value={context}>
       <div
         data-slot="sidebar-wrapper"
         style={{ '--sidebar-width': SIDEBAR_WIDTH, ...style } as React.CSSProperties}
@@ -78,22 +80,36 @@ function Sidebar({ children }: { children: React.ReactNode }) {
 
   if (isMobile) {
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile}>
-        <SheetContent
-          id={panelId}
-          data-slot="sidebar"
-          side="left"
-          aria-describedby={undefined}
-          className="w-72 max-w-[calc(100vw-3rem)] gap-0 bg-sidebar px-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-sidebar-foreground"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            triggerRef.current?.focus();
-          }}
-        >
-          <SheetTitle className="sr-only">Basecamp navigation</SheetTitle>
-          {children}
-        </SheetContent>
-      </Sheet>
+      <Dialog.Root open={openMobile} onOpenChange={setOpenMobile}>
+        <Dialog.Portal>
+          <Dialog.Overlay
+            data-slot="sheet-overlay"
+            className="fixed inset-0 z-50 bg-black/50 transition-opacity duration-200 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+          />
+          <Dialog.Content
+            id={panelId}
+            data-slot="sidebar"
+            data-side="left"
+            aria-describedby={undefined}
+            className="fixed z-50 flex flex-col bg-clip-padding text-sm shadow-lg transition-[opacity,transform] duration-200 ease-out data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 motion-safe:data-[side=left]:data-open:slide-in-from-left-10 data-closed:animate-out data-closed:fade-out-0 motion-safe:data-[side=left]:data-closed:slide-out-to-left-10 w-72 max-w-[calc(100vw-3rem)] gap-0 bg-sidebar px-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-sidebar-foreground"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              triggerRef.current?.focus();
+            }}
+          >
+            <Dialog.Title data-slot="sheet-title" className="sr-only">
+              Basecamp navigation
+            </Dialog.Title>
+            {children}
+            <Dialog.Close data-slot="sheet-close" asChild>
+              <Button variant="ghost" className="absolute top-2 right-2 size-11" size="icon-sm">
+                <XIcon />
+                <span className="sr-only">Close</span>
+              </Button>
+            </Dialog.Close>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     );
   }
 

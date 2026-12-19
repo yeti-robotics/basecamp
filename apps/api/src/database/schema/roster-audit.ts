@@ -14,5 +14,5 @@ export const rosterAudit = pgTable('roster_audit', {
   before: jsonb('before'),
   after: jsonb('after'),
   reason: text('reason'),
-  created_at: timestamp('created_at').defaultNow().notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
