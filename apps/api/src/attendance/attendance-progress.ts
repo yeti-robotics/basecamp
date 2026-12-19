@@ -1,54 +1,43 @@
-import { EXPIRED_SESSION_THRESHOLD_MS, MS_PER_HOUR } from './attendance.constants.js';
+import type { AttendanceRecordSnapshot, MeetingStats } from '@repo/contracts/attendance';
+import type { Rule } from '../seasons/requirements.js';
+import { MS_PER_HOUR } from './attendance.constants.js';
 
 /** A non-cancelled event in the season that counts toward meeting hours. */
 export interface ProgressMeeting {
   id: number;
   startsAt: Date;
   endsAt: Date;
+  /** Extra meetings are optional and do not increase a student's required meeting schedule. */
+  required: boolean;
 }
 
-export interface ProgressRecord {
-  eventId: number | null;
-  category: 'meeting' | 'outreach';
-  status: 'normal' | 'manual' | 'excused';
-  checkedInAt: Date;
-  checkedOutAt: Date | null;
+export interface ProgressRecord extends Omit<AttendanceRecordSnapshot<Date>, 'userId'> {
+  automaticCredit?: boolean;
+  creditedSeconds?: number | null;
+  /** A record attached to a cancelled event is not attendance credit. */
+  eventStatus?: 'scheduled' | 'cancelled' | null;
 }
 
-export interface MeetingRequirements {
-  member: number | null;
-  leadership: number | null;
-}
-
-export interface MeetingProgress {
-  completedMeetings: number;
-  attendedMeetings: number;
-  excusedMeetings: number;
-  missedMeetings: number;
-  completedMeetingHours: number;
-  scheduledMeetingHours: number;
-  expectedHours: MeetingRequirements;
+export interface MeetingProgress extends MeetingStats {
+  eligibleMilliseconds: number;
 }
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function hoursBetween(start: Date, end: Date): number {
-  return Math.max(0, (end.getTime() - start.getTime()) / MS_PER_HOUR);
-}
-
-// An open sign-in is treated as lasting until it would expire, so a forgotten sign-out
-// still counts for the meeting it started in but not for every meeting after it.
-function recordEnd(record: ProgressRecord): Date {
-  return (
-    record.checkedOutAt ?? new Date(record.checkedInAt.getTime() + EXPIRED_SESSION_THRESHOLD_MS)
-  );
+function meetingDuration(meeting: ProgressMeeting): number {
+  return Math.max(0, meeting.endsAt.getTime() - meeting.startsAt.getTime());
 }
 
 export function recordCoversMeeting(record: ProgressRecord, meeting: ProgressMeeting): boolean {
-  if (record.eventId === meeting.id) return true;
-  return record.checkedInAt < meeting.endsAt && recordEnd(record) > meeting.startsAt;
+  if (record.eventStatus === 'cancelled') return false;
+  if (record.eventId !== null) return record.eventId === meeting.id;
+  // An estimated end grants hours but is not evidence of presence at a later meeting.
+  if (!record.checkedOutAt || record.automaticCredit) {
+    return record.checkedInAt >= meeting.startsAt && record.checkedInAt < meeting.endsAt;
+  }
+  return record.checkedInAt < meeting.endsAt && record.checkedOutAt > meeting.startsAt;
 }
 
 export type MeetingOutcome = 'attended' | 'excused' | 'missed';
@@ -57,49 +46,131 @@ export function meetingOutcome(
   meeting: ProgressMeeting,
   records: ProgressRecord[],
 ): MeetingOutcome {
-  const covering = records.filter(
-    (record) => record.category === 'meeting' && recordCoversMeeting(record, meeting),
-  );
-  if (covering.some((record) => record.status !== 'excused')) return 'attended';
-  if (covering.length > 0) return 'excused';
-  return 'missed';
+  let excused = false;
+  for (const record of records) {
+    if (record.category !== 'meeting' || !recordCoversMeeting(record, meeting)) continue;
+    if (record.status !== 'excused') return 'attended';
+    excused = true;
+  }
+  return excused ? 'excused' : 'missed';
 }
 
 /**
- * Compares a member's meeting attendance with the meetings completed so far this season.
- * Expected hours prorate each season requirement by the share of scheduled meeting hours
- * that have finished. Excused meetings are not counted as missed.
+ * Total completed, non-excused attendance time, unioning overlaps within each category.
+ * Open sessions remain uncredited until they are signed out or receive the existing
+ * forgotten-sign-out credit.
+ */
+export function calculateRecordedTime(records: ProgressRecord[], start: Date, end: Date) {
+  const totalFor = (category: ProgressRecord['category']) => {
+    const intervals = records
+      .filter(
+        (record) =>
+          record.category === category &&
+          record.creditedSeconds == null &&
+          record.status !== 'excused' &&
+          record.eventStatus !== 'cancelled' &&
+          record.checkedOutAt !== null,
+      )
+      .map((record) => ({
+        start: Math.max(start.getTime(), record.checkedInAt.getTime()),
+        end: Math.min(end.getTime(), record.checkedOutAt!.getTime()),
+      }))
+      .filter((interval) => interval.end > interval.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    let milliseconds = 0;
+    let creditedThrough = start.getTime();
+    for (const interval of intervals) {
+      milliseconds += Math.max(0, interval.end - Math.max(creditedThrough, interval.start));
+      creditedThrough = Math.max(creditedThrough, interval.end);
+    }
+    return milliseconds;
+  };
+
+  // Imported totals are independent credits on a date, not overlapping visits.
+  const durationCredit = records.reduce((sum, record) => {
+    if (
+      record.category !== 'outreach' ||
+      record.status !== 'manual' ||
+      record.eventStatus === 'cancelled' ||
+      !record.creditedSeconds ||
+      record.checkedInAt < start ||
+      record.checkedInAt > end
+    )
+      return sum;
+    return sum + record.creditedSeconds * 1000;
+  }, 0);
+  const meeting = totalFor('meeting');
+  const outreach = totalFor('outreach') + durationCredit;
+  return { meeting, outreach };
+}
+
+export function displayHours(time: ReturnType<typeof calculateRecordedTime>) {
+  const meeting = round2(time.meeting / MS_PER_HOUR);
+  const outreach = round2(time.outreach / MS_PER_HOUR);
+  return { meeting, outreach, total: round2(meeting + outreach) };
+}
+
+export function calculateRecordedHours(records: ProgressRecord[], start: Date, end: Date) {
+  return displayHours(calculateRecordedTime(records, start, end));
+}
+
+/**
+ * Compares a member's meeting attendance with required meetings completed so far this season.
+ * Optional extra meetings add recorded hours but do not change required pace. Excused required
+ * meetings are removed before applying the season's member and student leader targets.
  */
 export function calculateMeetingProgress(
   meetings: ProgressMeeting[],
   records: ProgressRecord[],
-  requirements: MeetingRequirements,
   now: Date,
+  rules: readonly Rule[],
 ): MeetingProgress {
-  const completed = meetings.filter((meeting) => meeting.endsAt <= now);
-  const scheduledMeetingHours = meetings.reduce(
-    (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
-    0,
-  );
-  const completedMeetingHours = completed.reduce(
-    (total, meeting) => total + hoursBetween(meeting.startsAt, meeting.endsAt),
-    0,
-  );
-  const share = scheduledMeetingHours > 0 ? completedMeetingHours / scheduledMeetingHours : 0;
-  const expected = (required: number | null) =>
-    required === null ? null : round2(Math.min(required, required * share));
+  // Resolve overlapping schedules once, using the same tie-break as missedCheckout.
+  const byLatestStart = [...meetings].sort((a, b) => +b.startsAt - +a.startsAt || b.id - a.id);
+  const visits = records.map((record) => {
+    if (
+      record.category !== 'meeting' ||
+      record.eventId !== null ||
+      (record.checkedOutAt && !record.automaticCredit)
+    )
+      return record;
+    const match = byLatestStart.find((meeting) => recordCoversMeeting(record, meeting));
+    return match ? { ...record, eventId: match.id } : record;
+  });
+  const counts = { attended: 0, excused: 0, missed: 0 };
+  let scheduledTime = 0;
+  let completedTime = 0;
+  let eligibleMilliseconds = 0;
+  for (const meeting of meetings) {
+    if (!meeting.required) continue;
+    const duration = meetingDuration(meeting);
+    scheduledTime += duration;
+    if (meeting.endsAt > now) continue;
+    const status = meetingOutcome(meeting, visits);
+    counts[status]++;
+    completedTime += duration;
+    if (status !== 'excused') eligibleMilliseconds += duration;
+  }
 
-  const outcomes = completed.map((meeting) => meetingOutcome(meeting, records));
+  function expectedHours(audience: 'member' | 'leadership') {
+    const rule = rules.find(
+      (rule) => rule.enabled && rule.metric === 'attendance' && rule.audience === audience,
+    );
+    return rule ? round2((eligibleMilliseconds * rule.threshold) / (100 * MS_PER_HOUR)) : null;
+  }
+
   return {
-    completedMeetings: completed.length,
-    attendedMeetings: outcomes.filter((outcome) => outcome === 'attended').length,
-    excusedMeetings: outcomes.filter((outcome) => outcome === 'excused').length,
-    missedMeetings: outcomes.filter((outcome) => outcome === 'missed').length,
-    completedMeetingHours: round2(completedMeetingHours),
-    scheduledMeetingHours: round2(scheduledMeetingHours),
+    completedMeetings: counts.attended + counts.excused + counts.missed,
+    attendedMeetings: counts.attended,
+    excusedMeetings: counts.excused,
+    missedMeetings: counts.missed,
+    completedMeetingHours: round2(completedTime / MS_PER_HOUR),
+    scheduledMeetingHours: round2(scheduledTime / MS_PER_HOUR),
+    eligibleMilliseconds,
     expectedHours: {
-      member: expected(requirements.member),
-      leadership: expected(requirements.leadership),
+      member: expectedHours('member'),
+      leadership: expectedHours('leadership'),
     },
   };
 }

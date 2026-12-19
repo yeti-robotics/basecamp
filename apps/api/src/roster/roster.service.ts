@@ -1,227 +1,126 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  MemberProfile,
+  MembershipCorrection,
+  RosterMember,
+  RosterSeason,
+} from '@repo/contracts/roster';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
+import { authorizationLock } from '../access/authorization-lock.js';
+import type { DiscordActor } from '../auth/discord-attendance.js';
+import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
+import { teamSeasonAdmission } from '../auth/team-admission.js';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, user } from '../database/schema/auth.js';
-import type { SeasonRole, StudentExperience } from '../database/schema/enums.js';
+import { seasonRole } from '../database/schema/enums.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
-import { deriveAssignment } from '../seasons/assignment.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
+import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 
-export interface RosterSeason {
-  id: number;
-  name: string;
-  startsOn: string;
-  endsOn: string;
-  readOnly?: boolean;
+const seasonColumns = {
+  id: seasons.id,
+  name: seasons.name,
+  startsOn: seasons.starts_on,
+  endsOn: seasons.ends_on,
+};
+
+const profileColumns = {
+  name: user.name,
+  preferredName: user.preferredName,
+  firstName: user.firstName,
+  lastName: user.lastName,
+};
+
+function currentSeason(today: string) {
+  return and(lte(seasons.starts_on, today), gte(seasons.ends_on, today));
 }
 
-export interface RosterMember {
-  id: number;
-  userId: string;
-  name: string;
-  preferredName: string | null;
-  image: string | null;
-  role: string;
-  studentExperience: string | null;
-  state: string;
-  suspended: boolean | null;
-  joinedAt: Date;
-  removedAt: Date | null;
+interface RosterOptions {
+  includeRemoved: boolean;
+  includeLinkedProviders: boolean;
 }
 
-export interface MembershipCorrection {
-  role: SeasonRole;
-  studentExperience?: StudentExperience | null;
-}
-
-type RosterTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
+type MemberChange =
+  | { action: 'membership_updated'; input: MembershipCorrection; seasonId?: number }
+  | { action: 'membership_removed'; reason?: string }
+  | { action: 'membership_restored' };
 
 @Injectable()
 export class RosterService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly admission: LinkedDiscordAdmissionService,
     private readonly access: AccessService,
   ) {}
 
-  async profile(userId: string) {
+  async profile(userId: string): Promise<MemberProfile | null> {
     const [profile] = await this.database.db
-      .select({ name: user.name, preferredName: user.preferredName })
+      .select(profileColumns)
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
     return profile ?? null;
   }
 
-  async setPreferredName(userId: string, preferredName: string) {
-    const normalized =
-      typeof preferredName === 'string' ? preferredName.trim().replace(/\s+/g, ' ') : '';
-    if (!normalized || normalized.length > 80) {
-      throw new BadRequestException('Enter a name between 1 and 80 characters');
+  async setPreferredName(
+    userId: string,
+    first: unknown,
+    last: unknown,
+  ): Promise<MemberProfile | null> {
+    const clean = (value: unknown) =>
+      typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+    const firstName = clean(first);
+    const lastName = clean(last);
+    if (!firstName || !lastName) {
+      throw new BadRequestException('Enter both your first and last name.');
+    }
+    const preferredName = `${firstName} ${lastName}`;
+    if (preferredName.length > 80) {
+      throw new BadRequestException('Use 80 characters or fewer for your full name.');
     }
     const [updated] = await this.database.db
       .update(user)
-      .set({ preferredName: normalized })
+      .set({ firstName, lastName, preferredName })
       .where(eq(user.id, userId))
-      .returning({ name: user.name, preferredName: user.preferredName });
+      .returning(profileColumns);
     return updated ?? null;
   }
 
-  async ensureCurrentMembership(userId: string, now: Date) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    const currentSeasons = await this.database.db
-      .select({
-        id: seasons.id,
-        name: seasons.name,
-        startsOn: seasons.starts_on,
-        endsOn: seasons.ends_on,
-      })
-      .from(seasons)
-      .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
-      .limit(1);
-    const currentSeason = currentSeasons[0];
-    if (!currentSeason) return null;
-
-    return this.database.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${`${userId}:${currentSeason.id}`}))`,
-      );
-      const existing = await tx
-        .select()
-        .from(season_memberships)
-        .where(
-          and(
-            eq(season_memberships.season_id, currentSeason.id),
-            eq(season_memberships.user_id, userId),
-          ),
-        )
-        .limit(1);
-      if (existing[0]) return existing[0];
-
-      const linkedAccounts = await tx
-        .select({ discordId: account.accountId })
-        .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, 'discord')))
-        .limit(1);
-      const discordId = linkedAccounts[0]?.discordId;
-      if (!discordId)
-        throw new ForbiddenException('A linked Discord identity is required to join the roster');
-
-      const admission = await this.admission.verifyLinked(userId, discordId);
-      if (admission === 'denied') {
-        throw new ForbiddenException(
-          'Discord server membership is required to join the current roster',
-        );
-      }
-      if (admission === 'unavailable') {
-        throw new ServiceUnavailableException(
-          'Discord membership could not be verified. Reconnect Discord and grant membership access, then try again',
-        );
-      }
-
-      const precedingSeasons = await tx
-        .select({ id: seasons.id })
-        .from(seasons)
-        .where(lt(seasons.ends_on, currentSeason.startsOn))
-        .orderBy(desc(seasons.starts_on))
-        .limit(1);
-      const immediatelyPreviousSeasonId = precedingSeasons[0]?.id;
-      const priorMemberships = await tx
-        .select({
-          seasonId: season_memberships.season_id,
-          role: season_memberships.role,
-          studentExperience: season_memberships.student_experience,
-          state: season_memberships.state,
-        })
-        .from(season_memberships)
-        .innerJoin(seasons, eq(season_memberships.season_id, seasons.id))
-        .where(
-          and(
-            eq(season_memberships.user_id, userId),
-            lt(seasons.starts_on, currentSeason.startsOn),
-          ),
-        )
-        .orderBy(desc(seasons.starts_on))
-        .limit(1);
-      const prior = priorMemberships[0];
-      const assignment = deriveAssignment(
-        prior
-          ? {
-              role: prior.role,
-              studentExperience: prior.studentExperience,
-              state: prior.state,
-              immediatelyPrevious: prior.seasonId === immediatelyPreviousSeasonId,
-            }
-          : null,
-      );
-      const joinedAt = new Date(now);
-      const inserted = await tx
-        .insert(season_memberships)
-        .values({
-          season_id: currentSeason.id,
-          user_id: userId,
-          role: assignment.role,
-          student_experience: assignment.studentExperience,
-          state: 'active',
-          joined_at: joinedAt,
-          started_at: joinedAt,
-          ended_at: null,
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (inserted[0]) {
-        await tx.insert(rosterAudit).values({
-          actor_user_id: userId,
-          subject_user_id: userId,
-          season_id: currentSeason.id,
-          action: 'member_joined',
-          before: null,
-          after: {
-            role: assignment.role,
-            studentExperience: assignment.studentExperience,
-            state: 'active',
-          },
-        });
-        return inserted[0];
-      }
-
-      const afterConflict = await tx
-        .select()
-        .from(season_memberships)
-        .where(
-          and(
-            eq(season_memberships.season_id, currentSeason.id),
-            eq(season_memberships.user_id, userId),
-          ),
-        )
-        .limit(1);
-      if (afterConflict[0]) return afterConflict[0];
-      throw new ConflictException('Season membership could not be created');
+  async ensureCurrentMembership(
+    userId: string,
+    now: Date,
+    actor?: DiscordActor,
+    db: Pick<AppDatabase, 'select' | 'transaction'> = this.database.db,
+  ) {
+    const guildAdmission = discordSeasonAdmission(db, {
+      verifyLinked: async (id, discordId, guildId) => {
+        // A fresh Discord interaction can prove membership even before the first OAuth login.
+        if (actor?.discordId === discordId && actor.guildId === guildId) return 'allowed';
+        return this.admission.verifyLinked(id, discordId, guildId);
+      },
     });
+    return ensureSeasonMembership(
+      db,
+      teamSeasonAdmission(db, guildAdmission),
+      userId,
+      now,
+      await this.zones.get(db),
+    );
   }
 
   async getOwnCurrent(userId: string, now: Date) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    const currentSeasons = await this.database.db
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
+    const currentSeasonId = this.database.db
       .select({ id: seasons.id })
       .from(seasons)
-      .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
+      .where(currentSeason(localToday))
       .limit(1);
-    const currentSeasonId = currentSeasons[0]?.id;
-    if (currentSeasonId === undefined) return null;
 
-    const memberships = await this.database.db
+    const [membership] = await this.database.db
       .select()
       .from(season_memberships)
       .where(
@@ -231,57 +130,42 @@ export class RosterService {
         ),
       )
       .limit(1);
-    return memberships[0] ?? null;
+    return membership ?? null;
   }
 
-  async currentRoster(includeRemoved = false, now = new Date()) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
+  async currentRoster(options: RosterOptions, now = new Date()) {
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     const currentSeasons = await this.database.db
-      .select({
-        id: seasons.id,
-        name: seasons.name,
-        startsOn: seasons.starts_on,
-        endsOn: seasons.ends_on,
-      })
+      .select(seasonColumns)
       .from(seasons)
-      .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
+      .where(currentSeason(localToday))
       .limit(1);
     const season = currentSeasons[0] ?? null;
-    if (!season) return { season: null, members: [] as RosterMember[] };
-    const members = await this.membersForSeason(season.id, includeRemoved);
+    if (!season) return { season: null, members: [] as RosterMember<Date>[] };
+    const members = await this.membersForSeason(season.id, options);
     return { season, members };
   }
 
-  async seasonRoster(seasonId: number, includeRemoved = false, now = new Date()) {
+  async seasonRoster(seasonId: number, options: RosterOptions, now = new Date()) {
     const [season] = await this.database.db
-      .select({
-        id: seasons.id,
-        name: seasons.name,
-        startsOn: seasons.starts_on,
-        endsOn: seasons.ends_on,
-      })
+      .select(seasonColumns)
       .from(seasons)
       .where(eq(seasons.id, seasonId))
       .limit(1);
     if (!season) throw new NotFoundException('Season not found');
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     if (season.endsOn >= localToday)
       throw new BadRequestException('Only past seasons are available here');
-    const members = await this.membersForSeason(seasonId, includeRemoved);
+    const members = await this.membersForSeason(seasonId, options);
     return { season: { ...season, readOnly: true }, members };
   }
 
   async listSeasons(now = new Date()): Promise<RosterSeason[]> {
     const rows = await this.database.db
-      .select({
-        id: seasons.id,
-        name: seasons.name,
-        startsOn: seasons.starts_on,
-        endsOn: seasons.ends_on,
-      })
+      .select(seasonColumns)
       .from(seasons)
       .orderBy(desc(seasons.starts_on));
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
     return rows.map((season) => ({ ...season, readOnly: season.endsOn < localToday }));
   }
 
@@ -291,19 +175,7 @@ export class RosterService {
     actorId: string,
     now = new Date(),
   ) {
-    this.validateCorrection(input);
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
-      await this.access.assertTeamAdmin(tx, actorId, now);
-      const [season] = await tx
-        .select({ id: seasons.id })
-        .from(seasons)
-        .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
-        .limit(1);
-      if (!season) throw new NotFoundException('There is no current season');
-      return this.correctMember(tx, season.id, membershipId, input, actorId, now);
-    });
+    return this.changeMember(membershipId, actorId, now, { action: 'membership_updated', input });
   }
 
   async updateSeasonMember(
@@ -313,21 +185,10 @@ export class RosterService {
     actorId: string,
     now = new Date(),
   ) {
-    this.validateCorrection(input);
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
-      await this.access.assertTeamAdmin(tx, actorId, now);
-      const [season] = await tx
-        .select({ id: seasons.id, endsOn: seasons.ends_on })
-        .from(seasons)
-        .where(eq(seasons.id, seasonId))
-        .limit(1);
-      if (!season) throw new NotFoundException('Season not found');
-      if (season.endsOn >= localToday) {
-        throw new BadRequestException('Past-season corrections require a past season');
-      }
-      return this.correctMember(tx, season.id, membershipId, input, actorId, now);
+    return this.changeMember(membershipId, actorId, now, {
+      action: 'membership_updated',
+      input,
+      seasonId,
     });
   }
 
@@ -337,56 +198,48 @@ export class RosterService {
     reason?: string,
     now = new Date(),
   ) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
-      await this.access.assertTeamAdmin(tx, actorId, now);
-      const [season] = await tx
-        .select({ id: seasons.id })
-        .from(seasons)
-        .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
-        .limit(1);
-      if (!season) throw new NotFoundException('There is no current season');
-      const [before] = await tx
-        .select()
-        .from(season_memberships)
-        .where(
-          and(eq(season_memberships.id, membershipId), eq(season_memberships.season_id, season.id)),
-        )
-        .limit(1);
-      if (!before) throw new NotFoundException('Season member not found');
-      if (before.state === 'removed') return before;
-
-      const [removed] = await tx
-        .update(season_memberships)
-        .set({ state: 'removed', removed_at: now, ended_at: now })
-        .where(eq(season_memberships.id, membershipId))
-        .returning();
-      if (before.role === 'team_admin') await this.access.assertEffectiveAdminRemains(tx, now);
-      await tx.insert(rosterAudit).values({
-        actor_user_id: actorId,
-        subject_user_id: before.user_id,
-        season_id: season.id,
-        action: 'membership_removed',
-        before: this.assignmentSnapshot(before),
-        after: this.assignmentSnapshot(removed),
-        reason: reason?.trim() || null,
-      });
-      return removed;
-    });
+    if (reason != null && typeof reason !== 'string')
+      throw new BadRequestException('Invalid removal reason');
+    return this.changeMember(membershipId, actorId, now, { action: 'membership_removed', reason });
   }
 
   async restoreCurrentMember(membershipId: number, actorId: string, now = new Date()) {
-    const localToday = localDateInTimeZone(now, this.timeZone());
+    return this.changeMember(membershipId, actorId, now, { action: 'membership_restored' });
+  }
+
+  private async changeMember(
+    membershipId: number,
+    actorId: string,
+    now: Date,
+    change: MemberChange,
+  ) {
+    const seasonId = change.action === 'membership_updated' ? change.seasonId : undefined;
+    const localToday = localDateInTimeZone(now, await this.zones.get(this.database.db));
+    const removedAt = change.action === 'membership_removed' ? now : null;
+    const patch =
+      change.action === 'membership_updated'
+        ? this.assignmentPatch(change.input, seasonId !== undefined)
+        : {
+            state: removedAt ? ('removed' as const) : ('active' as const),
+            removed_at: removedAt,
+            ended_at: removedAt,
+          };
+
     return this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-roster-admins'))`);
+      await tx.execute(authorizationLock());
       await this.access.assertTeamAdmin(tx, actorId, now);
       const [season] = await tx
-        .select({ id: seasons.id })
+        .select({ id: seasons.id, endsOn: seasons.ends_on })
         .from(seasons)
-        .where(and(lte(seasons.starts_on, localToday), gte(seasons.ends_on, localToday)))
+        .where(seasonId === undefined ? currentSeason(localToday) : eq(seasons.id, seasonId))
         .limit(1);
-      if (!season) throw new NotFoundException('There is no current season');
+      if (!season)
+        throw new NotFoundException(
+          seasonId === undefined ? 'There is no current season' : 'Season not found',
+        );
+      if (seasonId !== undefined && season.endsOn >= localToday) {
+        throw new BadRequestException('Past-season corrections require a past season');
+      }
       const [before] = await tx
         .select()
         .from(season_memberships)
@@ -395,82 +248,66 @@ export class RosterService {
         )
         .limit(1);
       if (!before) throw new NotFoundException('Season member not found');
-      if (before.state === 'active') return before;
+      if ('state' in patch) {
+        if (patch.state === before.state) return before;
+      } else if (before.state === 'removed') {
+        throw new BadRequestException('Restore this member before correcting their assignment');
+      }
 
-      const [restored] = await tx
+      const [updated] = await tx
         .update(season_memberships)
-        .set({ state: 'active', removed_at: null, ended_at: null })
+        .set(patch)
         .where(eq(season_memberships.id, membershipId))
         .returning();
+      if (
+        before.role === 'team_admin' &&
+        (change.action === 'membership_removed' || ('role' in patch && patch.role !== 'team_admin'))
+      ) {
+        await this.access.assertEffectiveAdminRemains(tx, now);
+      }
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
         subject_user_id: before.user_id,
         season_id: season.id,
-        action: 'membership_restored',
+        action: change.action,
         before: this.assignmentSnapshot(before),
-        after: this.assignmentSnapshot(restored),
+        after: this.assignmentSnapshot(updated),
+        reason: change.action === 'membership_removed' ? change.reason?.trim() || null : null,
       });
-      return restored;
+      return updated;
     });
   }
 
-  private async correctMember(
-    tx: RosterTransaction,
-    seasonId: number,
-    membershipId: number,
-    input: MembershipCorrection,
-    actorId: string,
-    now: Date,
-  ) {
-    const assignment = this.validateCorrection(input);
-    const [before] = await tx
-      .select()
-      .from(season_memberships)
-      .where(
-        and(eq(season_memberships.id, membershipId), eq(season_memberships.season_id, seasonId)),
-      )
-      .limit(1);
-    if (!before) throw new NotFoundException('Season member not found');
-    if (before.state === 'removed') {
-      throw new BadRequestException('Restore this member before correcting their assignment');
-    }
-    const [updated] = await tx
-      .update(season_memberships)
-      .set({ role: assignment.role, student_experience: assignment.studentExperience })
-      .where(eq(season_memberships.id, membershipId))
-      .returning();
-    if (before.role === 'team_admin' && assignment.role !== 'team_admin') {
-      await this.access.assertEffectiveAdminRemains(tx, now);
-    }
-    await tx.insert(rosterAudit).values({
-      actor_user_id: actorId,
-      subject_user_id: before.user_id,
-      season_id: seasonId,
-      action: 'membership_updated',
-      before: this.assignmentSnapshot(before),
-      after: this.assignmentSnapshot(updated),
-    });
-    return updated;
-  }
-
-  private validateCorrection(input: MembershipCorrection): {
-    role: SeasonRole;
-    studentExperience: StudentExperience | null;
-  } {
-    const roles: SeasonRole[] = ['team_admin', 'mentor', 'student_leader', 'student'];
-    if (!input || !roles.includes(input.role)) {
+  private assignmentPatch(input: MembershipCorrection, historical: boolean) {
+    if (!input || !seasonRole.enumValues.includes(input.role)) {
       throw new BadRequestException('Choose a valid season role');
     }
-    if (input.role === 'student' || input.role === 'student_leader') {
-      if (input.studentExperience !== 'rookie' && input.studentExperience !== 'veteran') {
+    const { role, studentExperience, leadershipAtStart } = input;
+    const student = role === 'student' || role === 'student_leader';
+    if (leadershipAtStart !== undefined) {
+      if (typeof leadershipAtStart !== 'boolean' || !student) {
+        throw new BadRequestException(
+          'Starting leadership must be a boolean for a student assignment',
+        );
+      }
+      if (historical) {
+        throw new BadRequestException(
+          'Only the current season allows leadership classification corrections',
+        );
+      }
+    }
+    if (student) {
+      if (studentExperience !== 'rookie' && studentExperience !== 'veteran') {
         throw new BadRequestException('Student roles require Rookie or Veteran experience');
       }
-      return { role: input.role, studentExperience: input.studentExperience };
-    }
-    if (input.studentExperience != null) {
+    } else if (studentExperience != null) {
       throw new BadRequestException('Mentors and Team Admins do not have student experience');
     }
-    return { role: input.role, studentExperience: null };
+    return {
+      role,
+      student_experience: studentExperience ?? null,
+      ...(leadershipAtStart === undefined ? {} : { leadership_at_start: leadershipAtStart }),
+    };
   }
 
   private assignmentSnapshot(membership: typeof season_memberships.$inferSelect | undefined) {
@@ -478,6 +315,7 @@ export class RosterService {
     return {
       role: membership.role,
       studentExperience: membership.student_experience,
+      leadershipAtStart: membership.leadership_at_start,
       state: membership.state,
       removedAt: membership.removed_at,
     };
@@ -485,8 +323,8 @@ export class RosterService {
 
   private async membersForSeason(
     seasonId: number,
-    includeRemoved: boolean,
-  ): Promise<RosterMember[]> {
+    { includeRemoved, includeLinkedProviders }: RosterOptions,
+  ): Promise<RosterMember<Date>[]> {
     const conditions = [eq(season_memberships.season_id, seasonId)];
     if (!includeRemoved) conditions.push(eq(season_memberships.state, 'active'));
     return this.database.db
@@ -496,8 +334,20 @@ export class RosterService {
         name: user.name,
         preferredName: user.preferredName,
         image: user.image,
+        // Keep one row per membership, even for users with several linked identities.
+        // Local password credentials are not external connections.
+        ...(includeLinkedProviders && {
+          linkedProviders: sql<string[]>`array(
+            select distinct ${account.providerId}
+            from ${account}
+            where ${account.userId} = ${user.id}
+              and ${account.providerId} <> 'credential'
+            order by ${account.providerId}
+          )`,
+        }),
         role: season_memberships.role,
         studentExperience: season_memberships.student_experience,
+        leadershipAtStart: season_memberships.leadership_at_start,
         state: season_memberships.state,
         suspended: user.banned,
         joinedAt: season_memberships.joined_at,
@@ -507,9 +357,5 @@ export class RosterService {
       .innerJoin(user, eq(season_memberships.user_id, user.id))
       .where(and(...conditions))
       .orderBy(user.name);
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

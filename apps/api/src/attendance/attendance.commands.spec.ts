@@ -2,7 +2,8 @@ import { MessageFlags } from 'discord.js';
 import { errAsync, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceCommands } from './attendance.commands.js';
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
+import type { AttendanceOverview } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
@@ -11,17 +12,25 @@ import {
 
 const discordId = '123456789012345678';
 const targetId = '987654321098765432';
-const guildId = '408711970305474560';
-const config = { get: vi.fn(() => guildId) };
+const userId = 'member-1';
+const guildId = '100000000000000001';
+const query = {
+  from: () => query,
+  where: () => query,
+  limit: async () => [{ guildId, policy: 'guild' }],
+};
+const database = { db: { select: () => query } };
 
 const service = {
   signInWithCode: vi.fn(),
   signOutWithCode: vi.fn(),
   signInForMember: vi.fn(),
   signOutForMember: vi.fn(),
-  getOverviewForDiscordUser: vi.fn(),
+  resolveActiveDiscordUserId: vi.fn(),
   getLeaderboardForDiscordUser: vi.fn(),
 };
+
+const overviewService = { overview: vi.fn() };
 
 function makeInteraction() {
   const channel = {
@@ -30,7 +39,7 @@ function makeInteraction() {
   };
 
   return {
-    user: { id: discordId },
+    user: { id: discordId, username: 'tester', globalName: 'Test Member' },
     guildId,
     channel,
     deferReply: vi.fn().mockResolvedValue(undefined),
@@ -39,8 +48,9 @@ function makeInteraction() {
   };
 }
 
-function overview(meetingHours = 12): AttendanceOverview {
+function overview(meetingHours = 12): Exclude<AttendanceOverview, { season: null }> {
   return {
+    eligibility: null,
     season: { id: 1, name: '2026–27' },
     hours: {
       meeting: meetingHours,
@@ -53,6 +63,7 @@ function overview(meetingHours = 12): AttendanceOverview {
       track: 'member',
     },
     progress: {
+      remainingSeconds: 0,
       completedMeetings: 5,
       attendedMeetings: 3,
       excusedMeetings: 1,
@@ -81,10 +92,15 @@ const leaderboard: AttendanceLeaderboard = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  service.resolveActiveDiscordUserId.mockReturnValue(okAsync(userId));
 });
 
 describe('member attendance commands', () => {
-  const commands = new AttendanceCommands(service as never, config as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
 
   it('rejects attendance writes from another guild before checking a code', async () => {
     const interaction = { ...makeInteraction(), guildId: '999999999999999999' };
@@ -117,15 +133,51 @@ describe('member attendance commands', () => {
     });
   });
 
+  it.each([
+    [{ nickname: 'Team Nickname' }, 'Global', 'Team Nickname'],
+    [{ nick: 'Raw Nickname' }, 'Global', 'Raw Nickname'],
+    [{ nickname: null }, 'Global', 'Global'],
+    [{ nick: '  ' }, 'Global', 'Global'],
+    [null, null, 'tester'],
+  ] as const)(
+    'selects the first check-in name for member %j and global name %s',
+    async (member, globalName, name) => {
+      const base = makeInteraction();
+      const interaction = { ...base, member, user: { ...base.user, globalName } };
+      service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+      await commands.SigninCommand([interaction] as never, { code: '0042' });
+      expect(service.signInWithCode).toHaveBeenCalledWith(
+        { discordId, name, guildId: interaction.guildId },
+        '0042',
+      );
+    },
+  );
+
+  it('confirms account creation using the command guild without a member object', async () => {
+    const interaction = makeInteraction();
+    service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+    await commands.SigninCommand([interaction] as never, { code: '0042' });
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      expect.stringContaining('Basecamp account is ready'),
+    );
+  });
+
   it('signs in the Discord actor with the zero-padded display code and replies privately', async () => {
     const interaction = makeInteraction();
-    service.signInWithCode.mockReturnValue(okAsync(undefined));
+    service.signInWithCode.mockReturnValue(okAsync({ created: false }));
 
     await commands.SigninCommand([interaction] as never, {
       code: '0042',
     });
 
-    expect(service.signInWithCode).toHaveBeenCalledWith(discordId, '0042');
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
     expect(interaction.deferReply).toHaveBeenCalledWith({
       flags: [MessageFlags.Ephemeral],
     });
@@ -251,17 +303,22 @@ describe('member attendance commands', () => {
 });
 
 describe('/attendance command', () => {
-  const commands = new AttendanceCommands(service as never, config as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
 
   it('retrieves attendance using the linked Discord identity', async () => {
     const interaction = makeInteraction();
     const data = overview();
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
-    expect(service.getOverviewForDiscordUser).toHaveBeenCalledWith(discordId);
+    expect(service.resolveActiveDiscordUserId).toHaveBeenCalledWith(discordId);
+    expect(overviewService.overview).toHaveBeenCalledWith(userId, expect.any(Date));
 
     expect(interaction.editReply).toHaveBeenCalledWith({
       content: formatAttendanceOverview(data),
@@ -272,7 +329,7 @@ describe('/attendance command', () => {
   it('defers privately before querying attendance', async () => {
     const interaction = makeInteraction();
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(overview()));
+    overviewService.overview.mockResolvedValue(overview());
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -281,7 +338,7 @@ describe('/attendance command', () => {
     });
 
     expect(interaction.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
-      service.getOverviewForDiscordUser.mock.invocationCallOrder[0],
+      service.resolveActiveDiscordUserId.mock.invocationCallOrder[0],
     );
 
     expect(interaction.reply).not.toHaveBeenCalled();
@@ -292,7 +349,7 @@ describe('/attendance command', () => {
     const interaction = makeInteraction();
     const data = overview(hours);
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -308,6 +365,7 @@ describe('/attendance command', () => {
     const data: AttendanceOverview = {
       ...overview(0),
       progress: {
+        remainingSeconds: 0,
         completedMeetings: 0,
         attendedMeetings: 0,
         excusedMeetings: 0,
@@ -318,7 +376,7 @@ describe('/attendance command', () => {
       },
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -332,6 +390,7 @@ describe('/attendance command', () => {
     const interaction = makeInteraction();
 
     const data: AttendanceOverview = {
+      eligibility: null,
       season: null,
       hours: { meeting: 0, outreach: 0, total: 0 },
       requirements: null,
@@ -339,7 +398,7 @@ describe('/attendance command', () => {
       recentActivity: [],
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -357,7 +416,7 @@ describe('/attendance command', () => {
       requirements: null,
     };
 
-    service.getOverviewForDiscordUser.mockReturnValue(okAsync(data));
+    overviewService.overview.mockResolvedValue(data);
 
     await commands.AttendanceCommand([interaction] as never);
 
@@ -367,13 +426,13 @@ describe('/attendance command', () => {
     });
   });
 
-  it.each(['User not found', 'Account is suspended', 'database unavailable'])(
+  it.each(['User not found', 'Account is suspended'])(
     'handles attendance lookup error "%s" privately',
     async (message) => {
       const interaction = makeInteraction();
       const error = new Error(message);
 
-      service.getOverviewForDiscordUser.mockReturnValue(errAsync(error));
+      service.resolveActiveDiscordUserId.mockReturnValue(errAsync(error));
 
       await commands.AttendanceCommand([interaction] as never);
 
@@ -382,14 +441,30 @@ describe('/attendance command', () => {
       });
 
       expect(interaction.editReply).toHaveBeenCalledWith(formatAttendanceReadError(error));
+      expect(overviewService.overview).not.toHaveBeenCalled();
 
       expect(interaction.channel.send).not.toHaveBeenCalled();
     },
   );
+  it('shows a private error when the overview query fails', async () => {
+    const interaction = makeInteraction();
+    overviewService.overview.mockRejectedValue('database offline');
+
+    await commands.AttendanceCommand([interaction] as never);
+
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      'Attendance could not be loaded. Please try again or ask a mentor.',
+    );
+    expect(interaction.channel.send).not.toHaveBeenCalled();
+  });
 });
 
 describe('/attendance-leaderboard command', () => {
-  const commands = new AttendanceCommands(service as never, config as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
 
   it('retrieves current-season rankings for the invoking Discord user', async () => {
     const interaction = makeInteraction();

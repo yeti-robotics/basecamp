@@ -1,7 +1,4 @@
-export interface SeasonDateRange {
-  startsOn: string;
-  endsOn: string;
-}
+import type { SeasonInput as SeasonDateRange } from '@repo/contracts/forms';
 
 export function defaultSeasonDates(startYear: number): SeasonDateRange {
   return {

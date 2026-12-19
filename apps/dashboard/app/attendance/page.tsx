@@ -1,15 +1,15 @@
-import { Brand } from '@/components/Brand';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+import { getAttendanceEditorOptions } from '@/lib/attendance-editor';
 import {
   type AttendanceRecordSearch,
   getAttendanceRecords,
   recordQuery,
 } from '@/lib/attendance-records';
-import { getEvents } from '@/lib/events';
 import { requireMember } from '@/lib/require-member';
-import { getRosterView } from '@/lib/roster';
+import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { AttendanceManager } from './AttendanceManager';
+
+export const metadata = { title: 'Attendance | Basecamp' };
 
 export default async function AttendancePage({
   searchParams,
@@ -26,56 +26,24 @@ export default async function AttendancePage({
     q: typeof params.q === 'string' ? params.q : undefined,
     from: typeof params.from === 'string' ? params.from : undefined,
     to: typeof params.to === 'string' ? params.to : undefined,
+    session: typeof params.session === 'string' ? params.session : undefined,
     status: typeof params.status === 'string' ? params.status : undefined,
   };
 
-  const result = await getAttendanceRecords(search);
+  const zone = await getTeamTimeZone();
+  const result = await getAttendanceRecords(search, zone);
 
   // Use the same normalized filters for the attendance export.
-  const exportQuery = recordQuery(search).toString();
-
-  // Only retrieve additional management data for authorized users.
-  const [roster, events] =
-    result && result !== 'forbidden'
-      ? await Promise.all([getRosterView(), getEvents()])
-      : [null, null];
-
-  const members = (roster?.members ?? [])
-    .filter((member) => member.state === 'active')
-    .map((member) => ({
-      userId: member.userId,
-      name:
-        member.preferredName && member.preferredName !== member.name
-          ? `${member.preferredName} (Discord: ${member.name})`
-          : member.name,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const exportQuery = recordQuery(search, zone).toString();
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Brand />
-
-          <Button asChild variant="ghost" size="sm">
-            <a href="/">Dashboard</a>
-          </Button>
-        </div>
-      </header>
-
-      <main className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12">
-        <header>
-          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-            YETI Robotics
-          </p>
-
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Attendance</h1>
-
-          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-            Find and correct attendance, add missed sign-ins, and excuse absences. Export filtered
-            attendance records for team reporting.
-          </p>
-        </header>
+      <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
+        {(!result || result === 'forbidden') && (
+          <header>
+            <h1 className="text-3xl font-semibold tracking-tight">Attendance</h1>
+          </header>
+        )}
 
         {result === 'forbidden' ? (
           <Alert className="mt-8">
@@ -88,10 +56,10 @@ export default async function AttendancePage({
           </Alert>
         ) : result ? (
           <AttendanceManager
+            key={JSON.stringify(search)}
             records={result.records}
             truncated={result.truncated}
-            members={members}
-            events={events ?? []}
+            editorOptions={getAttendanceEditorOptions()}
             search={search}
             exportQuery={exportQuery}
           />

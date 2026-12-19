@@ -1,4 +1,5 @@
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
+import type { AttendanceOverview } from './attendance-overview.service.js';
 
 const MAX_NAME_LENGTH = 100;
 
@@ -33,7 +34,12 @@ export function formatAttendanceReadError(error: Error): string {
   }
 }
 
-export function formatAttendanceOverview(overview: AttendanceOverview): string {
+export function formatAttendanceOverview(
+  overview: Pick<
+    AttendanceOverview,
+    'season' | 'hours' | 'requirements' | 'progress' | 'eligibility' | 'recentActivity'
+  >,
+): string {
   if (!overview.season) {
     return 'There is no active season. Contact a Team Admin for assistance.';
   }
@@ -56,24 +62,36 @@ export function formatAttendanceOverview(overview: AttendanceOverview): string {
 
     if (expected === null) {
       lines.push('No meeting-hour requirement is configured for you.');
-    } else if (expected === 0) {
+    } else if (expected === 0 && !progress.remainingSeconds) {
       lines.push('No meeting hours are required yet.');
     } else {
-      const percentage = (hours.meeting / expected) * 100;
-      const remaining = Math.max(0, expected - hours.meeting);
-
+      const remaining = progress.remainingSeconds;
+      const rule = overview.eligibility?.results.find((result) => result.metric === 'attendance');
       const goalName = requirements.track === 'leadership' ? 'Student Leader' : 'Student';
 
-      lines.push(
-        `**Expected hours to date:** ${formatHours(expected)}`,
-        `**Requirement:** ${goalName}`,
-        `**Progress:** ${percentage.toFixed(1)}%`,
-      );
-
-      if (remaining === 0) {
-        lines.push('✅ You have met your attendance goal to date.');
+      if (rule) {
+        const rounded = Number(rule.actual.toFixed(2));
+        const rate = !rule.met && rounded >= rule.threshold ? `<${rule.threshold}` : rounded;
+        lines.push(
+          `**Attendance rate:** ${rate}%`,
+          `**${goalName} target:** ${rule.threshold}% (${formatHours(expected)} to date)`,
+        );
       } else {
-        lines.push(`**Hours remaining:** ${formatHours(remaining)}`);
+        lines.push(`**${goalName} target to date:** ${formatHours(expected)}`);
+      }
+
+      if (remaining > 0) {
+        const gap =
+          remaining < 60
+            ? `${remaining} ${remaining === 1 ? 'second' : 'seconds'}`
+            : formatHours(remaining / 3600);
+        lines.push(`**Standing:** ${gap} behind`);
+      } else if (hours.meeting > expected) {
+        lines.push(`**Standing:** ${formatHours(hours.meeting - expected)} ahead`);
+      } else if (rule && rule.actual > rule.threshold) {
+        lines.push('**Standing:** <0.01h ahead');
+      } else {
+        lines.push('**Standing:** On target');
       }
     }
 
@@ -89,7 +107,9 @@ export function formatAttendanceOverview(overview: AttendanceOverview): string {
     lines.push('Meeting progress is not available yet.');
   }
 
-  const hasOpenSession = recentActivity.some((record) => record.checkedOutAt === null);
+  const hasOpenSession = recentActivity.some(
+    (record: AttendanceOverview['recentActivity'][number]) => record.checkedOutAt === null,
+  );
 
   lines.push(
     '',

@@ -18,7 +18,10 @@ describe('DatabaseService', () => {
     vi.clearAllMocks();
     mocks.end.mockResolvedValue(undefined);
     mocks.pool.end = mocks.end;
-    mocks.Pool.mockImplementation(() => mocks.pool);
+    function MockPool() {
+      return mocks.pool;
+    }
+    mocks.Pool.mockImplementation(MockPool);
   });
 
   afterEach(() => {

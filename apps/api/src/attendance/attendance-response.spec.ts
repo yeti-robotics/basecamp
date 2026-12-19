@@ -1,14 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import type { AttendanceLeaderboard, AttendanceOverview } from './attendance.service.js';
+import type { AttendanceLeaderboard } from './attendance.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
   formatAttendanceReadError,
 } from './attendance-response.js';
 
+type AttendanceOverview = Parameters<typeof formatAttendanceOverview>[0];
+
+function attendance(
+  actual: number,
+  threshold = 65,
+  audience: 'member' | 'leadership' = 'member',
+): AttendanceOverview['eligibility'] {
+  const met = actual >= threshold;
+  return {
+    eligible: met,
+    calculatedEligible: met,
+    override: null,
+    results: [
+      { metric: 'attendance', audience, operator: 'gte', enabled: true, threshold, actual, met },
+    ],
+  };
+}
+
 function makeOverview(overrides: Partial<AttendanceOverview> = {}): AttendanceOverview {
   return {
     season: { id: 1, name: '2026–27' },
+    eligibility: attendance(75),
     hours: { meeting: 12, outreach: 5, total: 17 },
     requirements: {
       meeting: 26,
@@ -16,6 +35,7 @@ function makeOverview(overrides: Partial<AttendanceOverview> = {}): AttendanceOv
       track: 'member',
     },
     progress: {
+      remainingSeconds: 0,
       completedMeetings: 5,
       attendedMeetings: 3,
       excusedMeetings: 1,
@@ -58,63 +78,110 @@ describe('formatAttendanceOverview', () => {
   it('uses the regular student attendance requirement', () => {
     const message = formatAttendanceOverview(makeOverview());
 
-    expect(message).toContain('**Expected hours to date:** 10.40h');
-    expect(message).toContain('**Requirement:** Student');
-    expect(message).toContain('**Progress:** 115.4%');
-    expect(message).toContain('You have met your attendance goal');
-    expect(message).not.toContain('**Hours remaining:**');
+    expect(message).toContain('**Attendance rate:** 75%');
+    expect(message).toContain('**Student target:** 65% (10.40h to date)');
+    expect(message).toContain('**Standing:** 1.60h ahead');
   });
 
-  it('uses the leadership requirement for a Student Leader', () => {
-    const message = formatAttendanceOverview(
-      makeOverview({
-        requirements: {
-          meeting: 39,
-          outreach: 5,
-          track: 'leadership',
-        },
-      }),
-    );
+  it('preserves the required hours to date and shortfall for a Student Leader', () => {
+    const overview = makeOverview();
+    const message = formatAttendanceOverview({
+      ...overview,
+      eligibility: attendance((13 / 17) * 100, 85, 'leadership'),
+      hours: { meeting: 13, outreach: 0, total: 13 },
+      requirements: { meeting: 39, outreach: 5, track: 'leadership' },
+      progress: {
+        ...overview.progress!,
+        completedMeetingHours: 17,
+        remainingSeconds: 5220,
+        expectedHours: { member: 12.75, leadership: 14.45 },
+      },
+    });
 
-    expect(message).toContain('**Requirement:** Student Leader');
-    expect(message).toContain('**Expected hours to date:** 15.60h');
-    expect(message).toContain('**Progress:** 76.9%');
-    expect(message).toContain('**Hours remaining:** 3.60h');
+    expect(message).toContain('**Student Leader target:** 85% (14.45h to date)');
+    expect(message).toContain('**Attendance rate:** 76.47%');
+    expect(message).toContain('**Standing:** 1.45h behind');
   });
 
-  it('shows the remaining hours for a student behind their goal', () => {
+  it('shows how far a student is behind their goal', () => {
     const message = formatAttendanceOverview(
       makeOverview({
+        progress: { ...makeOverview().progress!, remainingSeconds: 14040 },
+        eligibility: attendance(40.625),
         hours: { meeting: 6.5, outreach: 0, total: 6.5 },
       }),
     );
 
-    expect(message).toContain('**Progress:** 62.5%');
-    expect(message).toContain('**Hours remaining:** 3.90h');
-    expect(message).not.toContain('You have met your attendance goal');
+    expect(message).toContain('**Attendance rate:** 40.63%');
+    expect(message).toContain('**Standing:** 3.90h behind');
+    expect(message).not.toContain('remaining');
+  });
+
+  it('shows the attendance rate from unrounded credit instead of percent of goal', () => {
+    const message = formatAttendanceOverview(
+      makeOverview({
+        hours: { meeting: 72.29, outreach: 0, total: 72.29 },
+        eligibility: attendance(66.934, 75),
+        progress: {
+          ...makeOverview().progress!,
+          completedMeetingHours: 108,
+          scheduledMeetingHours: 108,
+          expectedHours: { member: 81, leadership: 91.8 },
+          remainingSeconds: 31362,
+        },
+      }),
+    );
+
+    expect(message).toContain('**Attendance rate:** 66.93%');
+    expect(message).toContain('**Student target:** 75% (81.00h to date)');
+    expect(message).toContain('**Standing:** 8.71h behind');
+    expect(message).not.toContain('89.2');
+  });
+
+  it('does not round a shortfall up to the target', () => {
+    const message = formatAttendanceOverview(
+      makeOverview({
+        hours: { meeting: 10.4, outreach: 0, total: 10.4 },
+        eligibility: attendance(64.998),
+        progress: { ...makeOverview().progress!, remainingSeconds: 2 },
+      }),
+    );
+
+    expect(message).toContain('**Attendance rate:** <65%');
+    expect(message).toContain('**Standing:** 2 seconds behind');
+  });
+
+  it('shows a small surplus when the displayed hours match', () => {
+    const message = formatAttendanceOverview(
+      makeOverview({
+        eligibility: attendance(65.002),
+        hours: { meeting: 10.4, outreach: 0, total: 10.4 },
+      }),
+    );
+
+    expect(message).toContain('**Standing:** <0.01h ahead');
   });
 
   it('recognizes when recorded hours exactly meet the goal', () => {
     const message = formatAttendanceOverview(
       makeOverview({
+        eligibility: attendance(65),
         hours: { meeting: 10.4, outreach: 0, total: 10.4 },
       }),
     );
 
-    expect(message).toContain('**Progress:** 100.0%');
-    expect(message).toContain('You have met your attendance goal');
-    expect(message).not.toContain('**Hours remaining:**');
+    expect(message).toContain('**Attendance rate:** 65%');
+    expect(message).toContain('**Standing:** On target');
   });
 
-  it('does not report negative remaining hours', () => {
+  it('shows credit above the target as hours ahead', () => {
     const message = formatAttendanceOverview(
       makeOverview({
         hours: { meeting: 40, outreach: 0, total: 40 },
       }),
     );
 
-    expect(message).toContain('You have met your attendance goal');
-    expect(message).not.toContain('**Hours remaining:**');
+    expect(message).toContain('**Standing:** 29.60h ahead');
   });
 
   it('handles zero expected hours without dividing by zero', () => {
@@ -139,7 +206,7 @@ describe('formatAttendanceOverview', () => {
 
     expect(message).toContain('No meeting hours are required yet.');
     expect(message).not.toMatch(/Infinity|NaN|∞/);
-    expect(message).not.toContain('**Progress:**');
+    expect(message).not.toContain('**Attendance rate:**');
   });
 
   it('handles a missing configured attendance requirement', () => {
@@ -154,7 +221,7 @@ describe('formatAttendanceOverview', () => {
     });
 
     expect(message).toContain('No meeting-hour requirement is configured for you.');
-    expect(message).not.toContain('**Progress:**');
+    expect(message).not.toContain('**Attendance rate:**');
   });
 
   it('handles an installation without an active season', () => {
@@ -173,7 +240,7 @@ describe('formatAttendanceOverview', () => {
     const message = formatAttendanceOverview(makeOverview({ requirements: null }));
 
     expect(message).toContain('You do not have an active season membership.');
-    expect(message).not.toContain('**Progress:**');
+    expect(message).not.toContain('**Attendance rate:**');
   });
 
   it('handles unavailable meeting progress', () => {
@@ -199,6 +266,7 @@ describe('formatAttendanceOverview', () => {
         recentActivity: [
           {
             id: 1,
+            session: 'active',
             category: 'meeting',
             status: 'normal',
             name: 'Team meeting',
@@ -219,6 +287,7 @@ describe('formatAttendanceOverview', () => {
         recentActivity: [
           {
             id: 1,
+            session: null,
             category: 'meeting',
             status: 'normal',
             name: 'Team meeting',

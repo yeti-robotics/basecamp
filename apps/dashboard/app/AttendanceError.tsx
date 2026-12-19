@@ -11,6 +11,7 @@ export function AttendanceError() {
       <AlertDescription className="gap-3">
         <p>Your hours are temporarily unavailable. Reload to try again.</p>
         <Button asChild variant="outline" size="sm">
+          {/* eslint-disable-next-line react-doctor/nextjs-no-a-element -- Retry must reload the current dashboard from the server. */}
           <a href="/">Try again</a>
         </Button>
       </AlertDescription>

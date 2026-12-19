@@ -1,10 +1,8 @@
 'use client';
 
-import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { typographyVariants } from '@/components/ui/typography';
 import { authClient } from '@/lib/auth-client';
@@ -29,7 +27,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
       const { data, error: signInError } = await authClient.signIn.social({
         provider: 'discord',
         callbackURL: safeRedirectUrl(redirectUrl),
-        errorCallbackURL: '/auth?error=oauth',
+        errorCallbackURL: '/auth',
         disableRedirect: true,
       });
 
@@ -44,6 +42,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
         signInError instanceof Error ? signInError.message : 'Discord sign-in failed.';
       setError(message);
       toast.error('Could not sign in', { description: message });
+      // eslint-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- Sign-in failures clear pending here. Successful redirects keep the button disabled until navigation.
       setIsPending(false);
     }
   }
@@ -81,24 +80,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
         </p>
       )}
 
-      <div
-        className="my-4 flex items-center gap-5 text-sm text-muted-foreground"
-        aria-hidden="true"
-      >
-        <Separator className="flex-1" />
-        <span>or</span>
-        <Separator className="flex-1" />
-      </div>
-
-      <Button
-        className="h-auto min-h-12 w-full whitespace-normal bg-card/50 py-3 text-sm sm:text-base"
-        disabled
-        type="button"
-        variant="outline"
-      >
-        <KeyRound aria-hidden="true" className="size-5" />
-        Sign in with Passkey — coming soon
-      </Button>
+      <p className="mt-4 text-center text-sm text-muted-foreground">Passkey sign-in coming soon</p>
     </div>
   );
 }

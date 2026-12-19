@@ -1,12 +1,14 @@
 import { Injectable, Logger, UseFilters, UseGuards, ValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { type ChatInputCommandInteraction, MessageFlags, type User } from 'discord.js';
 import type { SlashCommandContext } from 'necord';
 import { Context, Options, SlashCommand, UserOption } from 'necord';
-import type { Result } from 'neverthrow';
+import { type Result, ResultAsync } from 'neverthrow';
+import { readAdmissionSettings } from '../auth/team-admission.js';
+import { DatabaseService } from '../database/database.service.js';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceInteractionFilter } from './attendance-interaction.filter.js';
 import { AttendanceCodeOptions } from './attendance-options.dto.js';
+import { AttendanceOverviewService } from './attendance-overview.service.js';
 import {
   formatAttendanceLeaderboard,
   formatAttendanceOverview,
@@ -25,6 +27,10 @@ class MentorAttendanceOptions {
 
 function formatAttendanceError(error: Error): string {
   switch (error.message) {
+    case 'Guild membership required':
+      return 'Run /signin in the team’s Discord server to create your Basecamp account.';
+    case 'Admission denied':
+      return 'Ask a Team Admin for a Basecamp invitation, then try again.';
     case 'Invalid attendance code':
       return 'Invalid or expired code. Check the display and try again.';
     case 'User is already signed in':
@@ -75,12 +81,17 @@ export class AttendanceCommands {
 
   constructor(
     private readonly attendanceService: AttendanceService,
-    private readonly config: ConfigService,
+    private readonly attendanceOverview: AttendanceOverviewService,
+    private readonly database: DatabaseService,
   ) {}
 
   private async inConfiguredGuild(interaction: ChatInputCommandInteraction): Promise<boolean> {
-    const guildId = this.config.get<string>('DISCORD_GUILD_ID')?.trim();
-    if (guildId && interaction.guildId === guildId) return true;
+    try {
+      const { guildId } = await readAdmissionSettings(this.database.db);
+      if (interaction.guildId === guildId) return true;
+    } catch {
+      this.logger.warn('Could not verify the configured Discord server');
+    }
     await interaction.reply({
       content: 'Use attendance commands in the configured team Discord server.',
       flags: [MessageFlags.Ephemeral],
@@ -131,7 +142,14 @@ export class AttendanceCommands {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const result = await this.attendanceService.getOverviewForDiscordUser(interaction.user.id);
+    const now = new Date();
+    const result = await this.attendanceService
+      .resolveActiveDiscordUserId(interaction.user.id)
+      .andThen((userId) =>
+        ResultAsync.fromPromise(this.attendanceOverview.overview(userId, now), (error) =>
+          error instanceof Error ? error : new Error(String(error)),
+        ),
+      );
 
     if (result.isErr()) {
       this.logger.warn(`Attendance overview failed for user ${interaction.user.id}`);
@@ -186,10 +204,22 @@ export class AttendanceCommands {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const result = await this.attendanceService.signInWithCode(interaction.user.id, options.code);
-
+    const { user, guildId, member } = interaction;
+    // Discord.js exposes nickname on cached members and nick on raw interaction data.
+    const nickname = member && 'nickname' in member ? member.nickname : member?.nick;
+    const result = await this.attendanceService.signInWithCode(
+      {
+        discordId: user.id,
+        name: nickname?.trim() || user.globalName || user.username,
+        guildId,
+      },
+      options.code,
+    );
+    if (result.isErr()) return interaction.editReply(formatAttendanceError(result.error));
     return interaction.editReply(
-      result.isOk() ? 'Signed in.' : formatAttendanceError(result.error),
+      result.value.created
+        ? 'Signed in! Your Basecamp account is ready. Use this Discord account to sign in on the website.'
+        : 'Signed in.',
     );
   }
 
