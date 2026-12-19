@@ -1516,7 +1516,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 });
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
-  let connection: 'connected' | 'connecting' = 'connected';
+  let connection: 'connected' | 'connecting' | 'failed' = 'connected';
   await signIn(page, 'admin', { returnTo: '/settings/bot', landingPage: '/settings/discord' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
@@ -1525,6 +1525,9 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
         tokenConfigured: true,
         connection,
         statusMessage: 'Fixture bot',
+        ...(connection === 'failed'
+          ? { message: 'Discord rejected the saved bot token. Replace it in Settings and retry.' }
+          : {}),
       },
     }),
   );
@@ -1532,6 +1535,10 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   connection = 'connecting';
   await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
+  connection = 'failed';
+  await expect(
+    page.getByText('Discord rejected the saved bot token. Replace it in Settings and retry.'),
+  ).toBeVisible();
   connection = 'connected';
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });

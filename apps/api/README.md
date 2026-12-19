@@ -30,6 +30,8 @@ Create `.env.local` from the [API environment example](.env.example). The API al
 
 The API port defaults to `8000`. Set the dashboard's `API_INTERNAL_URL` in `apps/dashboard/.env.local` to reach NestJS.
 
+For application creation, guild installation, local command registration, and failure diagnostics, see the [local Discord bot setup guide](../../docs/discord-bot.md).
+
 To establish the first Team Admin, set `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` to a comma-separated list of Discord user IDs for admitted mentors. The setting only grants first-admin setup authority while no Team Admin membership exists. After the first Team Admin membership is recorded, remove the setting; roster assignments then control all permissions.
 
 Team Admins choose the IANA time zone in **Administration → Team time zone**. Season dates are local calendar dates, and API authorization selects the current season using this timezone.
