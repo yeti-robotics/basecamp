@@ -17,14 +17,16 @@ describe('BotContextFactory', () => {
   const login = vi.fn();
   const close = vi.fn();
   const client = Object.assign(new EventEmitter(), { login });
-  const context = { get: vi.fn(() => client), close };
+  const context = {
+    get: vi.fn((token: unknown) => (token === Client ? client : undefined)),
+    close,
+  };
   let factory: BotContextFactory;
 
   beforeEach(() => {
     vi.clearAllMocks();
     login.mockResolvedValue('token');
     close.mockResolvedValue(undefined);
-    context.get.mockImplementation((token) => (token === Client ? client : undefined));
     vi.mocked(NestFactory.createApplicationContext).mockResolvedValue(context as never);
     factory = new BotContextFactory();
   });
@@ -69,10 +71,11 @@ describe('BotContextFactory', () => {
     const errorLog = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     await factory.start('bot-token', undefined, undefined, onError);
 
-    client.emit('error', new Error('command registration failed'));
+    const failure = new Error('command registration failed with secret data');
+    client.emit('error', failure);
 
-    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('command registration failed'));
-    expect(onError).toHaveBeenCalledOnce();
+    expect(errorLog).toHaveBeenCalledWith('Discord client error');
+    expect(onError).toHaveBeenCalledWith(failure);
   });
 
   it('passes a development guild when configured', async () => {

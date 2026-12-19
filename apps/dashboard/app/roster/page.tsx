@@ -33,13 +33,21 @@ export default async function RosterPage({
     parsedSeasonId && Number.isSafeInteger(parsedSeasonId) ? parsedSeasonId : undefined;
   const view = await getRosterView(seasonId);
 
-  if (!view) {
+  if (!view || (seasonId && view.canManage && view.selectedSeasonId !== seasonId)) {
     return (
       <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
         <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>
         <Alert className="mt-6">
-          <AlertTitle>The roster could not be loaded</AlertTitle>
-          <AlertDescription>Reload to try again.</AlertDescription>
+          <AlertTitle>
+            {seasonId
+              ? "That season's roster could not be loaded"
+              : 'The roster could not be loaded'}
+          </AlertTitle>
+          <AlertDescription>
+            {seasonId
+              ? 'Reload to try again, or go back to the current season.'
+              : 'Reload to try again.'}
+          </AlertDescription>
         </Alert>
         <div className="mt-4 flex gap-3">
           <form action="/roster" method="get">
@@ -47,7 +55,11 @@ export default async function RosterPage({
             <Button type="submit">Reload roster</Button>
           </form>
           <Button asChild variant="outline">
-            <Link href="/">Dashboard</Link>
+            {seasonId ? (
+              <Link href="/roster">Current season</Link>
+            ) : (
+              <Link href="/">Dashboard</Link>
+            )}
           </Button>
         </div>
       </main>

@@ -19,6 +19,34 @@ async function timings(
 
 const cases = [
   [
+    '/settings/google',
+    'integrations/google',
+    'Google Sheets',
+    '#spreadsheet-url',
+    'Loading Google Sheets settings',
+  ],
+  [
+    '/settings/discord',
+    'access/admission/oauth',
+    '#discord-server-id',
+    '#discord-client-id',
+    'Loading OAuth credentials',
+  ],
+  [
+    '/settings/discord',
+    'access/admission',
+    '#bot-enabled',
+    '#discord-server-id',
+    'Loading sign-in settings',
+  ],
+  [
+    '/settings/discord',
+    'settings/bot',
+    '#discord-server-id',
+    '#bot-enabled',
+    'Loading bot settings',
+  ],
+  [
     '/',
     'attendance/overview',
     '[data-slot=dashboard-shell]',
@@ -75,7 +103,10 @@ const cases = [
 for (const [route, resource, sibling, section, fallback] of cases) {
   test(`${route} streams ${resource} on direct navigation`, async ({ page, context }) => {
     const path = `/api/${resource}`;
-    await setup(context, { slow: encodeURIComponent(path) });
+    await setup(context, {
+      slow: encodeURIComponent(path),
+      'discord-admin': String(route.startsWith('/settings/')),
+    });
     // Observe the document before hydration. Waiting for load would miss streamed fallbacks.
     await page.addInitScript(
       (names) => {
@@ -124,7 +155,10 @@ for (const [route, resource, sibling, section, fallback] of cases) {
     const delayed = log.filter((item) => item.path === path);
     expect(delayed).toHaveLength(1);
     expect(Math.max(marks[0]!, marks[2]!)).toBeLessThan(delayed[0]!.finishedAt - origin);
-    for (const gate of ['/api/auth/get-session', '/api/seasons', '/api/roster/me']) {
+    const membershipGate = route.startsWith('/settings/')
+      ? '/api/roster/profile'
+      : '/api/roster/me';
+    for (const gate of ['/api/auth/get-session', '/api/seasons', membershipGate]) {
       expect(log.filter((item) => item.path === gate)).toHaveLength(1);
     }
     if (route === '/outreach')
@@ -133,6 +167,7 @@ for (const [route, resource, sibling, section, fallback] of cases) {
 }
 
 for (const [route, protectedPath, denied] of [
+  ['/settings/google', '/api/integrations/google', 'Only Team Admins'],
   [
     '/reports/member-progress',
     '/api/attendance/absence-requests/pending',
@@ -150,11 +185,18 @@ for (const [route, protectedPath, denied] of [
 }
 
 for (const [route, path, interval, control] of [
+  ['/settings/google', '/api/integrations/google', 30000, '#spreadsheet-url'],
   ['/my-attendance', '/api/attendance/session', 15000, '#facility-code'],
-  ['/settings/bot', '/api/settings/bot', 1000, '#bot-enabled'],
+  [
+    '/attendance/present',
+    '/api/attendance/records/present',
+    5000,
+    'button[aria-label^="Live now"]',
+  ],
+  ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
-    await setup(context);
+    await setup(context, { 'discord-admin': String(route.startsWith('/settings/')) });
     await page.clock.install();
     let reads = 0;
     page.on('request', (request) => {
@@ -195,7 +237,7 @@ test('retries the requested historical roster after a server failure', async ({
   await setup(context);
 
   await page.goto('/roster?seasonId=1');
-  await expect(page.getByText('The roster could not be loaded')).toBeVisible();
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
   await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
 
   const retry = page.waitForRequest(
@@ -204,13 +246,13 @@ test('retries the requested historical roster after a server failure', async ({
   await page.getByRole('button', { name: 'Reload roster' }).click();
   await retry;
   await expect(page).toHaveURL('/roster?seasonId=1');
-  await expect(page.getByText('The roster could not be loaded')).toHaveCount(0);
+  await expect(page.getByText("That season's roster could not be loaded")).toHaveCount(0);
   await expect(
     page.getByText('Past season · admins can correct historical assignments'),
   ).toBeVisible();
-  expect(
-    (await timings(context)).filter(({ path }) => path === '/api/roster/seasons/1'),
-  ).toHaveLength(2);
+  expect((await timings(context)).filter(({ path }) => path === '/api/roster/view')).toHaveLength(
+    2,
+  );
 });
 
 test('shows an error instead of the current roster for a missing season', async ({
@@ -221,7 +263,7 @@ test('shows an error instead of the current roster for a missing season', async 
 
   await page.goto('/roster?seasonId=99');
   await expect(page).toHaveURL('/roster?seasonId=99');
-  await expect(page.getByText('The roster could not be loaded')).toBeVisible();
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
   await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reload roster' })).toBeEnabled();
 });

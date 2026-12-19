@@ -3,11 +3,7 @@ import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../access/access.service.js';
 import type { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
-import type {
-  AttendanceCreate,
-  AttendanceRepository,
-  AttendanceUpdate,
-} from './attendance.repository.js';
+import type { AttendanceRepository } from './attendance.repository.js';
 import { AttendanceService } from './attendance.service.js';
 import { AttendanceCodeService } from './attendance-code.service.js';
 
@@ -30,28 +26,15 @@ function makeAttendance(checkedInAt: Date, checkedOutAt: Date | null = null) {
 describe('AttendanceService', () => {
   const repository = {
     getLast: vi.fn(),
-    createRecord: vi.fn(),
     getUserIdByDiscordId: vi.fn(),
-    updateLast: vi.fn(),
     withUserTransition: vi.fn(),
-    getLastInTransaction: vi.fn(async (_tx: unknown, userId: string) => {
+    readLast: vi.fn(async (_tx: unknown, userId: string) => {
       const result = await repository.getLast(userId);
       if (result.isErr()) throw result.error;
       return result.value;
     }),
-    createRecordInTransaction: vi.fn(async (_tx: unknown, record: AttendanceCreate) => {
-      const result = await repository.createRecord(record);
-      if (result.isErr()) throw result.error;
-      return result.value;
-    }),
-    updateRecordInTransaction: vi.fn(
-      async (_tx: unknown, _id: number, userId: string, updates: AttendanceUpdate) => {
-        const result = await repository.updateLast(userId, updates);
-        if (result.isErr()) throw result.error;
-        if (!result.value) throw new Error('Attendance record was not updated');
-        return result.value;
-      },
-    ),
+    createRecordInTransaction: vi.fn(),
+    updateRecordInTransaction: vi.fn(),
   };
 
   const roster = { ensureCurrentMembership: vi.fn(), getOwnCurrent: vi.fn() };
@@ -79,9 +62,11 @@ describe('AttendanceService', () => {
   };
 
   let service: AttendanceService;
+  const teamZone = vi.fn(() => 'UTC');
 
   beforeEach(() => {
     vi.clearAllMocks();
+    teamZone.mockReturnValue('UTC');
     access.isSuspended.mockResolvedValue(false);
     seasonAuthorization.allows.mockResolvedValue(true);
     repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
@@ -105,12 +90,12 @@ describe('AttendanceService', () => {
 
     service = new AttendanceService(
       repository as unknown as AttendanceRepository,
-      {} as never,
+      { db: { select: () => ({ from: () => ({ limit: () => [] }) }) } } as never,
       codeService as unknown as AttendanceCodeService,
       access as unknown as AccessService,
       seasonAuthorization as unknown as SeasonAuthorizationService,
       roster as never,
-      { get: vi.fn(() => 'UTC') } as never,
+      { get: teamZone } as never,
     );
   });
 
@@ -119,13 +104,13 @@ describe('AttendanceService', () => {
       const checkedInAt = new Date('2026-10-15T14:00:00Z');
 
       repository.getLast.mockReturnValue(okAsync(null));
-      repository.createRecord.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
+      repository.createRecordInTransaction.mockResolvedValue(makeAttendance(checkedInAt));
 
       const result = await service.recordAttendance(discordId, 'meeting', null, checkedInAt);
 
       expect(result.isOk()).toBe(true);
-      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, checkedInAt);
-      expect(repository.createRecord).toHaveBeenCalledWith({
+      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, checkedInAt, undefined);
+      expect(repository.createRecordInTransaction).toHaveBeenCalledWith(expect.anything(), {
         userId,
         checkedInAt,
         category: 'meeting',
@@ -146,10 +131,21 @@ describe('AttendanceService', () => {
 
         expect(result.isErr()).toBe(true);
         expect(result._unsafeUnwrapErr().message).toBe('User is already signed in');
-        expect(repository.createRecord).not.toHaveBeenCalled();
+        expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it.each([
+      ['America/Los_Angeles', '2026-10-15T09:00:00Z', '2026-10-16T05:00:00Z'], // Still Oct 15 for the team.
+      ['UTC', '2026-10-15T09:00:00Z', '2026-10-16T03:00:00Z'], // Exactly 18 hours.
+    ])('in %s keeps a session from %s open at %s', async (zone, start, end) => {
+      teamZone.mockReturnValue(zone);
+      repository.getLast.mockReturnValue(okAsync(makeAttendance(new Date(start))));
+      const result = await service.recordAttendance(discordId, 'meeting', null, new Date(end));
+      expect(result._unsafeUnwrapErr().message).toBe('User is already signed in');
+      expect(repository.updateRecordInTransaction).not.toHaveBeenCalled();
     });
 
     it('credits a stale open session and signs the user in', async () => {
@@ -165,16 +161,23 @@ describe('AttendanceService', () => {
         .mockReturnValueOnce(okAsync(staleAttendance))
         .mockReturnValueOnce(okAsync(staleAttendance));
       repository.getUserIdByDiscordId.mockReturnValue(okAsync(userId));
-      repository.updateLast.mockReturnValue(okAsync(creditedAttendance));
-      repository.createRecord.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
+      repository.updateRecordInTransaction.mockResolvedValue(creditedAttendance);
+      repository.createRecordInTransaction.mockResolvedValue(makeAttendance(checkedInAt));
 
       const result = await service.recordAttendance(discordId, 'meeting', null, checkedInAt);
 
       expect(result.isOk()).toBe(true);
-      expect(repository.updateLast).toHaveBeenCalledWith(userId, {
-        checkedOutAt: new Date(staleSignIn.getTime() + 90 * 60 * 1000),
-      });
-      expect(repository.createRecord).toHaveBeenCalledWith({
+      expect(repository.updateRecordInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        1,
+        userId,
+        {
+          automaticCredit: true,
+          checkedOutAt: new Date(staleSignIn.getTime() + 90 * 60 * 1000),
+        },
+        true,
+      );
+      expect(repository.createRecordInTransaction).toHaveBeenCalledWith(expect.anything(), {
         userId,
         checkedInAt,
         category: 'meeting',
@@ -189,7 +192,7 @@ describe('AttendanceService', () => {
 
       expect(result.isErr()).toBe(true);
       expect(repository.getLast).not.toHaveBeenCalled();
-      expect(repository.createRecord).not.toHaveBeenCalled();
+      expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
     });
   });
 
@@ -200,15 +203,20 @@ describe('AttendanceService', () => {
 
     it('checks in the authenticated Basecamp user without looking up a Discord ID', async () => {
       repository.getLast.mockReturnValue(okAsync(null));
-      repository.createRecord.mockReturnValue(okAsync(makeAttendance(new Date())));
+      repository.createRecordInTransaction.mockResolvedValue(makeAttendance(new Date()));
 
       const result = await service.signInForWebUser(userId, '0042');
 
       expect(result.isOk()).toBe(true);
       expect(codeService.verify).toHaveBeenCalledWith('0042');
-      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(userId, expect.any(Date));
+      expect(roster.ensureCurrentMembership).toHaveBeenCalledWith(
+        userId,
+        expect.any(Date),
+        undefined,
+      );
       expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
-      expect(repository.createRecord).toHaveBeenCalledWith(
+      expect(repository.createRecordInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({ userId, category: 'meeting', eventId: null }),
       );
     });
@@ -219,8 +227,9 @@ describe('AttendanceService', () => {
       const result = await service.signInForWebUser(userId, '9999');
 
       expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
+      expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
-      expect(repository.createRecord).not.toHaveBeenCalled();
+      expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
     });
 
     it('rejects a suspended or removed member before a web write', async () => {
@@ -231,8 +240,8 @@ describe('AttendanceService', () => {
 
       expect(suspended._unsafeUnwrapErr().message).toBe('Account is suspended');
       expect(removed._unsafeUnwrapErr().message).toBe('Season membership is removed');
-      expect(repository.createRecord).not.toHaveBeenCalled();
-      expect(repository.updateLast).not.toHaveBeenCalled();
+      expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
+      expect(repository.updateRecordInTransaction).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -254,7 +263,7 @@ describe('AttendanceService', () => {
 
       expect(result._unsafeUnwrapErr().message).toBe(message);
       expect(selectTransaction).toHaveBeenCalledTimes(rows.length);
-      expect(repository.getLastInTransaction).not.toHaveBeenCalled();
+      expect(repository.readLast).not.toHaveBeenCalled();
       expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
     });
 
@@ -264,24 +273,53 @@ describe('AttendanceService', () => {
       const result = await service.signInForWebUser(userId, '0042');
 
       expect(result._unsafeUnwrapErr().message).toBe('User is already signed in');
-      expect(repository.createRecord).not.toHaveBeenCalled();
+      expect(repository.createRecordInTransaction).not.toHaveBeenCalled();
     });
 
     it('signs out the authenticated user and reports the open session state', async () => {
       const open = makeAttendance(new Date());
       repository.getLast.mockReturnValue(okAsync(open));
-      repository.updateLast.mockReturnValue(okAsync(makeAttendance(new Date(), new Date())));
+      repository.updateRecordInTransaction.mockResolvedValue(
+        makeAttendance(new Date(), new Date()),
+      );
 
       const current = await service.currentSessionForWebUser(userId);
       const result = await service.signOutForWebUser(userId, '0042');
 
-      expect(current._unsafeUnwrap()).toEqual(open);
+      expect(current._unsafeUnwrap()).toEqual({ checkedInAt: open.checkedInAt });
       expect(result.isOk()).toBe(true);
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
       expect(roster.getOwnCurrent).toHaveBeenCalledWith(userId, expect.any(Date));
-      expect(repository.updateLast).toHaveBeenCalledWith(
+      expect(repository.updateRecordInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        1,
         userId,
         expect.objectContaining({ checkedOutAt: expect.any(Date) }),
+        true,
+      );
+    });
+
+    it('offers sign-in over a missing checkout and audits the previous visit', async () => {
+      const start = new Date(Date.now() - 86400000);
+      const previous = makeAttendance(start);
+      const after = makeAttendance(start, new Date(+start + 5400000));
+      repository.getLast.mockReturnValue(okAsync(previous));
+      repository.updateRecordInTransaction.mockResolvedValue(after);
+      repository.createRecordInTransaction.mockResolvedValue(makeAttendance(new Date()));
+      expect((await service.currentSessionForWebUser(userId))._unsafeUnwrap()).toEqual({
+        checkedInAt: null,
+        missingSignOut: true,
+      });
+      expect((await service.signInForWebUser(userId, '0042')).isOk()).toBe(true);
+      expect(repository.createRecordInTransaction).toHaveBeenCalledOnce();
+      expect(insertAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_user_id: userId,
+          action: 'stale_session_credited',
+          before: previous,
+          after,
+          reason: expect.stringContaining('member sign-in'),
+        }),
       );
     });
 
@@ -289,10 +327,25 @@ describe('AttendanceService', () => {
       const checkedInAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const creditedAt = new Date(checkedInAt.getTime() + 90 * 60 * 1000);
       repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
-      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, creditedAt)));
+      repository.updateRecordInTransaction.mockResolvedValue(
+        makeAttendance(checkedInAt, creditedAt),
+      );
 
       expect((await service.signOutForWebUser(userId, '0042')).isOk()).toBe(true);
-      expect(repository.updateLast).toHaveBeenCalledWith(userId, { checkedOutAt: creditedAt });
+      expect(insertAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_user_id: userId,
+          action: 'stale_session_credited',
+          reason: expect.stringContaining('member sign-out'),
+        }),
+      );
+      expect(repository.updateRecordInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        1,
+        userId,
+        { checkedOutAt: creditedAt, automaticCredit: true },
+        true,
+      );
     });
   });
 
@@ -307,8 +360,8 @@ describe('AttendanceService', () => {
         .mockReturnValueOnce(okAsync(checkoutActorId))
         .mockReturnValueOnce(okAsync(userId));
       repository.getLast.mockReturnValueOnce(okAsync(null)).mockReturnValueOnce(okAsync(checkedIn));
-      repository.createRecord.mockReturnValue(okAsync(checkedIn));
-      repository.updateLast.mockReturnValue(okAsync(checkedOut));
+      repository.createRecordInTransaction.mockResolvedValue(checkedIn);
+      repository.updateRecordInTransaction.mockResolvedValue(checkedOut);
 
       expect((await service.signInForMember(discordId, targetDiscordId)).isOk()).toBe(true);
       expect((await service.signOutForMember('222222222222222222', targetDiscordId)).isOk()).toBe(
@@ -348,8 +401,8 @@ describe('AttendanceService', () => {
         .mockReturnValueOnce(okAsync(actorUserId))
         .mockReturnValueOnce(okAsync(userId));
       repository.getLast.mockReturnValue(okAsync(previous));
-      repository.updateLast.mockReturnValue(okAsync(credited));
-      repository.createRecord.mockReturnValue(okAsync(next));
+      repository.updateRecordInTransaction.mockResolvedValue(credited);
+      repository.createRecordInTransaction.mockResolvedValue(next);
 
       expect((await service.signInForMember(discordId, targetDiscordId)).isOk()).toBe(true);
 
@@ -369,9 +422,23 @@ describe('AttendanceService', () => {
       );
     });
 
+    it('returns an error when the mentor sign-out audit fails inside the transaction', async () => {
+      const checkedIn = makeAttendance(new Date());
+      repository.getLast.mockReturnValue(okAsync(checkedIn));
+      repository.updateRecordInTransaction.mockResolvedValue({
+        ...checkedIn,
+        checkedOutAt: new Date().toISOString(),
+      });
+      insertAudit.mockRejectedValueOnce(new Error('Audit write failed'));
+
+      const result = await service.signOutForMember(discordId, targetDiscordId);
+
+      expect(result._unsafeUnwrapErr().message).toBe('Audit write failed');
+    });
+
     it('returns an error when the audit write fails inside the attendance transaction', async () => {
       repository.getLast.mockReturnValue(okAsync(null));
-      repository.createRecord.mockReturnValue(okAsync(makeAttendance(new Date())));
+      repository.createRecordInTransaction.mockResolvedValue(makeAttendance(new Date()));
       insertAudit.mockRejectedValueOnce(new Error('Audit write failed'));
 
       const result = await service.signInForMember(discordId, targetDiscordId);
@@ -379,19 +446,23 @@ describe('AttendanceService', () => {
       expect(result._unsafeUnwrapErr().message).toBe('Audit write failed');
     });
 
-    it('records the real time when a mentor signs out a stale session', async () => {
+    it('applies the automatic credit when a mentor signs out a stale session', async () => {
       const checkedInAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
       repository.getUserIdByDiscordId
         .mockReturnValueOnce(okAsync(actorUserId))
         .mockReturnValueOnce(okAsync(userId));
       repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
-      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, new Date())));
-      const before = Date.now();
-
+      repository.updateRecordInTransaction.mockResolvedValue(
+        makeAttendance(checkedInAt, new Date()),
+      );
       expect((await service.signOutForMember(discordId, targetDiscordId)).isOk()).toBe(true);
-
-      const [, updates] = repository.updateLast.mock.calls[0];
-      expect(updates.checkedOutAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(repository.updateRecordInTransaction.mock.calls[0][3]).toEqual({
+        checkedOutAt: new Date(+checkedInAt + 90 * 60000),
+        automaticCredit: true,
+      });
+      expect(insertAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ actor_user_id: actorUserId, action: 'stale_session_credited' }),
+      );
     });
 
     it('rejects a user without mentor or Team Admin access', async () => {
@@ -459,33 +530,66 @@ describe('AttendanceService', () => {
       const checkedInAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const creditedAt = new Date(checkedInAt.getTime() + 90 * 60 * 1000);
       repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
-      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, creditedAt)));
+      repository.updateRecordInTransaction.mockResolvedValue(
+        makeAttendance(checkedInAt, creditedAt),
+      );
 
       expect((await service.signOutWithCode(discordId, '0042')).isOk()).toBe(true);
-      expect(repository.updateLast).toHaveBeenCalledWith(userId, { checkedOutAt: creditedAt });
+      expect(repository.updateRecordInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        1,
+        userId,
+        { checkedOutAt: creditedAt, automaticCredit: true },
+        true,
+      );
     });
 
     it('records the real time for a session from the same day', async () => {
       const checkedInAt = new Date(Date.now() - 60 * 60 * 1000);
       repository.getLast.mockReturnValue(okAsync(makeAttendance(checkedInAt)));
-      repository.updateLast.mockReturnValue(okAsync(makeAttendance(checkedInAt, new Date())));
+      repository.updateRecordInTransaction.mockResolvedValue(
+        makeAttendance(checkedInAt, new Date()),
+      );
       const before = Date.now();
 
       expect((await service.signOutWithCode(discordId, '0042')).isOk()).toBe(true);
 
-      const [, updates] = repository.updateLast.mock.calls[0];
+      const [, , , updates] = repository.updateRecordInTransaction.mock.calls[0];
       expect(updates.checkedOutAt.getTime()).toBeGreaterThanOrEqual(before);
     });
   });
 
   describe('signInWithCode', () => {
+    const actor = { discordId, name: 'Member', guildId: '100000000000000001' };
+
+    it('does not create an account on lookup failure', async () => {
+      codeService.verify.mockResolvedValue(true);
+      repository.getUserIdByDiscordId.mockReturnValueOnce(
+        errAsync(new Error('database unavailable')),
+      );
+      const result = await service.signInWithCode(actor, '0042');
+      expect(result._unsafeUnwrapErr().message).toBe('database unavailable');
+      expect(repository.withUserTransition).not.toHaveBeenCalled();
+    });
+
+    it.each(['suspended', 'removed'])('does not re-enroll a %s member', async (reason) => {
+      codeService.verify.mockResolvedValue(true);
+      if (reason === 'suspended') access.isSuspended.mockResolvedValueOnce(true);
+      else
+        roster.ensureCurrentMembership.mockResolvedValueOnce({ ...membership, state: 'removed' });
+      const result = await service.signInWithCode(actor, '0042');
+      expect(result.isErr()).toBe(true);
+      expect(repository.withUserTransition).not.toHaveBeenCalled();
+    });
+
     it('rejects an invalid code without recording attendance', async () => {
       codeService.verify.mockResolvedValue(false);
 
-      const result = await service.signInWithCode(discordId, 'bad-code');
+      const result = await service.signInWithCode(actor, 'bad-code');
 
       expect(result.isErr()).toBe(true);
       expect(result._unsafeUnwrapErr().message).toBe('Invalid attendance code');
+      expect(repository.getUserIdByDiscordId).not.toHaveBeenCalled();
       expect(roster.ensureCurrentMembership).not.toHaveBeenCalled();
     });
   });

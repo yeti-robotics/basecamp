@@ -6,17 +6,17 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { downloadCsv, toCsv } from '@/lib/csv';
-import { toLocalDateTimeInput } from '@/lib/dates';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
 import {
   formatOutreachDate,
   type OutreachOpportunity,
   type OutreachParticipant,
-  type OutreachPerson,
-  outreachBody,
-  outreachRequest,
+  writeOutreach,
 } from '@/lib/outreach';
 import { useRecordHistory } from '@/lib/record-history';
 import { stringField, submitForm } from '@/lib/submit-form';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
+import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
 export function Participants({
@@ -30,15 +30,13 @@ export function Participants({
   canCredit: boolean;
   onChanged: () => void;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const timeZone = opportunity.timeZone ?? teamZone;
   const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const path = `/${opportunity.id}`;
-  const rows = useOpportunityPanel<OutreachParticipant[]>(opportunity.id, 'participants');
-  const picker = useOpportunityPanel<OutreachPerson[]>(
-    opportunity.id,
-    'eligible-participants',
-    canChange,
-  );
+  const rows = useOpportunityPanel(opportunity.id, 'participants');
+  const picker = useOpportunityPanel(opportunity.id, 'eligible-participants', canChange);
   const participants = rows.isError ? undefined : rows.data;
   const history = useRecordHistory(historyId ? String(historyId) : null);
   const { run, pending, error } = useOutreachAction();
@@ -58,23 +56,29 @@ export function Participants({
     defaultValues: { member: '' },
     onSubmit: ({ value, formApi }) =>
       action(async () => {
-        await outreachRequest(
-          participantPath(value.member),
-          outreachBody('POST', { registered: true }),
-        );
+        await writeOutreach(participantPath(value.member), 'POST', { registered: true });
         formApi.reset();
         return null;
       }),
   });
   function approve(participant: OutreachParticipant, value: CreditValues) {
     action(async () => {
-      const credit = await outreachRequest<{ attendanceId: number }>(
+      const credit = await writeOutreach<{ attendanceId: number }>(
         `${participantPath(participant.userId)}/credit`,
-        outreachBody(participant.attendanceId ? 'PATCH' : 'POST', {
-          checkedInAt: new Date(value.start).toISOString(),
-          checkedOutAt: new Date(value.end).toISOString(),
+        participant.attendanceId ? 'PATCH' : 'POST',
+        {
+          checkedInAt: teamTimeToIso(
+            value.start,
+            timeZone,
+            participant.checkedInAt ?? opportunity.startsAt,
+          ),
+          checkedOutAt: teamTimeToIso(
+            value.end,
+            timeZone,
+            participant.checkedOutAt ?? opportunity.endsAt,
+          ),
           reason: value.reason,
-        }),
+        },
       );
       return credit.attendanceId;
     });
@@ -242,17 +246,20 @@ export function Participants({
                         {history.data.map((entry) => (
                           <li key={entry.id}>
                             {entry.reason} · {entry.actorName ?? 'Former member'} ·{' '}
-                            {formatOutreachDate(entry.createdAt)}
+                            {formatOutreachDate(entry.createdAt, teamZone)}
                             {entry.before?.checkedOutAt && (
                               <p>
-                                Previous time: {formatOutreachDate(entry.before.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.before.checkedOutAt)} ET
+                                Previous time:{' '}
+                                {formatOutreachDate(entry.before.checkedInAt, teamZone)} –{' '}
+                                {formatOutreachDate(entry.before.checkedOutAt, teamZone)}{' '}
+                                {zoneLabel}
                               </p>
                             )}
                             {entry.after?.checkedOutAt && (
                               <p>
-                                Approved time: {formatOutreachDate(entry.after.checkedInAt)} –{' '}
-                                {formatOutreachDate(entry.after.checkedOutAt)} ET
+                                Approved time:{' '}
+                                {formatOutreachDate(entry.after.checkedInAt, teamZone)} –{' '}
+                                {formatOutreachDate(entry.after.checkedOutAt, teamZone)} {zoneLabel}
                               </p>
                             )}
                           </li>
@@ -284,44 +291,36 @@ function CreditForm({
   close: () => void;
   approve: (person: OutreachParticipant, value: CreditValues) => void;
 }) {
+  const { teamZone } = useTeamTimeZone();
   const form = useForm({
     defaultValues: {
-      start: toLocalDateTimeInput(person.checkedInAt ?? opportunity.startsAt, 23),
-      end: toLocalDateTimeInput(person.checkedOutAt ?? opportunity.endsAt, 23),
+      start: toLocalDateTimeInput(
+        person.checkedInAt ?? opportunity.startsAt,
+        23,
+        opportunity.timeZone ?? teamZone,
+      ),
+      end: toLocalDateTimeInput(
+        person.checkedOutAt ?? opportunity.endsAt,
+        23,
+        opportunity.timeZone ?? teamZone,
+      ),
       reason: '',
     },
     onSubmit: ({ value }) => approve(person, value),
   });
   return (
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitForm(form)}>
-      <label htmlFor="credit-start" className="grid min-w-0 gap-2 text-sm">
-        Actual start
-        <form.Field name="start">
+      {(['start', 'end'] as const).map((name) => (
+        <form.Field key={name} name={name}>
           {(input) => (
-            <Input
+            <CreditTime
+              label={`Actual ${name}${opportunity.timeZone ? ` (${opportunity.timeZone})` : ''}`}
+              className="grid min-w-0 gap-2 text-sm"
               {...stringField(input)}
-              id="credit-start"
-              type="datetime-local"
-              step={0.001}
-              required
             />
           )}
         </form.Field>
-      </label>
-      <label htmlFor="credit-end" className="grid min-w-0 gap-2 text-sm">
-        Actual end
-        <form.Field name="end">
-          {(input) => (
-            <Input
-              {...stringField(input)}
-              id="credit-end"
-              type="datetime-local"
-              step={0.001}
-              required
-            />
-          )}
-        </form.Field>
-      </label>
+      ))}
       <label htmlFor="credit-reason" className="grid gap-2 text-sm sm:col-span-2">
         Reason
         <form.Field name="reason">

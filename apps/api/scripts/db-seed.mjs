@@ -56,7 +56,6 @@ const names = [
   'Phoenix Wright',
 ];
 
-const timeZone = process.env.BASECAMP_TIME_ZONE || 'America/New_York';
 const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5000 });
 const db = drizzle(pool);
 
@@ -98,6 +97,8 @@ async function grantLocalAdmin(tx, seasonId, discordId) {
 try {
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('basecamp-season-dates'))`);
+    const { rows: settings } = await tx.execute(sql`SELECT time_zone FROM team_settings LIMIT 1`);
+    const timeZone = settings[0]?.time_zone ?? 'America/New_York';
     const { rows: dates } = await tx.execute(sql`
       SELECT (CURRENT_TIMESTAMP AT TIME ZONE ${timeZone})::date::text AS today
     `);
@@ -127,8 +128,8 @@ try {
         INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
         VALUES (
           ${startsOn}::date, ${endsOn}::date,
-          (${startsOn}::date::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC',
-          ((${endsOn}::date + 1)::timestamp AT TIME ZONE ${timeZone}) AT TIME ZONE 'UTC'
+          (${startsOn}::date::timestamp AT TIME ZONE ${timeZone}),
+          ((${endsOn}::date + 1)::timestamp AT TIME ZONE ${timeZone})
         ) RETURNING id, name
       `);
       season = rows[0];
@@ -158,8 +159,8 @@ try {
           (season_id, user_id, role, student_experience, leadership_at_start, state, removed_at, ended_at)
         VALUES (${season.id}, ${userId}, ${role}, ${experience}, ${role === 'student_leader'},
           ${removed ? 'removed' : 'active'},
-          ${removed ? new Date().toISOString() : null}::timestamp,
-          ${removed ? new Date().toISOString() : null}::timestamp)
+          ${removed ? new Date().toISOString() : null}::timestamptz,
+          ${removed ? new Date().toISOString() : null}::timestamptz)
         ON CONFLICT (season_id, user_id) DO NOTHING
       `);
       membershipsAdded += membershipResult.rowCount;

@@ -1,13 +1,7 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
-import type { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import type { AppDatabase } from '../database/database.service.js';
-import { account, user } from '../database/schema/auth.js';
+import { user } from '../database/schema/auth.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
 import { deriveAssignment } from './assignment.js';
 import { localDateInTimeZone } from './season-timezone.js';
@@ -28,17 +22,13 @@ function findMembership(database: Pick<AppDatabase, 'select'>, userId: string, s
     .limit(1);
 }
 
-function findLinkedIdentity(database: Pick<AppDatabase, 'select'>, userId: string) {
-  return database
-    .select({ discordId: account.accountId })
-    .from(account)
-    .where(and(eq(account.userId, userId), eq(account.providerId, 'discord')))
-    .limit(1);
-}
+export type SeasonAdmission = (userId: string) => Promise<{
+  recheck(tx: Pick<AppDatabase, 'select'>): Promise<void>;
+}>;
 
 export async function ensureSeasonMembership(
-  database: AppDatabase,
-  linkedAdmission: Pick<LinkedDiscordAdmissionService, 'verifyLinked'>,
+  database: Pick<AppDatabase, 'select' | 'transaction'>,
+  admit: SeasonAdmission,
   userId: string,
   now: Date,
   timeZone: string,
@@ -58,21 +48,7 @@ export async function ensureSeasonMembership(
   if (existing) return existing;
 
   // Token refresh may use another database connection. Verify before taking transaction locks.
-  const [identity] = await findLinkedIdentity(database, userId);
-  if (!identity)
-    throw new ForbiddenException('A linked Discord identity is required to join the roster');
-
-  const admission = await linkedAdmission.verifyLinked(userId, identity.discordId);
-  if (admission === 'denied') {
-    throw new ForbiddenException(
-      'Discord server membership is required to join the current roster',
-    );
-  }
-  if (admission === 'unavailable') {
-    throw new ServiceUnavailableException(
-      'Discord membership could not be verified. Reconnect Discord and grant membership access, then try again',
-    );
-  }
+  const grant = await admit(userId);
 
   return database.transaction(async (tx) => {
     // Keep season dates stable until the membership and its audit row commit.
@@ -94,10 +70,7 @@ export async function ensureSeasonMembership(
     const [currentMembership] = await findMembership(tx, userId, currentSeason.id);
     if (currentMembership) return currentMembership;
 
-    const [currentIdentity] = await findLinkedIdentity(tx, userId);
-    if (currentIdentity?.discordId !== identity.discordId) {
-      throw new ForbiddenException('A linked Discord identity is required to join the roster');
-    }
+    await grant.recheck(tx);
 
     const precedingSeasons = await tx
       .select({ id: seasons.id })

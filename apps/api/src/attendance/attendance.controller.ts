@@ -14,6 +14,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { AttendanceOverview, AttendanceSession, Progress } from '@repo/contracts/attendance';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { IsString, Matches } from 'class-validator';
 import type { Request } from 'express';
@@ -68,23 +69,23 @@ export class AttendanceController {
 
   @Get('overview')
   @Header('Cache-Control', 'private, no-store')
-  async overview(@Session() session: UserSession) {
+  async overview(@Session() session: UserSession): Promise<AttendanceOverview> {
     const userId = await this.memberContext.ensureMembership(session);
     return this.attendanceOverview.overview(userId);
   }
 
   @Get('member-progress')
   @Header('Cache-Control', 'private, no-store')
-  async memberProgress(@Session() session: UserSession) {
+  async memberProgress(@Session() session: UserSession): Promise<Progress[]> {
     return this.attendance.memberProgress(session.user.id);
   }
 
   @Get('session')
   @Header('Cache-Control', 'private, no-store')
-  async currentSession(@Session() session: UserSession) {
+  async currentSession(@Session() session: UserSession): Promise<AttendanceSession> {
     const result = await this.attendance.currentSessionForWebUser(session.user.id);
     if (result.isErr()) throw attendanceError(result.error);
-    return { checkedInAt: result.value?.checkedInAt ?? null };
+    return result.value;
   }
 
   @Post('check-in')

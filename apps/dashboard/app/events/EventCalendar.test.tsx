@@ -240,7 +240,7 @@ describe('EventCalendar', () => {
     expect(within(day).getByText('+1', { exact: true })).toBeInTheDocument();
     expect(day).toHaveAccessibleDescription('4 events');
     expect(markers.map((marker) => marker.className)).toEqual([
-      expect.stringContaining('bg-yeti-blue'),
+      expect.stringContaining('bg-meeting'),
       expect.stringContaining('bg-emerald-500'),
       expect.stringContaining('bg-muted-foreground/40'),
     ]);

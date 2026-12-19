@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { ProgramsView } from '@repo/contracts/outreach';
 import {
   and,
   asc,
@@ -19,7 +20,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
-import { type AppDatabase, DatabaseService } from '../database/database.service.js';
+import { DatabaseService } from '../database/database.service.js';
 import {
   attendance,
   events,
@@ -31,18 +32,10 @@ import {
   user,
 } from '../database/schema/index.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
-import { OutreachService } from './outreach.service.js';
+import { isStaff, isStudent, OutreachService, type Transaction as Tx } from './outreach.service.js';
 import { planSessions } from './programs-schedule.js';
 
-type Tx = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
 type Season = { id: number; starts_on: string; ends_on: string };
-const eastern = 'America/New_York';
-const time = new Intl.DateTimeFormat('en-GB', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-  timeZone: eastern,
-});
 const label = z.string().trim().min(1).max(250);
 const program = z.object({
   name: label,
@@ -101,17 +94,17 @@ export class ProgramsService {
     private readonly outreach: OutreachService,
   ) {}
 
-  async list(actor: string) {
+  async list(actor: string): Promise<ProgramsView<Date>> {
     const db = this.database.db;
     const now = new Date();
     const current = await this.outreach.currentSeason(db, now);
     const role = current && (await this.outreach.role(db, actor, current.id, now));
-    const staff = role === 'mentor' || role === 'team_admin';
-    if (!current || (!staff && role !== 'student' && role !== 'student_leader')) {
+    const staff = isStaff(role);
+    if (!current || (!staff && !isStudent(role))) {
       return { season: null, programs: [], students: [], memberships: [], marks: [] };
     }
     const season = { id: current.id, ...seasonRange(current) };
-    const directory = await db
+    const directory = db
       .select({
         id: programs.id,
         name: programs.name,
@@ -129,8 +122,10 @@ export class ProgramsService {
       .from(programs)
       .where(staff ? undefined : eq(programs.status, 'active'))
       .orderBy(asc(programs.name), asc(programs.id));
-    if (!staff) return { season, programs: directory, students: [], memberships: [], marks: [] };
-    const [students, roster, marks] = await Promise.all([
+    if (!staff)
+      return { season, programs: await directory, students: [], memberships: [], marks: [] };
+    const [programsList, students, roster, marks] = await Promise.all([
+      directory,
       this.outreach.eligibleStudents(db, season.id, now),
       db
         .select({
@@ -154,7 +149,7 @@ export class ProgramsService {
           name: displayName,
           source: registrations.registration_source,
           outcome: registrations.attendance_outcome,
-          creditedHours: sql<number>`coalesce(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 0)::float8`,
+          creditedHours: sql<number>`coalesce(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 0)::float8`,
         })
         .from(registrations)
         .innerJoin(events, eq(events.id, registrations.event_id))
@@ -169,14 +164,13 @@ export class ProgramsService {
         )
         .orderBy(asc(events.starts_at), asc(user.name)),
     ]);
-    return { season, programs: directory, students, memberships: roster, marks };
+    return { season, programs: programsList, students, memberships: roster, marks };
   }
 
   private async checkStaff(tx: Tx, seasonId: number, now: Date, id?: string | null) {
     if (!id) return;
     const role = await this.outreach.role(tx, id, seasonId, now);
-    if (role !== 'mentor' && role !== 'team_admin')
-      throw new BadRequestException('Choose an active mentor or Team Admin');
+    if (!isStaff(role)) throw new BadRequestException('Choose an active mentor or Team Admin');
   }
 
   private async find(tx: Tx, id: number, active = false) {
@@ -258,7 +252,8 @@ export class ProgramsService {
       const found = await this.find(tx, id, true);
       const data = parse(schedule, input);
       await this.checkStaff(tx, season.id, now, data.supervisorUserId);
-      const sessions = planSessions(data, seasonRange(season));
+      const zone = await this.outreach.timeZone(tx);
+      const sessions = planSessions(data, seasonRange(season), zone);
       const dates = sessions.map((session) => session.date);
       if (sessions[0].startsAt <= now)
         throw new BadRequestException('Choose future dates within the current season');
@@ -344,7 +339,7 @@ export class ProgramsService {
           days_of_week: [...new Set(data.days)],
           local_start_time: data.startsAt,
           local_end_time: data.endsAt,
-          timezone: eastern,
+          timezone: zone,
           location: data.location,
           capacity: data.capacity,
           registration_lead_minutes: data.leadMinutes,
@@ -406,8 +401,7 @@ export class ProgramsService {
         throw new BadRequestException('Choose a valid roster period within the current season');
       }
       const role = await this.outreach.role(tx, data.userId, season.id, now);
-      if (role !== 'student' && role !== 'student_leader')
-        throw new BadRequestException('Choose an active student');
+      if (!isStudent(role)) throw new BadRequestException('Choose an active student');
       const [existing] = await tx
         .select()
         .from(memberships)
@@ -438,8 +432,9 @@ export class ProgramsService {
         .returning({ id: memberships.id });
 
       if (data.role === 'regular') {
+        const zone = await this.outreach.timeZone(tx);
         const sessions = (await this.programEvents(tx, id, season.id)).filter((event) => {
-          const date = localDateInTimeZone(event.starts_at, eastern);
+          const date = localDateInTimeZone(event.starts_at, zone);
           return (
             event.status === 'scheduled' &&
             event.starts_at > now &&
@@ -470,7 +465,7 @@ export class ProgramsService {
         for (const event of needed) {
           if ((byEvent.get(event.id)?.total ?? 0) >= (event.outreach_capacity ?? 0)) {
             throw new ConflictException(
-              `The session on ${localDateInTimeZone(event.starts_at, eastern)} is full. Adjust capacity before adding this volunteer.`,
+              `The session on ${localDateInTimeZone(event.starts_at, zone)} is full. Adjust capacity before adding this volunteer.`,
             );
           }
         }
@@ -570,8 +565,15 @@ export class ProgramsService {
             'Capacity cannot be lower than the number already registered',
           );
       }
+      const zone = await this.outreach.timeZone(tx);
+      const time = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone: zone,
+      });
       const changes = targets.map((event) => {
-        const date = data.date ?? localDateInTimeZone(event.starts_at, eastern);
+        const date = data.date ?? localDateInTimeZone(event.starts_at, zone);
         const [session] = planSessions(
           {
             startsOn: date,
@@ -583,6 +585,7 @@ export class ProgramsService {
             endsAt: data.endsAt ?? time.format(event.ends_at),
           },
           seasonRange(season),
+          zone,
         );
         if (session.startsAt <= now) throw new BadRequestException('Choose a future start time');
         const lead =

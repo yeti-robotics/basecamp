@@ -16,6 +16,7 @@ export class LinkedDiscordAdmissionService {
   async verifyLinked(
     userId: string,
     discordId: string,
+    guildId?: string,
   ): Promise<'allowed' | 'denied' | 'unavailable'> {
     return verifyLinkedDiscordAdmission(
       this.database.db,
@@ -23,6 +24,7 @@ export class LinkedDiscordAdmissionService {
       this.admission,
       userId,
       discordId,
+      guildId,
     );
   }
 }

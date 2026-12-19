@@ -75,13 +75,30 @@ it('loads the selected season and supplies the signed-in viewer to the roster', 
 });
 
 it('does not offer current roster edits when the requested past season failed to load', async () => {
-  vi.mocked(getRosterView).mockResolvedValue(null);
+  (getRosterView as Mock).mockResolvedValue({
+    canManage: true,
+    season: { id: 4, name: 'Current season' },
+    members: [],
+    ownMember: null,
+  });
 
   render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
 
   expect(RosterTable).not.toHaveBeenCalled();
-  const retry = screen.getByRole('button', { name: 'Reload roster' });
-  const form = retry.closest('form')!;
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
+  const form = screen.getByRole('button', { name: 'Reload roster' }).closest('form')!;
   expect(form).toHaveAttribute('action', '/roster');
   expect(new FormData(form).get('seasonId')).toBe('3');
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+});
+
+it('explains a failed past season without offering current roster edits', async () => {
+  (getRosterView as Mock).mockResolvedValue(null);
+
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
+
+  expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+  expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
 });

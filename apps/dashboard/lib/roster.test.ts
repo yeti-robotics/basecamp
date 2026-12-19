@@ -30,47 +30,45 @@ it('distinguishes unavailable options from an empty roster', async () => {
   expect(await getActiveRosterMembers()).toEqual([]);
 });
 
-it('authorizes the requested season without reloading the current roster', async () => {
-  request
-    .mockResolvedValueOnce(Response.json(current))
-    .mockResolvedValueOnce(Response.json({ season: { id: 1 }, members: [] }));
-  expect(await getRosterView(1)).toMatchObject({
-    selectedSeasonId: 1,
-    season: { id: 1 },
-    members: [],
-  });
-  expect(request.mock.calls).toEqual([
-    ['/api/roster/current'],
-    ['/api/roster/seasons/1?includeRemoved=true'],
-  ]);
+it('loads a selected past season in a single request', async () => {
+  const past = { ...current, season: { id: 1 }, members: [], selectedSeasonId: 1 };
+  request.mockResolvedValueOnce(Response.json(past));
+  expect(await getRosterView(1)).toEqual({ ...past, ownMember: null });
+  expect(request.mock.calls).toEqual([['/api/roster/view?seasonId=1']]);
 });
 
-it.each([404, 503])(
-  'returns no roster when the historical request fails with %i',
-  async (status) => {
-    request
-      .mockResolvedValueOnce(Response.json(current))
-      .mockResolvedValueOnce(new Response(null, { status }));
-    expect(await getRosterView(1)).toBeNull();
-  },
-);
+it.each([404, 503])('never labels current data as historical on failure (%i)', async (status) => {
+  request.mockResolvedValueOnce(new Response(null, { status }));
+  expect(await getRosterView(1)).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});
 
-it('loads the editable current roster for a Team Admin', async () => {
-  request
-    .mockResolvedValueOnce(Response.json(current))
-    .mockResolvedValueOnce(Response.json(current));
+it('loads the full authorized roster in a single request', async () => {
+  request.mockResolvedValueOnce(Response.json(current));
   expect(await getRosterView()).toEqual({ ...current, ownMember: null });
-  expect(request.mock.calls).toEqual([
-    ['/api/roster/current'],
-    ['/api/roster/current?includeRemoved=true'],
-  ]);
+  expect(request.mock.calls).toEqual([['/api/roster/view']]);
 });
 
-it('loads a student’s own assignment without requesting historical data', async () => {
-  const ownMember = { ...active, role: 'student', studentExperience: 'rookie' };
+it('shows a Mentor the current roster when they ask for a past season', async () => {
+  const mentorView = { ...current, canManage: false };
   request
     .mockResolvedValueOnce(new Response(null, { status: 403 }))
-    .mockResolvedValueOnce(Response.json(ownMember));
-  expect(await getRosterView(1)).toMatchObject({ canManage: false, ownMember });
-  expect(request.mock.calls).toEqual([['/api/roster/current'], ['/api/roster/me']]);
+    .mockResolvedValueOnce(Response.json(mentorView));
+  expect(await getRosterView(1)).toEqual({ ...mentorView, ownMember: null });
+  expect(request.mock.calls).toEqual([['/api/roster/view?seasonId=1'], ['/api/roster/view']]);
+});
+
+it('keeps students on their own assignment view', async () => {
+  const own = { id: 5, userId: '1', role: 'student', state: 'active' };
+  request
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json(own));
+  expect(await getRosterView()).toEqual({
+    season: null,
+    members: [],
+    canManage: false,
+    seasons: [],
+    ownMember: own,
+  });
+  expect(request.mock.calls).toEqual([['/api/roster/view'], ['/api/roster/me']]);
 });

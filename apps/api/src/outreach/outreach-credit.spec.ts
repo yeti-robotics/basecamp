@@ -159,3 +159,38 @@ describe('reversing credit after an attendance correction', () => {
     },
   );
 });
+
+describe('duration-only outreach', () => {
+  const historical = { ...record, checked_out_at: start, credited_seconds: 3600 };
+
+  it('clears seconds when a timed correction replaces an imported total', async () => {
+    const { tx, update, insertValues } = setup([{ attendance_id: 9 }], [historical], []);
+    await writeOutreachCredit(tx, 'mentor', 'student', event, now, input, true);
+    expect(update.mock.results[0].value.set).toHaveBeenCalledWith({
+      checked_in_at: start,
+      checked_out_at: end,
+      credited_seconds: null,
+    });
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        before: expect.objectContaining({ creditedSeconds: 3600 }),
+      }),
+    );
+  });
+
+  it('clears the total when reversing a historical credit', async () => {
+    const { tx, update } = setup([historical]);
+    await reverseOutreachCredit(tx, 'mentor', 9, 'Duplicate entry');
+    expect(update.mock.results[0].value.set).toHaveBeenCalledWith({
+      checked_out_at: start,
+      credited_seconds: null,
+    });
+  });
+
+  it('does not reuse an unlinked historical credit as a reversal', async () => {
+    const { tx } = setup([{ attendance_id: null }], [historical]);
+    await expect(
+      writeOutreachCredit(tx, 'mentor', 'student', event, now, input, false),
+    ).rejects.toThrow('already exists');
+  });
+});

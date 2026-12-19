@@ -1,5 +1,5 @@
 import { getEvents, type TeamEvent } from './events';
-import { memberLabel } from './member-name';
+import { displayName } from './member-name';
 import { getActiveRosterMembers } from './roster';
 
 export type AttendanceEditorOptions = {
@@ -11,7 +11,7 @@ export async function getAttendanceEditorOptions(): Promise<AttendanceEditorOpti
   const [roster, events] = await Promise.all([getActiveRosterMembers(), getEvents()]);
   if (!roster || !events) return null;
   const members = roster
-    .map((member) => ({ userId: member.userId, name: memberLabel(member) }))
+    .map((member) => ({ userId: member.userId, name: displayName(member) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return { members, events };
 }

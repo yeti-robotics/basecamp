@@ -1,9 +1,10 @@
+import { dateFormatterByZone } from '@/lib/team-time-zone';
+
 const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
-const timeZone = 'America/New_York';
 
-export const attendanceDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone });
-export const attendanceTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone });
+export const attendanceDay = dateFormatterByZone('en-US', { dateStyle: 'long' });
+export const attendanceTime = dateFormatterByZone('en-US', { timeStyle: 'short' });
 
 export function durationParts(milliseconds: number) {
   const totalMinutes = Math.max(0, Math.round(milliseconds / minuteMs));

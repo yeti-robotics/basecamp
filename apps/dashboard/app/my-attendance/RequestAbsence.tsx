@@ -1,40 +1,41 @@
 'use client';
 
-import { useForm } from '@tanstack/react-form';
+import { useForm, useStore } from '@tanstack/react-form';
 import { CircleAlert } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { attendanceDateTime, type OwnAbsenceRequests, saveAbsence } from '@/lib/absence-requests';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { meetingDateTime, type OwnAbsenceRequests } from '@/lib/absence-requests';
 import { stringField, submitForm } from '@/lib/submit-form';
-import { useServerMutation } from '@/lib/use-server-mutation';
+import { runAction } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
+import { requestAbsence } from './actions';
 
 export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'>) {
-  const router = useRouter();
-  const request = useServerMutation({
-    mutationFn: (body: { eventId: number; reason: string }) => saveAbsence('', 'POST', body),
-    onSuccess: () => router.refresh(),
-  });
-  const { isPending: pending, error } = request;
-
+  const { teamZone } = useTeamTimeZone();
+  const ready = useHydrated();
+  const [error, setError] = useState<string | null>();
   const form = useForm({
-    defaultValues: { meeting: '', reason: '' },
-    onSubmit: ({ value, formApi }) => {
-      if (pending) return;
-      request.mutate(
-        { eventId: Number(value.meeting), reason: value.reason.trim() },
-        { onSuccess: () => formApi.reset() },
-      );
+    defaultValues: { eventId: '', reason: '' },
+    onSubmit: async ({ value, formApi }) => {
+      const data = new FormData();
+      data.set('eventId', value.eventId);
+      data.set('reason', value.reason);
+      const message = await runAction(requestAbsence(data));
+      setError(message);
+      if (message === null) formApi.reset();
     },
   });
+  const pending = useStore(form.store, (state) => state.isSubmitting);
 
   return (
-    <form onSubmit={submitForm(form)} className="space-y-4">
-      <fieldset disabled={pending} className="grid gap-4">
+    <form method="post" onSubmit={submitForm(form)} className="space-y-4">
+      <fieldset disabled={!ready || pending} className="grid gap-4">
         <div className="grid gap-2">
           <Label htmlFor="absence-meeting">Meeting</Label>
-          <form.Field name="meeting">
+          <form.Field name="eventId">
             {(field) => (
               <select
                 id="absence-meeting"
@@ -47,7 +48,7 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
                 </option>
                 {meetings.map((meeting) => (
                   <option key={meeting.id} value={meeting.id}>
-                    {meeting.name} · {attendanceDateTime.format(new Date(meeting.startsAt))}
+                    {meeting.name} · {meetingDateTime(meeting, teamZone)}
                   </option>
                 ))}
               </select>
@@ -75,14 +76,14 @@ export function RequestAbsence({ meetings }: Pick<OwnAbsenceRequests, 'meetings'
         {error && (
           <Alert variant="destructive" className="border-destructive/40">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
         <Button type="submit" variant="outline" className="h-11 w-fit">
           {pending ? 'Sending…' : 'Send request'}
         </Button>
       </fieldset>
-      {request.isSuccess && !error && (
+      {error === null && !pending && (
         <p role="status" className="text-sm">
           Absence request sent.
         </p>

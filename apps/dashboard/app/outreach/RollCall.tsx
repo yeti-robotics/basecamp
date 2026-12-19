@@ -1,44 +1,17 @@
+import type { Roll, RollParticipant } from '@repo/contracts/outreach';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { toLocalDateTimeInput } from '@/lib/dates';
-import {
-  formatOutreachDate,
-  type OutreachOpportunity,
-  type OutreachPerson,
-  outreachBody,
-  outreachRequest,
-} from '@/lib/outreach';
-import type { Mark } from '@/lib/programs';
+import { teamTimeToIso, toLocalDateTimeInput } from '@/lib/dates';
+import { formatOutreachDate, type OutreachOpportunity, writeOutreach } from '@/lib/outreach';
 import { stringField } from '@/lib/submit-form';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
+import { CreditTime } from './CreditTimes';
 import { useOpportunityPanel, useOutreachAction } from './queries';
 
-type Participant = Pick<Mark, 'userId' | 'name' | 'source' | 'outcome'> & {
-  note: string | null;
-  attendanceId: number | null;
-  checkedInAt: string | null;
-  checkedOutAt: string | null;
-  substitute?: boolean;
-};
-
-type Roll = {
-  version: string;
-  participants: Participant[];
-  eligible: OutreachPerson[];
-  impactNotes: string | null;
-  held: boolean;
-  history: {
-    userId: string;
-    actorName: string | null;
-    before: Pick<Participant, 'outcome' | 'note'> | null;
-    after: Pick<Participant, 'outcome' | 'note'> | null;
-    reason: string | null;
-    createdAt: string;
-  }[];
-};
-
+type Participant = RollParticipant & { substitute?: boolean };
 type Props = {
   session: OutreachOpportunity;
   ended: boolean;
@@ -46,7 +19,8 @@ type Props = {
 };
 
 export function RollCall({ session, ended, onSaved }: Props) {
-  const query = useOpportunityPanel<Roll>(session.id, 'roll');
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const query = useOpportunityPanel(session.id, 'roll');
   const roll = query.data;
   const { run, pending, error } = useOutreachAction();
   const [saved, setSaved] = useState(false);
@@ -54,7 +28,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
   function save(payload: object) {
     setSaved(false);
     run(async () => {
-      await outreachRequest(`/${session.id}/roll`, outreachBody('PUT', payload));
+      await writeOutreach(`/${session.id}/roll`, 'PUT', payload);
       setSaved(true);
       await onSaved();
       return { events: [session.id], records: roll?.participants.map((row) => row.attendanceId) };
@@ -105,7 +79,7 @@ export function RollCall({ session, ended, onSaved }: Props) {
                   · {entry.before?.outcome ?? 'unmarked'} → {entry.after?.outcome ?? 'unmarked'}
                 </p>
                 <p className="text-muted-foreground">
-                  {formatOutreachDate(entry.createdAt)} ET ·{' '}
+                  {formatOutreachDate(entry.createdAt, teamZone)} {zoneLabel} ·{' '}
                   {entry.actorName ?? 'Former staff member'}
                   {entry.reason && ` · ${entry.reason}`}
                 </p>
@@ -126,10 +100,12 @@ type EditorProps = Pick<Props, 'session' | 'ended'> & {
 };
 
 function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  const initialRows: Participant[] = roll.participants;
   const originals = new Map(roll.participants.map((r) => [r.userId, r]));
   const form = useForm({
     defaultValues: {
-      rows: roll.participants,
+      rows: initialRows,
       substitute: '',
       held: roll.held,
       impactNotes: roll.impactNotes ?? '',
@@ -181,7 +157,8 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
       row.checkedInAt !== (originals.get(row.userId)?.checkedInAt ?? null) ||
       row.checkedOutAt !== (originals.get(row.userId)?.checkedOutAt ?? null),
   );
-  const eligible = roll.eligible.filter((person) => !rows.some((r) => r.userId === person.id));
+  const selected = new Set(rows.map((row) => row.userId));
+  const eligible = roll.eligible.filter((person) => !selected.has(person.id));
 
   function update(userId: string, patch: Partial<Participant>) {
     onEdit();
@@ -348,7 +325,7 @@ function RollEditor({ roll, session, ended, pending, save, onEdit }: EditorProps
         )}
         <p className="text-muted-foreground">
           {ended
-            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt)} to ${formatOutreachDate(session.endsAt)} ET, except for individual time adjustments.`
+            ? `Approving confirms participation for ${present.length} present volunteers from ${formatOutreachDate(session.startsAt, session.timeZone ?? teamZone)} to ${formatOutreachDate(session.endsAt, session.timeZone ?? teamZone)} ${session.timeZone ?? zoneLabel}, except for individual time adjustments.`
             : 'Hours can be approved after the session ends.'}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -377,6 +354,17 @@ function ParticipantRow({
   onChange: (patch: Partial<Participant>) => void;
   onRemove: () => void;
 }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  function updateTime(field: 'checkedInAt' | 'checkedOutAt', input: HTMLInputElement) {
+    const zone = session.timeZone ?? teamZone;
+    try {
+      onChange({ [field]: input.value ? teamTimeToIso(input.value, zone) : null });
+      input.setCustomValidity('');
+    } catch {
+      input.setCustomValidity(`Choose a valid time in ${zone}.`);
+    }
+  }
+
   return (
     <li className="py-3">
       <fieldset aria-label={row.name} className="min-w-0 space-y-2">
@@ -413,42 +401,26 @@ function ParticipantRow({
             {ended && row.outcome === 'present' ? 'Times and note' : 'Attendance note'}
           </summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {ended && row.outcome === 'present' && (
-              <>
-                <label className="grid min-w-0 gap-1" htmlFor={`roll-0-${row.userId}`}>
-                  Actual start (local)
-                  <Input
-                    id={`roll-0-${row.userId}`}
-                    type="datetime-local"
-                    step={0.001}
-                    required
-                    defaultValue={toLocalDateTimeInput(row.checkedInAt ?? session.startsAt, 23)}
-                    onChange={(e) =>
-                      onChange({
-                        checkedInAt: e.target.value ? new Date(e.target.value).toISOString() : null,
-                      })
-                    }
-                  />
-                </label>
-                <label className="grid min-w-0 gap-1" htmlFor={`roll-1-${row.userId}`}>
-                  Actual end (local)
-                  <Input
-                    id={`roll-1-${row.userId}`}
-                    type="datetime-local"
-                    step={0.001}
-                    required
-                    defaultValue={toLocalDateTimeInput(row.checkedOutAt ?? session.endsAt, 23)}
-                    onChange={(e) =>
-                      onChange({
-                        checkedOutAt: e.target.value
-                          ? new Date(e.target.value).toISOString()
-                          : null,
-                      })
-                    }
-                  />
-                </label>
-              </>
-            )}
+            {ended &&
+              row.outcome === 'present' &&
+              (
+                [
+                  ['start', 'checkedInAt', session.startsAt],
+                  ['end', 'checkedOutAt', session.endsAt],
+                ] as const
+              ).map(([name, key, fallback]) => (
+                <CreditTime
+                  key={key}
+                  label={`Actual ${name} (${session.timeZone ?? zoneLabel})`}
+                  className="grid min-w-0 gap-1"
+                  defaultValue={toLocalDateTimeInput(
+                    row[key] ?? fallback,
+                    23,
+                    session.timeZone ?? teamZone,
+                  )}
+                  onChange={(e) => updateTime(key, e.currentTarget)}
+                />
+              ))}
             <label className="grid gap-1 sm:col-span-2" htmlFor={`roll-2-${row.userId}`}>
               Note
               <Input

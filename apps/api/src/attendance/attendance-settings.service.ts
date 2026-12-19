@@ -1,9 +1,16 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AttendanceCreditRules } from '@repo/contracts/attendance';
 import { eq, sql } from 'drizzle-orm';
+import { SettingsCipher } from '../common/settings-cipher.js';
 import { DatabaseService } from '../database/database.service.js';
-import { attendance_settings as settings } from '../database/schema/attendance-settings.js';
+import {
+  attendanceCreditRules,
+  attendance_settings as settings,
+} from '../database/schema/attendance-settings.js';
 import { user } from '../database/schema/auth.js';
+import { readCreditRules } from './attendance-credit.js';
 
 function deriveKey(password: string, salt: string): Promise<Buffer> {
   const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -15,9 +22,33 @@ function deriveKey(password: string, salt: string): Promise<Buffer> {
   });
 }
 
+function generateSeed(): string {
+  // Each uniform five-bit index contributes one Base32 character (160 bits total).
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return Array.from(randomBytes(32), (byte) => alphabet.charAt(byte & 31)).join('');
+}
+
 @Injectable()
 export class AttendanceSettingsService {
-  constructor(private readonly database: DatabaseService) {}
+  private readonly cipher: SettingsCipher;
+
+  constructor(
+    private readonly database: DatabaseService,
+    config: ConfigService,
+  ) {
+    this.cipher = new SettingsCipher(
+      config.get<string>('BASECAMP_ENCRYPTION_KEY'),
+      'attendance-totp',
+    );
+  }
+
+  async readSeed(): Promise<string | null> {
+    const [row] = await this.database.db
+      .select({ ciphertext: settings.totp_seed_ciphertext })
+      .from(settings)
+      .limit(1);
+    return row ? this.cipher.decrypt(row.ciphertext) : null;
+  }
 
   async status() {
     const [row] = await this.database.db
@@ -26,10 +57,22 @@ export class AttendanceSettingsService {
       .leftJoin(user, eq(user.id, settings.updated_by))
       .limit(1);
     return {
+      creditRules: await readCreditRules(this.database.db),
       displayPasswordConfigured: Boolean(row),
       updatedAt: row?.updatedAt ?? null,
       updatedBy: row?.name == null ? null : { name: row.name },
     };
+  }
+
+  async setCreditRules(rules: AttendanceCreditRules, actorId: string) {
+    const values = { ...rules, updatedBy: actorId };
+    await this.database.db
+      .insert(attendanceCreditRules)
+      .values(values)
+      .onConflictDoUpdate({
+        target: attendanceCreditRules.id,
+        set: { ...values, updatedAt: sql`clock_timestamp()` },
+      });
   }
 
   async setPassword(password: string, actorId: string): Promise<void> {
@@ -41,7 +84,9 @@ export class AttendanceSettingsService {
     };
     await this.database.db
       .insert(settings)
-      .values(values)
+      // Only the first insert stores a seed. Concurrent saves and password changes
+      // update the hash and session version without replacing that seed.
+      .values({ ...values, totp_seed_ciphertext: this.cipher.encrypt(generateSeed()) })
       .onConflictDoUpdate({
         target: settings.id,
         set: {

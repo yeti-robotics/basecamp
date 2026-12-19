@@ -42,6 +42,16 @@ describe('BootstrapService', () => {
     expect(database.select).toHaveBeenCalledTimes(2);
   });
 
+  it('reports unavailable Discord verification on season requests without granting access', async () => {
+    database.select.mockReturnValueOnce(query([])).mockReturnValueOnce(query([{ discordId }]));
+    admission.verifyLinked.mockResolvedValue('unavailable');
+    await expect(
+      makeService().bootstrapDiscordIdForUser('user-1', 'seasons'),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(admission.verifyLinked).toHaveBeenCalledOnce();
+    expect(database.transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects an arbitrary Discord identity without querying or granting bootstrap authority', async () => {
     await expect(makeService().mayCreateFirstSeason('user-1', '999999999999999999')).resolves.toBe(
       false,

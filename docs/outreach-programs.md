@@ -12,7 +12,7 @@ Select **Show all upcoming events** to see the full schedule, including full dat
 
 1. As an active mentor or Team Admin, select **New program**. Record the school or partner. For team mentorship, enter the FIRST program and team number so the team counts toward season impact.
 2. Under **Roster**, add regular volunteers and their effective dates. Regulars are enrolled for applicable upcoming sessions. Substitutes do not reserve a spot. You can also add members after publishing a schedule. If a session is full, the roster change fails as a whole.
-3. Under **Schedule**, choose **Add schedule**. Use a single date for an ad hoc visit or repeat weekly or every other week. Dates must be in the current season. Enter times in Eastern time and add school breaks. Preview the dates before publishing.
+3. Under **Schedule**, choose **Add schedule**. Use a single date for an ad hoc visit or repeat weekly or every other week. Dates must be in the current season. Enter times in the team’s configured time zone and add school breaks. Preview the dates before publishing.
 4. Use **Manage session** to change a single date, that date and following sessions, or the upcoming series. An individual edit keeps the session's signups and protects that date from edits made to other dates in the series. Check the affected count before cancelling.
 
 ## Change coverage

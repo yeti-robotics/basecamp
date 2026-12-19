@@ -6,14 +6,24 @@ import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from '
 import { admin, customSession } from 'better-auth/plugins';
 import { adminAc, defaultAc, userAc } from 'better-auth/plugins/admin/access';
 import type { DiscordProfile } from 'better-auth/social-providers';
+import { eq } from 'drizzle-orm';
 import { AccessService } from './access/access.service.js';
-import type {
-  DiscordAdmissionResult,
-  DiscordAdmissionService,
-} from './auth/discord-admission.service.js';
+import { authorizationLock } from './access/authorization-lock.js';
+import type { DiscordAdmissionService } from './auth/discord-admission.service.js';
+import type { DiscordOAuthSettings } from './auth/discord-oauth-settings.js';
+import { discordSeasonAdmission } from './auth/discord-season-admission.js';
 import { verifyLinkedDiscordAdmission } from './auth/linked-discord-admission.js';
+import {
+  canSignInByInvitation,
+  confirmLogin,
+  guildDenialCount,
+  type LoginGrant,
+  readAdmissionSettings,
+  teamSeasonAdmission,
+} from './auth/team-admission.js';
 import type { AppDatabase } from './database/database.service.js';
 import * as schema from './database/schema/auth.js';
+import { readTeamTimeZone } from './database/team-time-zone.js';
 import { ensureSeasonMembership } from './seasons/ensure-season-membership.js';
 
 const localMaintainerRole = 'local_maintainer';
@@ -60,6 +70,8 @@ export function createAuth(
   config: ConfigService,
   admission: DiscordAdmissionService,
   access: Pick<AccessService, 'isDiscordIdentitySuspended'>,
+  credentials: Awaited<ReturnType<DiscordOAuthSettings['load']>>,
+  oauth: Pick<DiscordOAuthSettings, 'confirm' | 'isCurrent'>,
 ): BetterAuthInstance {
   const logger = new Logger('Auth');
   const secret = requiredSetting(config, 'BETTER_AUTH_SECRET');
@@ -73,8 +85,7 @@ export function createAuth(
     config.get<string>('BASECAMP_LOCAL_IMPERSONATION') === 'true' &&
     process.env.NODE_ENV !== 'production' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(authUrl.hostname);
-  const clientId = requiredSetting(config, 'DISCORD_CLIENT_ID');
-  const clientSecret = requiredSetting(config, 'DISCORD_CLIENT_SECRET');
+  const { clientId, clientSecret, pendingVersion } = credentials;
   const mapDiscordProfileToUser = (profile: DiscordProfile) => {
     const email = typeof profile.email === 'string' ? profile.email.trim() : '';
     return {
@@ -83,7 +94,13 @@ export function createAuth(
     };
   };
 
+  const grants = new WeakMap<Request, LoginGrant>();
   const options: BetterAuthOptions = {
+    // Only browser POSTs can deliver a renewed cookie. The development-only
+    // customSession plugin replaces get-session with a GET-only endpoint.
+    session: { deferSessionRefresh: !localImpersonationEnabled },
+    advanced: { ipAddress: { ipAddressHeaders: ['x-basecamp-client-ip'] } },
+    account: { encryptOAuthTokens: true, accountLinking: { disableImplicitLinking: true } },
     baseURL,
     secret,
     database: drizzleAdapter(database, {
@@ -93,18 +110,45 @@ export function createAuth(
     databaseHooks: {
       session: {
         create: {
-          after: async (session) => {
+          after: async (session, ctx) => {
             if (session.impersonatedBy) return;
+            const grant = ctx?.request && grants.get(ctx.request);
+            try {
+              // A retired client must not consume an invitation or restore guild evidence.
+              await database.transaction(async (tx) => {
+                await tx.execute(authorizationLock());
+                if (!grant || !(await confirmLogin(tx, session.userId, grant))) {
+                  throw new APIError('FORBIDDEN', {
+                    code: 'basecamp_admission_changed',
+                    message: 'Admission changed. Sign in again.',
+                  });
+                }
+                await oauth.confirm(tx, session.userId, pendingVersion, session.id);
+              });
+            } catch (error) {
+              await database.delete(schema.session).where(eq(schema.session.id, session.id));
+              throw error;
+            }
             try {
               await ensureSeasonMembership(
                 database,
-                {
-                  verifyLinked: (userId, discordId) =>
-                    verifyLinkedDiscordAdmission(database, auth, admission, userId, discordId),
-                },
+                teamSeasonAdmission(
+                  database,
+                  discordSeasonAdmission(database, {
+                    verifyLinked: (userId, discordId, guildId) =>
+                      verifyLinkedDiscordAdmission(
+                        database,
+                        auth,
+                        admission,
+                        userId,
+                        discordId,
+                        guildId,
+                      ),
+                  }),
+                ),
                 session.userId,
                 new Date(),
-                config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC',
+                await readTeamTimeZone(database),
               );
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
@@ -170,10 +214,13 @@ export function createAuth(
                     : (Number.parseInt(discriminator, 10) || 0) % 5
                 }.png`
               : `https://cdn.discordapp.com/avatars/${profile.id}/${avatar}.${avatar.startsWith('a_') ? 'gif' : 'png'}`;
-          const admissionResult: DiscordAdmissionResult = await admission.verify(
-            accessToken,
-            profile.id,
-          );
+          const { policy, guildId } = await readAdmissionSettings(database);
+          const guildDenials =
+            policy === 'guild' ? await guildDenialCount(database, profile.id) : undefined;
+          const admissionResult =
+            policy === 'guild'
+              ? await admission.verify(accessToken, profile.id, guildId)
+              : 'invite';
           const mappedUser = mapDiscordProfileToUser(profile);
 
           return {
@@ -186,13 +233,15 @@ export function createAuth(
               ...profile,
               image_url: image,
               basecampAdmissionResult: admissionResult,
+              basecampGuildDenials: guildDenials,
+              basecampGuildId: guildId,
             },
           };
         },
       },
     },
     user: {
-      validateUserInfo: async ({ source }) => {
+      validateUserInfo: async ({ source }, ctx) => {
         if (source.method !== 'oauth' || source.oauth?.providerId !== 'discord') return;
         const profile = source.oauth.profile;
         const discordId = profile?.id;
@@ -204,12 +253,43 @@ export function createAuth(
         }
 
         const result = profile.basecampAdmissionResult;
-        if (result === 'allowed') {
+        if (result === 'invite' || result === 'allowed') {
+          if (
+            result === 'invite' &&
+            (source.action === 'link-account' ||
+              !(await canSignInByInvitation(database, discordId)))
+          ) {
+            return {
+              error: 'basecamp_invitation_required',
+              errorDescription: 'Ask a Team Admin for a Discord invitation.',
+            };
+          }
           if (await access.isDiscordIdentitySuspended(discordId)) {
             return {
               error: 'basecamp_account_suspended',
               errorDescription: 'This Basecamp account is suspended. Contact a Team Admin.',
             };
+          }
+          // Better Auth may persist account changes before the session hook runs.
+          if (!(await oauth.isCurrent()))
+            return {
+              error: 'discord_credentials_changed',
+              errorDescription: 'Discord sign-in changed. Try again after the API restarts.',
+            };
+          if (ctx.request && source.action !== 'link-account') {
+            if (result === 'invite') {
+              grants.set(ctx.request, { discordId, policy: 'invite' });
+            } else if (
+              typeof profile.basecampGuildDenials === 'number' &&
+              typeof profile.basecampGuildId === 'string'
+            ) {
+              grants.set(ctx.request, {
+                discordId,
+                policy: 'guild',
+                guildDenials: profile.basecampGuildDenials,
+                guildId: profile.basecampGuildId,
+              });
+            }
           }
           return;
         }

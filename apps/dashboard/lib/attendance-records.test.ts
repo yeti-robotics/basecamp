@@ -16,6 +16,7 @@ const list = {
       eventName: null,
       category: 'meeting',
       status: 'excused',
+      session: null,
       checkedInAt: '2026-11-07T14:00:00.000Z',
       checkedOutAt: '2026-11-07T18:00:00.000Z',
       hours: 4,
@@ -65,7 +66,16 @@ it('turns page filters into API query parameters', () => {
     to: '2026-11-08T04:59:59.999Z',
     status: 'excused',
   });
-  expect(recordQuery({ q: '  ', from: 'bad', status: 'deleted' }).toString()).toBe('');
+  expect(
+    recordQuery({ q: '  ', from: 'bad', status: 'deleted', session: 'unknown' }).toString(),
+  ).toBe('');
+});
+
+it.each(['active', 'missing'])('combines the %s session filter with record type', (session) => {
+  expect(Object.fromEntries(recordQuery({ status: 'normal', session }))).toEqual({
+    status: 'normal',
+    session,
+  });
 });
 
 it('returns null without calling the API when the browser has no session cookie', async () => {
@@ -107,4 +117,10 @@ it('returns null when the API fails or is unreachable', async () => {
   await expect(getAttendanceRecords({})).resolves.toBeNull();
   await expect(getAttendanceRecords({})).resolves.toBeNull();
   expect(consoleError).toHaveBeenCalledWith('Failed to load attendance records:', error);
+});
+
+it('uses the saved zone for attendance filters and export on a short DST day', () => {
+  const query = recordQuery({ from: '2026-03-08', to: '2026-03-08' }, 'America/Los_Angeles');
+  expect(query.get('from')).toBe('2026-03-08T08:00:00.000Z');
+  expect(query.get('to')).toBe('2026-03-09T06:59:59.999Z');
 });
