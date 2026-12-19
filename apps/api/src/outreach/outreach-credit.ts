@@ -6,8 +6,10 @@ import {
   attendance,
   attendanceAudit,
   events,
+  outreachAttendanceAudit,
   outreachRegistrations,
 } from '../database/schema/index.js';
+import { instant } from '../instant.js';
 
 export interface CreditInput {
   checkedInAt: string;
@@ -33,8 +35,8 @@ export async function writeOutreachCredit(
   const end = new Date(input?.checkedOutAt);
   const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
   if (
-    typeof input?.checkedInAt !== 'string' ||
-    typeof input?.checkedOutAt !== 'string' ||
+    !instant.safeParse(input?.checkedInAt).success ||
+    !instant.safeParse(input?.checkedOutAt).success ||
     !Number.isFinite(+start) ||
     !Number.isFinite(+end) ||
     end <= start ||
@@ -56,18 +58,24 @@ export async function writeOutreachCredit(
   if (!registration)
     throw new NotFoundException('An active registration is required to approve credit');
 
-  const creditId = registration.attendance_id;
-  const [before] =
-    creditId === null ? [] : await tx.select().from(attendance).where(eq(attendance.id, creditId));
-  if (before && +before.checked_in_at === +start && +before.checked_out_at! === +end) {
-    return { attendanceId: before.id };
+  if (registration.attendance_outcome && registration.attendance_outcome !== 'present') {
+    throw new ConflictException(
+      'Mark this volunteer present on the attendance sheet before approving hours',
+    );
   }
-  if (before && !correction)
+
+  const creditId = registration.attendance_id;
+  const [linked] =
+    creditId === null ? [] : await tx.select().from(attendance).where(eq(attendance.id, creditId));
+  if (linked && +linked.checked_in_at === +start && +linked.checked_out_at! === +end) {
+    return { attendanceId: linked.id };
+  }
+  if (linked && !correction)
     throw new ConflictException('Credit already exists. Submit a correction instead.');
-  if (!before && correction)
+  if (!linked && correction)
     throw new ConflictException('Approve participation before correcting hours');
   const [duplicate] = await tx
-    .select({ id: attendance.id })
+    .select()
     .from(attendance)
     .where(
       and(
@@ -77,12 +85,27 @@ export async function writeOutreachCredit(
       ),
     )
     .limit(1);
-  if (duplicate)
+  // A reversed credit retains its row for the audit foreign key. It may be
+  // re-approved by updating that same zero-duration entry, never by inserting a second one.
+  if (
+    duplicate &&
+    (linked ||
+      duplicate.category !== 'outreach' ||
+      duplicate.status !== 'manual' ||
+      duplicate.credited_seconds != null ||
+      !duplicate.checked_out_at ||
+      +duplicate.checked_in_at !== +duplicate.checked_out_at)
+  )
     throw new ConflictException(
       'An attendance record already exists for this member and opportunity',
     );
 
-  const times = { checked_in_at: start, checked_out_at: end };
+  const before = linked ?? duplicate;
+  const times = {
+    checked_in_at: start,
+    checked_out_at: end,
+    ...(before?.credited_seconds == null ? {} : { credited_seconds: null }),
+  };
   const [after] = before
     ? await tx.update(attendance).set(times).where(eq(attendance.id, before.id)).returning()
     : await tx
@@ -96,8 +119,26 @@ export async function writeOutreachCredit(
         })
         .returning();
   if (!after) throw new Error('Outreach credit was not saved');
-  if (!before)
-    await tx.update(outreachRegistrations).set({ attendance_id: after.id }).where(target);
+  if (!linked) {
+    const markPresent = !registration.attendance_outcome;
+    await tx
+      .update(outreachRegistrations)
+      .set({
+        attendance_id: after.id,
+        ...(markPresent && { attendance_outcome: 'present', marked_by: actorId, marked_at: now }),
+      })
+      .where(target);
+    if (markPresent) {
+      await tx.insert(outreachAttendanceAudit).values({
+        actor_user_id: actorId,
+        event_id: event.id,
+        user_id: userId,
+        before: { outcome: null, note: registration.attendance_note },
+        after: { outcome: 'present', note: registration.attendance_note },
+        reason,
+      });
+    }
+  }
   await tx.insert(attendanceAudit).values({
     attendance_id: after.id,
     actor_user_id: actorId,
@@ -108,4 +149,33 @@ export async function writeOutreachCredit(
     reason,
   });
   return { attendanceId: after.id };
+}
+
+export async function reverseOutreachCredit(
+  tx: CreditTransaction,
+  actorId: string,
+  attendanceId: number,
+  reason: string,
+) {
+  const [before] = await tx.select().from(attendance).where(eq(attendance.id, attendanceId));
+  if (before?.status !== 'manual' || before.category !== 'outreach') {
+    throw new ConflictException('Could not reverse this outreach credit');
+  }
+  const [after] = await tx
+    .update(attendance)
+    .set({
+      checked_out_at: before.checked_in_at,
+      ...(before.credited_seconds == null ? {} : { credited_seconds: null }),
+    })
+    .where(eq(attendance.id, attendanceId))
+    .returning();
+  await tx.insert(attendanceAudit).values({
+    attendance_id: attendanceId,
+    actor_user_id: actorId,
+    subject_user_id: before.user_id,
+    action: 'record_updated',
+    before: snapshot(before),
+    after: snapshot(after),
+    reason,
+  });
 }

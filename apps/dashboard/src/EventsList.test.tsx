@@ -1,12 +1,14 @@
-import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { format } from 'date-fns';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { teamTimeToIso } from '@/lib/dates';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
+import { renderDashboard } from '@/src/render-dashboard';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
 import type { Season } from '../lib/seasons';
 
-const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 
 const now = '2026-11-07T17:00:00.000Z';
 const seasons: Season[] = [
@@ -77,20 +79,22 @@ function enterDateTime(label: string, time: string) {
 }
 
 function todayAt(time: string) {
-  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
+  return teamTimeToIso(
+    `${new Intl.DateTimeFormat('sv-SE', { timeZone: TEAM_TIME_ZONE }).format(new Date())}T${time}`,
+  );
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({})) as jest.Mock;
+  vi.clearAllMocks();
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({})) as Mock;
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('shows members upcoming events separately from past and cancelled ones, without controls', () => {
-  render(
+  renderDashboard(
     <EventsList
       events={[past, cancelled, upcoming]}
       canManage={false}
@@ -113,14 +117,16 @@ it('shows members upcoming events separately from past and cancelled ones, witho
 });
 
 it('shows the empty state when there are no events', () => {
-  render(<EventsList events={[]} canManage={false} seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage={false} seasons={seasons} now={now} />);
 
   expect(screen.getByText('No events scheduled')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Upcoming events' })).not.toBeInTheDocument();
 });
 
 it('only offers to cancel scheduled events that have not started', () => {
-  render(<EventsList events={[upcoming, past, cancelled]} canManage seasons={seasons} now={now} />);
+  renderDashboard(
+    <EventsList events={[upcoming, past, cancelled]} canManage seasons={seasons} now={now} />,
+  );
 
   expect(card('STEM night').getByRole('button', { name: 'Cancel event' })).toBeInTheDocument();
   expect(card('Kickoff meeting').queryByRole('button', { name: 'Cancel event' })).toBeNull();
@@ -129,14 +135,14 @@ it('only offers to cancel scheduled events that have not started', () => {
 });
 
 it('asks admins to create a season before scheduling events', () => {
-  render(<EventsList events={[]} canManage seasons={[]} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage seasons={[]} now={now} />);
 
   expect(screen.getByText('Create a season before scheduling an event.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add event' })).toBeDisabled();
 });
 
 it('creates an event in the current season through the same-origin API and refreshes', async () => {
-  render(<EventsList events={[]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
   expect(screen.getByRole('combobox', { name: 'Season' })).toHaveTextContent('2026–27');
@@ -155,12 +161,14 @@ it('creates an event in the current season through the same-origin API and refre
       headers: { 'Content-Type': 'application/json' },
     }),
   );
-  const [, request] = (global.fetch as jest.Mock).mock.calls[0];
+  const request = (global.fetch as Mock).mock.calls[0]?.[1];
+  if (!request) throw new Error('Expected a request to create the event');
   expect(JSON.parse(request.body)).toEqual({
     seasonId: 2,
     name: 'Saturday build',
     description: null,
     location: 'Robotics lab',
+    timeZone: null,
     startsAt: todayAt('09:00'),
     endsAt: todayAt('13:00'),
     eventType: 'extra_meeting',
@@ -170,7 +178,7 @@ it('creates an event in the current season through the same-origin API and refre
 }, 20_000);
 
 it('prefills the edit form and saves changes with PATCH', async () => {
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByText('Edit event')).toBeInTheDocument();
@@ -182,7 +190,9 @@ it('prefills the edit form and saves changes with PATCH', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  const [url, request] = (global.fetch as jest.Mock).mock.calls[0];
+  const call = (global.fetch as Mock).mock.calls[0];
+  if (!call) throw new Error('Expected a request to edit the event');
+  const [url, request] = call;
   expect(url).toBe('/api/events/1');
   expect(request.method).toBe('PATCH');
   expect(JSON.parse(request.body)).toMatchObject({
@@ -194,10 +204,10 @@ it('prefills the edit form and saves changes with PATCH', async () => {
 });
 
 it('keeps the form open and shows the API message when saving fails', async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue(jsonResponse({ message: 'End time must be after start time' }, 400));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
@@ -210,9 +220,21 @@ it('keeps the form open and shows the API message when saving fails', async () =
   expect(screen.queryByText('Edit event')).not.toBeInTheDocument();
 });
 
+it('falls back to a generic message when a failed save is not JSON', async () => {
+  global.fetch = vi.fn().mockResolvedValue(new Response('<h1>Bad gateway</h1>', { status: 502 }));
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+
+  expect(await screen.findByText('The event could not be saved.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save event' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
 it('shows a connection error when the save request fails', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
@@ -223,34 +245,68 @@ it('shows a connection error when the save request fails', async () => {
 });
 
 it('cancels an event after confirmation and refreshes', async () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });
+  expect(dialog).toHaveAccessibleDescription('It will remain visible as cancelled.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel event' }));
 
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  expect(window.confirm).toHaveBeenCalledWith(
-    'Cancel “STEM night”? It will remain visible as cancelled.',
-  );
   expect(global.fetch).toHaveBeenCalledWith('/api/events/1/cancel', { method: 'POST' });
 });
 
-it('does nothing when the admin backs out of cancelling', () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(false);
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+it('does nothing when the admin backs out of cancelling', async () => {
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const trigger = screen.getByRole('button', { name: 'Cancel event' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('button', { name: 'Go back' })).toHaveFocus();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(trigger).toHaveFocus());
 
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it('shows why an event could not be cancelled', async () => {
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({}, 500));
-  render(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({}, 500));
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel event' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Cancel “STEM night”?' });
+  expect(dialog).toHaveAccessibleDescription('It will remain visible as cancelled.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel event' }));
 
   expect(await screen.findByText('The event could not be cancelled.')).toBeInTheDocument();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it('offers removal only for scheduled meetings and keeps a rejected meeting visible', async () => {
+  const extra = teamEvent({ id: 4, eventType: 'extra_meeting' });
+  renderDashboard(
+    <EventsList
+      events={[extra, past, upcoming, { ...cancelled, eventType: 'meeting' }]}
+      canManage
+      seasons={seasons}
+      now={now}
+    />,
+  );
+  expect(screen.getAllByRole('button', { name: 'Added by mistake?' })).toHaveLength(2);
+  const trigger = card(extra.name).getByRole('button', { name: 'Added by mistake?' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Cancel event');
+  expect(dialog).toHaveTextContent('Removal is permanent');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+  expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({ message: 'Meeting has linked records.' }, { status: 409 }),
+  );
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove meeting' }));
+  expect(await card(extra.name).findByRole('alert')).toHaveTextContent(
+    'Meeting has linked records.',
+  );
+  expect(fetch).toHaveBeenCalledWith('/api/events/4', { method: 'DELETE' });
   expect(mockRefresh).not.toHaveBeenCalled();
 });

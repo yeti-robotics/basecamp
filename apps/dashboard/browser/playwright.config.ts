@@ -6,6 +6,8 @@ const api = 'http://127.0.0.1:43173';
 export default defineConfig({
   testDir: '.',
   outputDir: '../.next/browser-test-results',
+  // Concurrent route compilation on the shared Next dev server can reload a page mid-save.
+  workers: 1,
   timeout: 60_000,
   use: {
     baseURL: dashboard,
@@ -13,8 +15,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node browser/profile-api.mjs',
-      cwd: '..',
+      command: 'pnpm exec tsc -p tsconfig.profile.json && node dist/profile-api.js',
+      cwd: '../../../e2e',
       url: `${api}/health`,
     },
     {

@@ -1,23 +1,17 @@
-import { INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import { App } from 'supertest/types';
+import { DiscordOAuthSettings } from '../src/auth/discord-oauth-settings.js';
 import { BotSettingsStore } from '../src/bot/bot-settings.store.js';
 
 describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: INestApplication;
   const envKeys = [
     'DATABASE_URL',
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
-    'ATTENDANCE_TOTP_SECRET',
-    'ATTENDANCE_DISPLAY_PASSWORD',
-    'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
-    'DISCORD_GUILD_ID',
-    'BASECAMP_TIME_ZONE',
+    'BASECAMP_ENCRYPTION_KEY',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
   ];
@@ -31,18 +25,20 @@ describe('AppController (e2e)', () => {
       DATABASE_URL: 'postgresql://test:test@localhost:5432/basecamp-test',
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
-      ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-      ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
-      ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      DISCORD_CLIENT_ID: 'test-client-id',
-      DISCORD_CLIENT_SECRET: 'test-client-secret',
-      DISCORD_GUILD_ID: '408711970305474560',
-      BASECAMP_TIME_ZONE: 'America/New_York',
+      BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
     });
     const { AppModule } = await import('../src/app.module.js');
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue({
+        load: async () => ({
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          pendingVersion: null,
+        }),
+      })
       .overrideProvider(BotSettingsStore)
       .useValue({ load: async () => ({ enabled: false, tokenCiphertext: null }) })
       .overrideProvider(ConfigService)
@@ -51,16 +47,12 @@ describe('AppController (e2e)', () => {
           DATABASE_URL: 'postgresql://test:test@localhost:5432/basecamp-test',
           BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
           BETTER_AUTH_URL: 'http://localhost:3000',
-          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
-          ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-          DISCORD_CLIENT_ID: 'test-client-id',
-          DISCORD_CLIENT_SECRET: 'test-client-secret',
+          BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
         }),
       )
       .compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ bodyParser: false });
     await app.init();
   });
 

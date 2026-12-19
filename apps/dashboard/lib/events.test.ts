@@ -1,6 +1,7 @@
+import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getEvents } from './events';
 
-jest.mock('next/headers', () => ({ headers: jest.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
 
 import { headers } from 'next/headers';
 
@@ -19,7 +20,7 @@ const event = {
 };
 
 function mockCookie(cookie?: string) {
-  (headers as jest.Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
+  (headers as Mock).mockResolvedValue(new Headers(cookie ? { cookie } : undefined));
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -31,40 +32,40 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('returns null without calling the API when the browser has no session cookie', async () => {
   mockCookie();
-  global.fetch = jest.fn();
+  global.fetch = vi.fn();
 
   await expect(getEvents()).resolves.toBeNull();
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it('forwards the session cookie and returns the events', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse([event]));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse([event]));
 
   await expect(getEvents()).resolves.toEqual([event]);
   expect(global.fetch).toHaveBeenCalledWith(
     'http://localhost:8000/api/events',
     expect.objectContaining({
-      headers: { cookie: 'better-auth.session_token=valid' },
+      headers: new Headers({ cookie: 'better-auth.session_token=valid' }),
       cache: 'no-store',
     }),
   );
 });
 
 it('returns null when the API rejects the request', async () => {
-  global.fetch = jest.fn().mockResolvedValue(jsonResponse({ message: 'Unauthorized' }, 401));
+  global.fetch = vi.fn().mockResolvedValue(jsonResponse({ message: 'Unauthorized' }, 401));
 
   await expect(getEvents()).resolves.toBeNull();
 });
 
 it('returns null and logs when the API is unreachable', async () => {
   const error = new TypeError('fetch failed');
-  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-  global.fetch = jest.fn().mockRejectedValue(error);
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  global.fetch = vi.fn().mockRejectedValue(error);
 
   await expect(getEvents()).resolves.toBeNull();
   expect(consoleError).toHaveBeenCalledWith('Failed to load events:', error);

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
@@ -34,7 +34,10 @@ export class BootstrapService {
     return !(await this.hasTeamAdmin());
   }
 
-  async bootstrapDiscordIdForUser(userId: string): Promise<string | null> {
+  async bootstrapDiscordIdForUser(
+    userId: string,
+    purpose: 'optional' | 'seasons' = 'optional',
+  ): Promise<string | null> {
     if (await this.hasTeamAdmin()) return null;
     const linkedIdentity = await this.database.db
       .select({ discordId: account.accountId })
@@ -48,10 +51,14 @@ export class BootstrapService {
       )
       .limit(1);
     const discordId = linkedIdentity[0]?.discordId;
-    if (!discordId || (await this.admission.verifyLinked(userId, discordId)) !== 'allowed') {
-      return null;
+    if (!discordId) return null;
+    const result = await this.admission.verifyLinked(userId, discordId);
+    if (result === 'unavailable' && purpose === 'seasons') {
+      throw new ServiceUnavailableException(
+        'Discord membership verification is temporarily unavailable.',
+      );
     }
-    return discordId;
+    return result === 'allowed' ? discordId : null;
   }
 
   async completeFirstSeason(userId: string, seasonId: number): Promise<void> {

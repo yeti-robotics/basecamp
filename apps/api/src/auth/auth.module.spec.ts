@@ -3,13 +3,27 @@ import { Test } from '@nestjs/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  confirmLogin: vi.fn().mockResolvedValue(true),
   admin: vi.fn(),
   betterAuth: vi.fn(),
+  customSession: vi.fn(),
   drizzleAdapter: vi.fn(),
 }));
 
+vi.mock('./team-admission.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./team-admission.js')>()),
+  guildDenialCount: vi.fn().mockResolvedValue(0),
+  readAdmissionSettings: vi
+    .fn()
+    .mockResolvedValue({ policy: 'guild', guildId: '408711970305474560' }),
+  confirmLogin: mocks.confirmLogin,
+}));
+
 vi.mock('better-auth', () => ({ betterAuth: mocks.betterAuth }));
-vi.mock('better-auth/plugins', () => ({ admin: mocks.admin }));
+vi.mock('better-auth/plugins', () => ({
+  admin: mocks.admin,
+  customSession: mocks.customSession,
+}));
 vi.mock('@better-auth/drizzle-adapter', () => ({ drizzleAdapter: mocks.drizzleAdapter }));
 vi.mock('../seasons/ensure-season-membership.js', () => ({
   ensureSeasonMembership: vi.fn(),
@@ -20,19 +34,36 @@ import { DatabaseService } from '../database/database.service.js';
 import * as authSchema from '../database/schema/auth.js';
 import { ensureSeasonMembership } from '../seasons/ensure-season-membership.js';
 import { AUTH, AuthModule, DISCORD_ADMISSION } from './auth.module.js';
+import { DiscordOAuthSettings } from './discord-oauth-settings.js';
+
+const credentials = {
+  clientId: 'test-client-id',
+  clientSecret: 'test-client-secret',
+  pendingVersion: 'trial',
+};
+const oauth = {
+  isCurrent: vi.fn().mockResolvedValue(true),
+  load: vi.fn().mockResolvedValue(credentials),
+  confirm: vi.fn(),
+};
 
 const validSettings = {
   BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
   BETTER_AUTH_URL: 'http://localhost:3000',
-  DISCORD_CLIENT_ID: 'test-client-id',
-  DISCORD_CLIENT_SECRET: 'test-client-secret',
-  DISCORD_GUILD_ID: '408711970305474560',
 };
 const admission = { verify: vi.fn() };
 const access = { isDiscordIdentitySuspended: vi.fn() };
 
 describe('AuthModule', () => {
-  const database = { db: { testDatabase: true } };
+  const deleted = vi.fn();
+  const tx = { execute: vi.fn() };
+  const database = {
+    db: {
+      select: () => ({ from: () => ({ limit: async () => [] }) }),
+      transaction: (fn: (value: typeof tx) => unknown) => fn(tx),
+      delete: vi.fn(() => ({ where: deleted })),
+    },
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -45,6 +76,7 @@ describe('AuthModule', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   async function makeModule(settings: Record<string, string>) {
@@ -55,6 +87,8 @@ describe('AuthModule', () => {
       .useValue(new ConfigService(settings))
       .overrideProvider(DatabaseService)
       .useValue(database)
+      .overrideProvider(DiscordOAuthSettings)
+      .useValue(oauth)
       .overrideProvider(DISCORD_ADMISSION)
       .useValue(admission)
       .overrideProvider(AccessService)
@@ -62,18 +96,115 @@ describe('AuthModule', () => {
       .compile();
   }
 
-  it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
-    await makeModule({ ...validSettings, BASECAMP_TIME_ZONE: 'America/New_York' });
+  async function validatedCallback() {
+    await makeModule(validSettings);
     const options = mocks.betterAuth.mock.calls[0][0];
-    await options.databaseHooks.session.create.after({ userId: 'returning-mentor' });
+    const ctx = { request: new Request('https://example.org/api/auth/callback/discord') };
+    await options.user.validateUserInfo(
+      {
+        source: {
+          method: 'oauth',
+          action: 'sign-in',
+          oauth: {
+            providerId: 'discord',
+            profile: {
+              id: '123456789012345678',
+              basecampAdmissionResult: 'allowed',
+              basecampGuildId: '408711970305474560',
+              basecampGuildDenials: 0,
+            },
+          },
+        },
+      },
+      ctx,
+    );
+    return { options, ctx };
+  }
+
+  it('removes the unissued session when permission changes during OAuth', async () => {
+    const { options, ctx } = await validatedCallback();
+    mocks.confirmLogin.mockResolvedValueOnce(false);
+    await expect(
+      options.databaseHooks.session.create.after(
+        { id: 'unissued', userId: 'returning-mentor' },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' });
+    expect(database.db.delete).toHaveBeenCalledWith(authSchema.session);
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(oauth.confirm).not.toHaveBeenCalled();
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('removes the session when the loaded credentials have been retired', async () => {
+    const { options, ctx } = await validatedCallback();
+    oauth.confirm.mockRejectedValueOnce(new Error('retired'));
+    await expect(
+      options.databaseHooks.session.create.after({ userId: 'admin', id: 'fresh' }, ctx),
+    ).rejects.toThrow('retired');
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('enrolls OAuth sessions through the shared, timezone-aware enrollment path', async () => {
+    const { options, ctx } = await validatedCallback();
+    await options.databaseHooks.session.create.after(
+      { userId: 'returning-mentor', id: 'fresh' },
+      ctx,
+    );
+    expect(oauth.confirm).toHaveBeenCalledWith(tx, 'returning-mentor', 'trial', 'fresh');
 
     expect(ensureSeasonMembership).toHaveBeenCalledWith(
       database.db,
-      { verifyLinked: expect.any(Function) },
+      expect.any(Function),
       'returning-mentor',
       expect.any(Date),
       'America/New_York',
     );
+  });
+
+  it('skips sign-in enrollment when creating an impersonated session', async () => {
+    await makeModule(validSettings);
+    const options = mocks.betterAuth.mock.calls[0][0];
+    await options.databaseHooks.session.create.after({
+      userId: 'target',
+      impersonatedBy: 'maintainer',
+    });
+    expect(oauth.confirm).not.toHaveBeenCalled();
+    expect(ensureSeasonMembership).not.toHaveBeenCalled();
+  });
+
+  it('exposes local impersonation only to the approved account outside a switched session', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    await makeModule({ ...validSettings, BASECAMP_LOCAL_IMPERSONATION: 'true' });
+    const addCapability = mocks.customSession.mock.calls[0][0];
+    const user = { role: 'local_maintainer' };
+    await expect(addCapability({ user, session: {} })).resolves.toMatchObject({
+      canImpersonate: true,
+    });
+    await expect(
+      addCapability({ user, session: { impersonatedBy: 'operator' } }),
+    ).resolves.toMatchObject({ canImpersonate: false });
+    await expect(addCapability({ user: { role: 'admin' }, session: {} })).resolves.toMatchObject({
+      canImpersonate: false,
+    });
+    const { roles } = mocks.admin.mock.calls[0][0];
+    expect(roles.local_maintainer.statements).toEqual({ user: ['impersonate'] });
+    expect(roles.admin.statements.user).not.toContain('impersonate');
+  });
+
+  it.each([
+    { nodeEnv: 'production', url: 'http://localhost:3000' },
+    { nodeEnv: 'development', url: 'https://basecamp.example.test' },
+  ])('does not grant impersonation under $nodeEnv at $url', async ({ nodeEnv, url }) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
+    await makeModule({
+      ...validSettings,
+      BETTER_AUTH_URL: url,
+      BASECAMP_LOCAL_IMPERSONATION: 'true',
+    });
+    expect(mocks.admin.mock.calls[0][0].roles.local_maintainer).toBeUndefined();
+    expect(mocks.customSession).not.toHaveBeenCalled();
   });
 
   it('builds Better Auth with the injected Drizzle client and auth schema', async () => {
@@ -88,11 +219,12 @@ describe('AuthModule', () => {
         baseURL: validSettings.BETTER_AUTH_URL,
         secret: validSettings.BETTER_AUTH_SECRET,
         database: { kind: 'drizzle-adapter' },
+        account: { encryptOAuthTokens: true, accountLinking: { disableImplicitLinking: true } },
         emailAndPassword: { enabled: false },
         socialProviders: {
           discord: {
-            clientId: validSettings.DISCORD_CLIENT_ID,
-            clientSecret: validSettings.DISCORD_CLIENT_SECRET,
+            clientId: credentials.clientId,
+            clientSecret: credentials.clientSecret,
             scope: ['identify', 'email', 'guilds.members.read'],
             getUserInfo: expect.any(Function),
             mapProfileToUser: expect.any(Function),
@@ -115,7 +247,11 @@ describe('AuthModule', () => {
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => profile }));
     const info = await getUserInfo({ accessToken: 'user-oauth-token' });
-    expect(admission.verify).toHaveBeenCalledWith('user-oauth-token', profile.id);
+    expect(admission.verify).toHaveBeenCalledWith(
+      'user-oauth-token',
+      profile.id,
+      '408711970305474560',
+    );
     expect(info).toMatchObject({
       user: {
         name: 'Discord User',
@@ -123,7 +259,12 @@ describe('AuthModule', () => {
         emailVerified: false,
         image: `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png`,
       },
-      data: { id: profile.id, basecampAdmissionResult: 'allowed' },
+      data: {
+        id: profile.id,
+        basecampAdmissionResult: 'allowed',
+        basecampGuildId: '408711970305474560',
+        basecampGuildDenials: 0,
+      },
     });
 
     const validateUserInfo = options.user.validateUserInfo;
@@ -136,7 +277,12 @@ describe('AuthModule', () => {
             action: 'create-user',
             oauth: {
               providerId: 'discord',
-              profile: { id: profile.id, basecampAdmissionResult: 'allowed' },
+              profile: {
+                id: profile.id,
+                basecampAdmissionResult: 'allowed',
+                basecampGuildId: '408711970305474560',
+                basecampGuildDenials: 0,
+              },
             },
           },
         },
@@ -168,6 +314,26 @@ describe('AuthModule', () => {
           {},
         ),
       ).resolves.toMatchObject({ error: expect.any(String) });
+      await module.close();
+    },
+  );
+
+  it.each(['sign-in', 'link-account', 'create-user'])(
+    'blocks %s on a retired OAuth client',
+    async (action) => {
+      const module = await makeModule(validSettings);
+      oauth.isCurrent.mockResolvedValueOnce(false);
+      const source = {
+        method: 'oauth',
+        action,
+        oauth: {
+          providerId: 'discord',
+          profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+        },
+      };
+      await expect(
+        mocks.betterAuth.mock.calls[0][0].user.validateUserInfo({ source }, {}),
+      ).resolves.toMatchObject({ error: 'discord_credentials_changed' });
       await module.close();
     },
   );
@@ -218,7 +384,12 @@ describe('AuthModule', () => {
             action: 'sign-in',
             oauth: {
               providerId: 'discord',
-              profile: { id: '123456789012345678', basecampAdmissionResult: 'allowed' },
+              profile: {
+                id: '123456789012345678',
+                basecampAdmissionResult: 'allowed',
+                basecampGuildId: '408711970305474560',
+                basecampGuildDenials: 0,
+              },
             },
           },
         },
@@ -259,8 +430,6 @@ describe('AuthModule', () => {
 
   it.each([
     ['BETTER_AUTH_SECRET', ''],
-    ['DISCORD_CLIENT_ID', ''],
-    ['DISCORD_CLIENT_SECRET', ''],
     ['BETTER_AUTH_URL', ''],
   ])('requires %s', async (key, value) => {
     const settings = { ...validSettings, [key]: value };

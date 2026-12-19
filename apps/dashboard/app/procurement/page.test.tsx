@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { requireMember } from '../../lib/require-member';
 import ProcurementPage from './page';
 
-jest.mock('../../lib/require-member', () => ({ requireMember: jest.fn() }));
+vi.mock('../../lib/require-member', () => ({ requireMember: vi.fn() }));
 
 it('checks membership and renders the procurement areas', async () => {
   render(await ProcurementPage());

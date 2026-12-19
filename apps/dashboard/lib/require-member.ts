@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { type AuthSession, getSession } from './auth';
+import { memberName } from './member-name';
 import { getMemberProfile, type MemberProfile } from './roster';
 
 export async function requireMember(): Promise<{
@@ -10,7 +11,7 @@ export async function requireMember(): Promise<{
   if (!session?.user) redirect('/auth');
 
   const profile = await getMemberProfile();
-  if (!profile?.preferredName) redirect('/profile');
+  if (!profile?.preferredName || !memberName(profile).lastName) redirect('/onboarding');
 
-  return { session, profile: { ...profile, preferredName: profile.preferredName ?? '' } }; // fix the build error here
+  return { session, profile: { ...profile, preferredName: profile.preferredName } };
 }

@@ -30,8 +30,15 @@ function updateQuery(rows: unknown[] = []) {
   return builder;
 }
 
-const database = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-const authorization = { accessFor: vi.fn() };
+const database = {
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+  transaction: vi.fn(),
+  execute: vi.fn(),
+};
+const authorization = { timeZone: () => 'America/New_York', allows: vi.fn() };
 
 const input = {
   seasonId: 4,
@@ -77,8 +84,8 @@ function makeService() {
 
 describe('EventsService', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    authorization.accessFor.mockResolvedValue({ canManage: true, canView: true });
+    vi.resetAllMocks();
+    authorization.allows.mockResolvedValue(true);
   });
 
   it('lists events with their season names in start order', async () => {
@@ -90,14 +97,146 @@ describe('EventsService', () => {
     expect(query.orderBy).toHaveBeenCalledOnce();
   });
 
+  describe('meeting removal', () => {
+    it('requires Team Admin access before touching the meeting', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().removeMeeting(7, 'member')).rejects.toThrow(ForbiddenException);
+      expect(database.delete).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes missing meetings from protected events', async () => {
+      database.delete.mockReturnValue(updateQuery());
+      database.select
+        .mockReturnValueOnce(selectQuery([]))
+        .mockReturnValueOnce(selectQuery([{ ...storedEvent, status: 'cancelled' }]));
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow(NotFoundException);
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow(
+        'Only scheduled meetings',
+      );
+    });
+
+    it('explains foreign key conflicts without masking unrelated failures', async () => {
+      const query = updateQuery();
+      database.delete.mockReturnValue(query);
+      query.returning
+        .mockRejectedValueOnce(new Error('query', { cause: { code: '23503' } }))
+        .mockRejectedValueOnce(new Error('offline'));
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow('linked records');
+      await expect(makeService().removeMeeting(7, 'admin')).rejects.toThrow('offline');
+    });
+  });
+
+  describe('recurring meetings', () => {
+    const season = { startsOn: '2027-01-01', endsOn: '2027-05-31' };
+    const schedule = {
+      seasonId: 4,
+      name: '  Build meeting ',
+      location: ' Workshop ',
+      periods: [
+        {
+          startsOn: '2027-01-05',
+          endsOn: '2027-01-12',
+          times: [{ days: [2], startsAt: '18:00', endsAt: '21:00' }],
+        },
+      ],
+      breaks: [],
+    };
+    const first = {
+      startsAt: new Date('2027-01-05T23:00:00Z'),
+      endsAt: new Date('2027-01-06T02:00:00Z'),
+    };
+
+    function returnMeetings(existing: unknown[]) {
+      const matchingMeetings = selectQuery([]);
+      matchingMeetings.where.mockReturnValueOnce(Promise.resolve(existing) as never);
+      database.select
+        .mockReturnValueOnce(selectQuery([season]))
+        .mockReturnValueOnce(matchingMeetings);
+    }
+
+    it('shows which dates are already scheduled without inserting events', async () => {
+      returnMeetings([first]);
+      await expect(makeService().previewRecurring(schedule, 'admin')).resolves.toMatchObject({
+        name: 'Build meeting',
+        location: 'Workshop',
+        meetings: [
+          { ...first, alreadyScheduled: true },
+          { date: '2027-01-12', alreadyScheduled: false },
+        ],
+      });
+      expect(database.transaction).not.toHaveBeenCalled();
+      expect(database.insert).not.toHaveBeenCalled();
+    });
+
+    it('publishes only missing meetings under the creating admin', async () => {
+      returnMeetings([first]);
+      database.transaction.mockImplementationOnce((work) => work(database));
+      const values = vi.fn().mockResolvedValue(undefined);
+      database.insert.mockReturnValueOnce({ values });
+      await expect(makeService().publishRecurring(schedule, 'admin')).resolves.toEqual({
+        published: 1,
+        alreadyScheduled: 1,
+      });
+      expect(values).toHaveBeenCalledWith([
+        {
+          season_id: 4,
+          name: 'Build meeting',
+          location: 'Workshop',
+          starts_at: new Date('2027-01-12T23:00:00Z'),
+          ends_at: new Date('2027-01-13T02:00:00Z'),
+          event_type: 'meeting',
+          hour_category: 'meeting',
+          created_by: 'admin',
+        },
+      ]);
+    });
+
+    it.each([
+      [
+        'all matching dates fall during breaks',
+        [2],
+        'All meeting dates in schedule period 2 fall during breaks. Adjust the break or schedule period.',
+      ],
+      [
+        'the selected days never occur',
+        [5],
+        'None of the selected days occur in schedule period 2. Change the period dates or choose different days.',
+      ],
+    ])('rejects preview and publish when %s in a later period', async (_case, days, message) => {
+      const scheduleWithEmptyPeriod = {
+        ...schedule,
+        periods: [
+          ...schedule.periods,
+          {
+            startsOn: '2027-01-18',
+            endsOn: '2027-01-20',
+            times: [{ days, startsAt: '18:00', endsAt: '21:00' }],
+          },
+        ],
+        breaks: [{ name: 'Winter break', startsOn: '2027-01-19', endsOn: '2027-01-19' }],
+      };
+      database.select.mockReturnValue(selectQuery([season]));
+      database.transaction.mockImplementationOnce((work) => work(database));
+
+      const service = makeService();
+      await expect(service.previewRecurring(scheduleWithEmptyPeriod, 'admin')).rejects.toThrow(
+        message,
+      );
+      await expect(service.publishRecurring(scheduleWithEmptyPeriod, 'admin')).rejects.toThrow(
+        message,
+      );
+      expect(database.insert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('create', () => {
     it('rejects members without Team Admin access before touching the database', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().create(input, 'member')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(authorization.accessFor).toHaveBeenCalledWith('member');
+      expect(authorization.allows).toHaveBeenCalledWith('member', 'team.manage');
       expect(database.select).not.toHaveBeenCalled();
       expect(database.insert).not.toHaveBeenCalled();
     });
@@ -105,6 +244,7 @@ describe('EventsService', () => {
     it.each([
       ['missing details', null, 'Event details are required'],
       ['an invalid season', { ...input, seasonId: 0 }, 'Choose a valid season'],
+      ['an out-of-range season', { ...input, seasonId: 2_147_483_648 }, 'Choose a valid season'],
       ['a blank name', { ...input, name: '   ' }, 'Name is required'],
       ['a blank location', { ...input, location: '' }, 'Location is required'],
       ['a non-text description', { ...input, description: 5 }, 'Description must be text'],
@@ -153,6 +293,7 @@ describe('EventsService', () => {
         name: 'Weekly build meeting',
         description: 'Drivetrain assembly',
         location: 'Robotics lab',
+        time_zone: null,
         starts_at: new Date(input.startsAt),
         ends_at: new Date(input.endsAt),
         event_type: 'meeting',
@@ -184,7 +325,7 @@ describe('EventsService', () => {
 
   describe('update', () => {
     it('rejects members without Team Admin access', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().update(7, { name: 'Renamed' }, 'member')).rejects.toBeInstanceOf(
         ForbiddenException,
@@ -225,6 +366,7 @@ describe('EventsService', () => {
 
     it.each([
       ['event type', { eventType: 'party' }, 'Choose a valid event type'],
+      ['null event type', { eventType: null }, 'Choose a valid event type'],
       ['hour category', { hourCategory: 'bonus' }, 'Choose a valid hour contribution'],
     ])('rejects an unknown %s', async (_field, body, message) => {
       database.select.mockReturnValueOnce(selectQuery([storedEvent]));
@@ -283,7 +425,7 @@ describe('EventsService', () => {
 
   describe('cancel', () => {
     it('rejects members without Team Admin access', async () => {
-      authorization.accessFor.mockResolvedValue({ canManage: false, canView: true });
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().cancel(7, 'member')).rejects.toBeInstanceOf(ForbiddenException);
       expect(database.update).not.toHaveBeenCalled();
@@ -317,4 +459,16 @@ describe('EventsService', () => {
       });
     });
   });
+});
+
+it('accepts a venue override and rejects unknown zones and ambiguous API timestamps', () => {
+  const service = makeService();
+  expect(service.normalizeCreate(input).timeZone).toBeNull();
+  expect(service.normalizeCreate({ ...input, timeZone: 'America/Chicago' }).timeZone).toBe(
+    'America/Chicago',
+  );
+  expect(() => service.normalizeCreate({ ...input, timeZone: 'Invalid/Zone' })).toThrow('IANA');
+  expect(() => service.normalizeCreate({ ...input, startsAt: '2026-11-10T21:30' })).toThrow(
+    'UTC offset',
+  );
 });

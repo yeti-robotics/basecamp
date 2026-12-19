@@ -5,12 +5,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
-import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
-import { localDateInTimeZone } from '../seasons/season-timezone.js';
+import {
+  admissionApprovals,
+  admissionSettings,
+  rosterAudit,
+  season_memberships,
+} from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
+import {
+  authorizationSeasonIds,
+  effectiveSeasonMembership,
+} from '../seasons/effective-season-membership.js';
+import { seasonPermissions } from '../seasons/season-permissions.js';
 import { authorizationLock } from './authorization-lock.js';
 
 type AccessTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
@@ -19,7 +28,7 @@ type AccessTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'del
 export class AccessService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   async isSuspended(userId: string): Promise<boolean> {
@@ -61,7 +70,9 @@ export class AccessService {
         .update(user)
         .set({ banned: true, banReason: normalizedReason, banExpires: null })
         .where(eq(user.id, userId));
-      await tx.delete(session).where(eq(session.userId, userId));
+      await tx
+        .delete(session)
+        .where(or(eq(session.userId, userId), eq(session.impersonatedBy, userId)));
       await this.assertEffectiveAdminRemains(tx, new Date());
       await tx.insert(rosterAudit).values({
         actor_user_id: actorId,
@@ -120,99 +131,53 @@ export class AccessService {
       throw new ForbiddenException('An active Team Admin account is required');
     }
 
-    const seasonRows = await tx
-      .select({ id: seasons.id, startsOn: seasons.starts_on, endsOn: seasons.ends_on })
-      .from(seasons)
-      .orderBy(desc(seasons.starts_on));
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    const current = seasonRows.find(
-      (season) => season.startsOn <= localToday && localToday <= season.endsOn,
-    );
-    const previous = seasonRows.find((season) => season.endsOn < localToday);
-    const relevant = current ?? previous ?? seasonRows.at(-1);
-    if (!relevant) throw new ForbiddenException('An active Team Admin assignment is required');
-
-    const [membership] = await tx
-      .select({ role: season_memberships.role, state: season_memberships.state })
-      .from(season_memberships)
-      .where(
-        and(eq(season_memberships.season_id, relevant.id), eq(season_memberships.user_id, userId)),
-      )
-      .limit(1);
-    let effective = membership;
-    if (!effective && relevant.id !== previous?.id && previous) {
-      const [fallback] = await tx
-        .select({ role: season_memberships.role, state: season_memberships.state })
-        .from(season_memberships)
-        .where(
-          and(
-            eq(season_memberships.season_id, previous.id),
-            eq(season_memberships.user_id, userId),
-          ),
-        )
-        .limit(1);
-      effective = fallback;
-    }
-    if (effective?.role !== 'team_admin' || effective.state !== 'active') {
+    const seasonIds = await authorizationSeasonIds(tx, await this.zones.get(tx), now);
+    const membership = await effectiveSeasonMembership(tx, userId, seasonIds);
+    if (!seasonPermissions(membership).has('team.manage')) {
       throw new ForbiddenException('An active Team Admin assignment is required');
     }
   }
 
   private async effectiveAdminCount(tx: AccessTransaction, now: Date): Promise<number> {
-    const seasonRows = await tx
-      .select({ id: seasons.id, startsOn: seasons.starts_on, endsOn: seasons.ends_on })
-      .from(seasons)
-      .orderBy(desc(seasons.starts_on));
-    const localToday = localDateInTimeZone(now, this.timeZone());
-    const current = seasonRows.find(
-      (season) => season.startsOn <= localToday && localToday <= season.endsOn,
+    const { primaryId, fallbackId } = await authorizationSeasonIds(
+      tx,
+      await this.zones.get(tx),
+      now,
     );
-    const previous = seasonRows.find((season) => season.endsOn < localToday);
-    const relevant = current ?? previous ?? seasonRows.at(-1);
-    if (!relevant) return 0;
+    if (primaryId === undefined) return 0;
 
-    const relevantRows = await tx
-      .select({
-        userId: season_memberships.user_id,
-        role: season_memberships.role,
-        state: season_memberships.state,
-        banned: user.banned,
-      })
-      .from(season_memberships)
-      .innerJoin(user, eq(season_memberships.user_id, user.id))
-      .where(eq(season_memberships.season_id, relevant.id));
-    const effectiveByUser = new Map(relevantRows.map((row) => [row.userId, row]));
-    let count = relevantRows.filter(
-      (row) => row.role === 'team_admin' && row.state === 'active' && !row.banned,
-    ).length;
-
-    if (current && previous && relevant.id !== previous.id) {
-      const priorRows = await tx
+    const membershipsIn = (seasonId: number) =>
+      tx
         .select({
           userId: season_memberships.user_id,
           role: season_memberships.role,
           state: season_memberships.state,
           banned: user.banned,
+          // Keep unapproved rows in the result so they still shadow prior assignments.
+          admitted: sql<boolean>`exists (
+            select 1 from ${admissionApprovals}
+            inner join ${admissionSettings} on ${admissionSettings.policy} = ${admissionApprovals.policy}
+            inner join ${account} on ${account.userId} = ${admissionApprovals.userId}
+            where ${admissionApprovals.userId} = ${user.id} and ${account.providerId} = 'discord'
+          )`,
         })
         .from(season_memberships)
         .innerJoin(user, eq(season_memberships.user_id, user.id))
-        .where(eq(season_memberships.season_id, previous.id));
-      count += priorRows.filter(
-        (row) =>
-          !effectiveByUser.has(row.userId) &&
-          row.role === 'team_admin' &&
-          row.state === 'active' &&
-          !row.banned,
-      ).length;
-    }
-    return count;
+        .where(eq(season_memberships.season_id, seasonId));
+
+    const primaryRows = await membershipsIn(primaryId);
+    const currentUsers = new Set(primaryRows.map((row) => row.userId));
+    const fallbackRows = fallbackId === undefined ? [] : await membershipsIn(fallbackId);
+    const effectiveRows = [
+      ...primaryRows,
+      ...fallbackRows.filter((row) => !currentUsers.has(row.userId)),
+    ];
+    return effectiveRows.filter(
+      (row) => row.admitted && !row.banned && seasonPermissions(row).has('team.manage'),
+    ).length;
   }
 
   private rosterLock() {
     return authorizationLock();
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

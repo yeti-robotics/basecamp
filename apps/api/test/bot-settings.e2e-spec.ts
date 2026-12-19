@@ -22,14 +22,8 @@ describe('Bot settings API (e2e)', () => {
     'DATABASE_URL',
     'BETTER_AUTH_SECRET',
     'BETTER_AUTH_URL',
-    'ATTENDANCE_TOTP_SECRET',
-    'ATTENDANCE_DISPLAY_PASSWORD',
-    'ATTENDANCE_DISPLAY_SESSION_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
-    'DISCORD_GUILD_ID',
+    'BASECAMP_ENCRYPTION_KEY',
     'BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS',
-    'BASECAMP_TIME_ZONE',
     'DISCORD_DEVELOPMENT_GUILD_ID',
     'PORT',
   ];
@@ -41,14 +35,8 @@ describe('Bot settings API (e2e)', () => {
       DATABASE_URL: 'postgresql://test:test@localhost/basecamp-test',
       BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
       BETTER_AUTH_URL: 'http://localhost:3000',
-      ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-      ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
-      ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-      DISCORD_CLIENT_ID: 'test-client-id',
-      DISCORD_CLIENT_SECRET: 'test-client-secret',
-      DISCORD_GUILD_ID: '408711970305474560',
+      BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
       BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: '123456789012345678',
-      BASECAMP_TIME_ZONE: 'America/New_York',
       DISCORD_DEVELOPMENT_GUILD_ID: '',
       PORT: '8000',
     });
@@ -72,11 +60,15 @@ describe('Bot settings API (e2e)', () => {
     const { AppModule } = await import('../src/app.module.js');
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AUTH)
-      .useValue({ api: { getSession: vi.fn(async () => session) } })
+      .useValue({
+        options: {},
+        api: { getSession: async () => (session ? { ...session, session: {} } : null) },
+        handler: async () => new Response(null, { status: 404 }),
+      })
       .overrideProvider(AccessService)
       .useValue({ isSuspended: vi.fn(async () => suspended) })
       .overrideProvider(SeasonAuthorizationService)
-      .useValue({ accessFor: vi.fn(async () => ({ canManage })) })
+      .useValue({ allows: vi.fn(async () => canManage) })
       .overrideProvider(BotRuntimeService)
       .useValue({
         status: vi.fn(async () => runtimeStatus),
@@ -92,17 +84,11 @@ describe('Bot settings API (e2e)', () => {
           DATABASE_URL: 'postgresql://test:test@localhost/basecamp-test',
           BETTER_AUTH_SECRET: 'test-secret-at-least-thirty-two-characters',
           BETTER_AUTH_URL: 'http://localhost:3000',
-          ATTENDANCE_TOTP_SECRET: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
-          ATTENDANCE_DISPLAY_PASSWORD: 'mentor-configured-password',
-          ATTENDANCE_DISPLAY_SESSION_SECRET: 'a-display-session-secret-longer-than-32-chars',
-          DISCORD_CLIENT_ID: 'test-client-id',
-          DISCORD_CLIENT_SECRET: 'test-client-secret',
-          DISCORD_GUILD_ID: '408711970305474560',
-          BASECAMP_TIME_ZONE: 'America/New_York',
+          BASECAMP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
         }),
       )
       .compile();
-    app = module.createNestApplication();
+    app = module.createNestApplication({ bodyParser: false });
     app.useGlobalPipes(
       new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
     );

@@ -1,16 +1,18 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AttendanceRecordsService,
+  AttendanceRecordReadsService,
   RECORD_EXPORT_LIMIT,
   RECORD_LIST_LIMIT,
-} from './attendance-records.service.js';
+} from './attendance-record-reads.service.js';
+import { AttendanceRecordsService } from './attendance-records.service.js';
 
 function selectQuery(rows: unknown[]) {
   const builder = {
     from: vi.fn(() => builder),
     leftJoin: vi.fn(() => builder),
-    where: vi.fn(() => builder),
+    where: vi.fn((_condition: import('drizzle-orm').SQL) => builder),
     orderBy: vi.fn(() => builder),
     limit: vi.fn().mockResolvedValue(rows),
   };
@@ -46,7 +48,7 @@ function updateQuery(rows: unknown[]) {
 
 const database = { select: vi.fn(), transaction: vi.fn() };
 const tx = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-const authorization = { canManageAttendance: vi.fn() };
+const authorization = { allows: vi.fn() };
 
 const storedRow = {
   id: 7,
@@ -81,25 +83,57 @@ const input = {
   reason: '  Robotics competition ',
 };
 
+const zones = { get: async () => 'America/New_York' };
+function makeReads() {
+  return new AttendanceRecordReadsService(
+    { db: database } as never,
+    authorization as never,
+    zones as never,
+  );
+}
 function makeService() {
-  return new AttendanceRecordsService({ db: database } as never, authorization as never);
+  return new AttendanceRecordsService(
+    { db: database } as never,
+    authorization as never,
+    zones as never,
+    makeReads(),
+  );
 }
 
 describe('AttendanceRecordsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authorization.canManageAttendance.mockResolvedValue(true);
+    authorization.allows.mockResolvedValue(true);
     database.transaction.mockImplementation(async (callback: (t: typeof tx) => unknown) =>
       callback(tx),
     );
   });
 
+  describe('present', () => {
+    it('checks manager access before parsing the requested time', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().present('student', 'invalid')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(authorization.allows).toHaveBeenCalledWith('student', 'attendance.manage');
+    });
+
+    it.each(['2025-01-15T14:00', '2999-01-15T19:00:00Z'])(
+      'rejects ambiguous or future times like %s',
+      async (at) => {
+        await expect(makeService().present('mentor', at)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      },
+    );
+  });
+
   describe('list', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
-      await expect(makeService().list('student-1')).rejects.toBeInstanceOf(ForbiddenException);
-      expect(authorization.canManageAttendance).toHaveBeenCalledWith('student-1');
+      await expect(makeReads().list('student-1')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
       expect(database.select).not.toHaveBeenCalled();
     });
 
@@ -107,7 +141,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery([record, { ...record, id: 8, checkedOutAt: null, edited: false }]);
       database.select.mockReturnValueOnce(query);
 
-      await expect(makeService().list('mentor', { q: ' ada ' })).resolves.toEqual({
+      await expect(makeReads().list('mentor', { q: ' ada ' })).resolves.toEqual({
         records: [
           { ...record, hours: 2.25 },
           { ...record, id: 8, checkedOutAt: null, edited: false, hours: 0 },
@@ -118,12 +152,25 @@ describe('AttendanceRecordsService', () => {
       expect(query.limit).toHaveBeenCalledWith(RECORD_LIST_LIMIT + 1);
     });
 
+    it('searches the same configured name shown on records, falling back to the account name', async () => {
+      const query = selectQuery([]);
+      database.select.mockReturnValueOnce(query);
+      await makeReads().list('mentor', { q: 'Ada' });
+
+      const dialect = new PgDialect();
+      const name = dialect.sqlToQuery(database.select.mock.calls[0][0].memberName).sql;
+      expect(name).toBe(`coalesce(nullif(trim("user"."preferred_name"), ''), "user"."name")`);
+      const filter = dialect.sqlToQuery(query.where.mock.calls[0][0]);
+      expect(filter.sql).toContain(`${name} ilike`);
+      expect(filter.params).toContain('%Ada%');
+    });
+
     it('reports when more records match than the page shows', async () => {
       database.select.mockReturnValueOnce(
         selectQuery(Array.from({ length: RECORD_LIST_LIMIT + 1 }, (_, id) => ({ ...record, id }))),
       );
 
-      const result = await makeService().list('mentor');
+      const result = await makeReads().list('mentor');
       expect(result.records).toHaveLength(RECORD_LIST_LIMIT);
       expect(result.truncated).toBe(true);
     });
@@ -135,22 +182,23 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s', async (_case, filter, message) => {
-      await expect(makeService().list('mentor', filter as never)).rejects.toThrow(message);
+      await expect(makeReads().list('mentor', filter as never)).rejects.toThrow(message);
       expect(database.select).not.toHaveBeenCalled();
     });
   });
 
   describe('exportRecords', () => {
     it('rejects unauthorized members before querying attendance', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
-      await expect(makeService().exportRecords('student-1')).rejects.toBeInstanceOf(
+      await expect(makeReads().exportRecords('student-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(authorization.canManageAttendance).toHaveBeenCalledWith('student-1');
+      expect(authorization.allows).toHaveBeenCalledWith('student-1', 'attendance.manage');
       expect(database.select).not.toHaveBeenCalled();
     });
 
@@ -162,7 +210,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery(rows);
       database.select.mockReturnValueOnce(query);
 
-      const result = await makeService().exportRecords('mentor');
+      const result = await makeReads().exportRecords('mentor');
 
       expect(result).toEqual(rows.map((row) => ({ ...row, hours: 2.25 })));
       expect(query.limit).toHaveBeenCalledWith(RECORD_EXPORT_LIMIT + 1);
@@ -172,7 +220,7 @@ describe('AttendanceRecordsService', () => {
       const rows = Array.from({ length: RECORD_EXPORT_LIMIT }, (_, id) => ({ ...record, id }));
       database.select.mockReturnValueOnce(selectQuery(rows));
 
-      const result = await makeService().exportRecords('mentor');
+      const result = await makeReads().exportRecords('mentor');
 
       expect(result).toHaveLength(RECORD_EXPORT_LIMIT);
     });
@@ -182,7 +230,7 @@ describe('AttendanceRecordsService', () => {
       const query = selectQuery(rows);
       database.select.mockReturnValueOnce(query);
 
-      const result = makeService().exportRecords('mentor');
+      const result = makeReads().exportRecords('mentor');
 
       await expect(result).rejects.toBeInstanceOf(BadRequestException);
       await expect(result).rejects.toThrow('Narrow the date range and try again.');
@@ -192,7 +240,7 @@ describe('AttendanceRecordsService', () => {
     it('returns an empty array when no records match', async () => {
       database.select.mockReturnValueOnce(selectQuery([]));
 
-      await expect(makeService().exportRecords('mentor')).resolves.toEqual([]);
+      await expect(makeReads().exportRecords('mentor')).resolves.toEqual([]);
     });
 
     it('uses the same query conditions and ordering as the attendance list', async () => {
@@ -206,7 +254,7 @@ describe('AttendanceRecordsService', () => {
       const listQuery = selectQuery(rows);
       const exportQuery = selectQuery(rows);
       database.select.mockReturnValueOnce(listQuery).mockReturnValueOnce(exportQuery);
-      const service = makeService();
+      const service = makeReads();
 
       const listed = await service.list('mentor', filter);
       const exported = await service.exportRecords('mentor', filter);
@@ -221,7 +269,7 @@ describe('AttendanceRecordsService', () => {
       const openRecord = { ...record, checkedOutAt: null, edited: false };
       database.select.mockReturnValueOnce(selectQuery([openRecord]));
 
-      await expect(makeService().exportRecords('mentor')).resolves.toEqual([
+      await expect(makeReads().exportRecords('mentor')).resolves.toEqual([
         { ...openRecord, hours: 0 },
       ]);
     });
@@ -233,17 +281,18 @@ describe('AttendanceRecordsService', () => {
         { from: '2026-11-07T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' },
         'To must be on or after From',
       ],
+      ['an unknown session', { session: 'closed' }, 'Choose a valid session'],
       ['an unknown status', { status: 'deleted' }, 'Choose a valid status'],
       ['a non-text search', { q: ['ada'] }, 'Search must be text'],
     ])('rejects %s before querying the database', async (_case, filter, message) => {
-      await expect(makeService().exportRecords('mentor', filter as never)).rejects.toThrow(message);
+      await expect(makeReads().exportRecords('mentor', filter as never)).rejects.toThrow(message);
       expect(database.select).not.toHaveBeenCalled();
     });
   });
 
   describe('create', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().create('student-1', input)).rejects.toBeInstanceOf(
         ForbiddenException,
@@ -429,6 +478,7 @@ describe('AttendanceRecordsService', () => {
       ).resolves.toEqual({ ...record, hours: 2.25 });
       expect(update.set).toHaveBeenCalledWith({
         checked_out_at: new Date('2026-11-05T23:45:00.000Z'),
+        automatic_credit: false,
         category: 'outreach',
         event_id: 3,
         status: 'excused',
@@ -473,7 +523,7 @@ describe('AttendanceRecordsService', () => {
 
   describe('history', () => {
     it('is limited to mentors and Team Admins', async () => {
-      authorization.canManageAttendance.mockResolvedValue(false);
+      authorization.allows.mockResolvedValue(false);
 
       await expect(makeService().history('student-1', 7)).rejects.toBeInstanceOf(
         ForbiddenException,

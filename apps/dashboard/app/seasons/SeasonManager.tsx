@@ -1,27 +1,28 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
+import { useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useActionState, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { Season } from '@/lib/seasons';
+import { typographyVariants } from '@/components/ui/typography';
+import { formatDateOnly } from '@/lib/dates';
+import type { Rule } from '@/lib/eligibility';
+import { useViewerKey } from '@/lib/queries';
+import type { Season, SeasonView } from '@/lib/seasons';
+import { runAction } from '@/lib/use-server-mutation';
+import { saveSeason } from './actions';
+import { CompetitionRequirements } from './CompetitionRequirements';
 
-type SeasonManagerProps = {
-  seasons: Season[];
-  currentSeasonId: number | null;
-  canManage: boolean;
-  canBootstrap: boolean;
-  suggestedDates: { startsOn: string; endsOn: string };
-  refresh?: () => void;
+type SeasonManagerProps = Pick<
+  SeasonView,
+  'seasons' | 'currentSeasonId' | 'canManage' | 'canBootstrap' | 'suggestedDates'
+> & {
+  requirements?: { seasonId: number; rules: Rule[] | null };
 };
-
-const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-function formatDate(value: string) {
-  return dateLabel.format(new Date(`${value}T12:00:00.000Z`));
-}
 
 export function SeasonManager({
   seasons,
@@ -29,84 +30,62 @@ export function SeasonManager({
   canManage,
   canBootstrap,
   suggestedDates,
-  refresh,
+  requirements,
 }: SeasonManagerProps) {
-  const router = useRouter();
-  const [name, setName] = useState('');
-  const [startsOn, setStartsOn] = useState(suggestedDates.startsOn);
-  const [endsOn, setEndsOn] = useState(suggestedDates.endsOn);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [message, setMessage] = useState('');
+  const viewer = useViewerKey();
+  const client = useQueryClient();
+  const [editor, setEditor] = useState<Season | 'new' | null>(null);
   const canCreate = canManage || canBootstrap;
-
-  function beginEdit(season: Season) {
-    setEditingId(season.id);
-    setName(season.name);
-    setStartsOn(season.startsOn);
-    setEndsOn(season.endsOn);
+  const empty = seasons.length === 0;
+  const creating = canCreate && (empty || editor === 'new');
+  function close() {
+    setEditor(null);
   }
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage('');
-    if (!startsOn || !endsOn) {
-      setMessage('Start and end dates are required.');
-      return;
-    }
-    const editing = editingId !== null;
-    const response = await fetch(editing ? `/api/seasons/${editingId}` : '/api/seasons', {
-      method: editing ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, startsOn, endsOn }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      setMessage(typeof body.message === 'string' ? body.message : 'Season could not be saved.');
-      return;
-    }
-    setEditingId(null);
-    setName('');
-    setStartsOn(suggestedDates.startsOn);
-    setEndsOn(suggestedDates.endsOn);
-    refresh?.();
-    router.refresh();
+  function saved() {
+    close();
+    void client.invalidateQueries({ queryKey: viewer });
   }
-
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-svh max-w-4xl px-5 py-9 sm:px-8 sm:py-12"
-    >
-      <header>
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-yeti-blue">Team setup</p>
-        <h1 className="mt-2 text-3xl font-semibold">Seasons</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Manage the date range for each team year. Roster assignments are recorded separately for
-          every season.
-        </p>
+    <main id="main-content" tabIndex={-1} className="dashboard-page">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={typographyVariants({ variant: 'h2' })}>Seasons</h1>
+        {canCreate && !empty && !editor && (
+          <Button onClick={() => setEditor('new')}>
+            <Plus aria-hidden="true" />
+            Add season
+          </Button>
+        )}
       </header>
-
-      {seasons.length === 0 && (
-        <p className="mt-8 rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-          No season is active today.
-        </p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Each season has its own roster and date range.
+      </p>
+      {empty && <p className="mt-6 text-sm">No season is active today.</p>}
+      {creating && (
+        <div className="mt-6 rounded-xl border bg-card">
+          <SeasonForm
+            suggestedDates={suggestedDates}
+            onSaved={saved}
+            onCancel={empty ? undefined : close}
+          />
+        </div>
       )}
-
-      <section aria-label="Season history" className="mt-8 space-y-3">
-        {seasons.map((season) => (
-          <Card key={season.id}>
-            <CardContent className="p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-xl font-medium">{season.name}</h2>
+      {!empty && (
+        <section aria-label="Season history" className="mt-6 divide-y rounded-xl border bg-card">
+          {seasons.map((season) => (
+            <div key={season.id}>
+              {canManage && editor && editor !== 'new' && editor.id === season.id ? (
+                <SeasonForm
+                  season={season}
+                  suggestedDates={suggestedDates}
+                  onSaved={saved}
+                  onCancel={close}
+                />
+              ) : (
+                <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 p-4 sm:grid-cols-[1fr_auto_auto] sm:gap-x-6 sm:px-5 sm:py-5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 className="font-semibold wrap-anywhere">{season.name}</h2>
                     <span
-                      className={`rounded-full px-3 py-1 text-xs ${
-                        season.id === currentSeasonId
-                          ? 'bg-yeti-blue/15 text-yeti-blue'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${season.id === currentSeasonId ? 'bg-brand/15 text-brand' : 'bg-muted text-muted-foreground'}`}
                     >
                       {season.period === 'past'
                         ? 'Past season'
@@ -115,90 +94,126 @@ export function SeasonManager({
                           : 'Current season'}
                     </span>
                   </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {formatDate(season.startsOn)} – {formatDate(season.endsOn)}
+                  <p className="col-span-2 row-start-2 flex items-center gap-2 text-sm text-muted-foreground tabular-nums sm:col-span-1 sm:row-start-auto">
+                    <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
+                    {formatDateOnly(season.startsOn)} – {formatDateOnly(season.endsOn)}
                   </p>
+                  <div className="flex flex-wrap gap-2">
+                    {canManage &&
+                      requirements &&
+                      season.id !== requirements.seasonId &&
+                      season.period !== 'past' && (
+                        <Button asChild variant="secondary" size="sm">
+                          <Link href={`/seasons?seasonId=${season.id}#requirements`}>
+                            Requirements
+                          </Link>
+                        </Button>
+                      )}
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Edit ${season.name}`}
+                        disabled={!!editor}
+                        onClick={() => setEditor(season)}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                {canManage && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => beginEdit(season)}
-                  >
-                    Edit
-                  </Button>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-
-      {canCreate && (
-        <Card className="mt-10">
-          <CardHeader>
-            <CardTitle>{editingId === null ? 'Add a season' : 'Edit season'}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-              <Label className="grid gap-2 sm:col-span-2">
-                Season name
-                <Input
-                  required
-                  aria-label="Season name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </Label>
-              <Label htmlFor="season-start-date" className="grid gap-2">
-                Start date
-                <DatePicker
-                  id="season-start-date"
-                  label="Start date"
-                  required
-                  value={startsOn}
-                  onValueChange={setStartsOn}
-                />
-              </Label>
-              <Label htmlFor="season-end-date" className="grid gap-2">
-                End date
-                <DatePicker
-                  id="season-end-date"
-                  label="End date"
-                  required
-                  value={endsOn}
-                  onValueChange={setEndsOn}
-                />
-              </Label>
-              {message && (
-                <p role="alert" className="text-sm text-destructive sm:col-span-2">
-                  {message}
-                </p>
               )}
-              <div className="flex gap-3 sm:col-span-2">
-                <Button type="submit">
-                  {editingId === null ? 'Create season' : 'Save season'}
-                </Button>
-                {editingId !== null && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setEditingId(null);
-                      setName('');
-                      setStartsOn(suggestedDates.startsOn);
-                      setEndsOn(suggestedDates.endsOn);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                )}
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+              {canManage && season.id === requirements?.seasonId && (
+                <div className="px-5 pb-5">
+                  <CompetitionRequirements seasonId={season.id} rules={requirements.rules} />
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
       )}
     </main>
+  );
+}
+
+function SeasonForm({
+  season,
+  suggestedDates,
+  onSaved,
+  onCancel,
+}: {
+  season?: Season;
+  suggestedDates: SeasonManagerProps['suggestedDates'];
+  onSaved: () => void;
+  onCancel?: () => void;
+}) {
+  const form = useForm({
+    defaultValues: {
+      startsOn: season?.startsOn ?? suggestedDates.startsOn,
+      endsOn: season?.endsOn ?? suggestedDates.endsOn,
+    },
+  });
+  const { startsOn, endsOn } = useStore(form.store, (state) => state.values);
+  const [error, submit, pending] = useActionState(async (_: string | null, data: FormData) => {
+    const message = await runAction(saveSeason(season?.id ?? null, data));
+    if (!message) onSaved();
+    return message;
+  }, null);
+  return (
+    <form className="p-5" action={submit}>
+      <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <h2 className="font-semibold sm:col-span-2">{season ? 'Edit season' : 'Add a season'}</h2>
+        <output className="text-sm text-muted-foreground sm:col-span-2">
+          {startsOn && endsOn && startsOn <= endsOn ? (
+            <>
+              Season name{' '}
+              <strong className="ml-1 text-foreground">
+                {startsOn.slice(0, 4)}
+                {startsOn.slice(0, 4) !== endsOn.slice(0, 4) && `–${endsOn.slice(2, 4)}`}
+              </strong>
+            </>
+          ) : (
+            'Choose a valid date range to preview the season name.'
+          )}
+        </output>
+        <Label htmlFor="season-start-date" className="grid gap-2">
+          Start date
+          <DatePicker
+            id="season-start-date"
+            name="startsOn"
+            label="Start date"
+            required
+            value={startsOn}
+            onValueChange={(value) => form.setFieldValue('startsOn', value)}
+          />
+        </Label>
+        <Label htmlFor="season-end-date" className="grid gap-2">
+          End date
+          <DatePicker
+            id="season-end-date"
+            name="endsOn"
+            label="End date"
+            required
+            value={endsOn}
+            onValueChange={(value) => form.setFieldValue('endsOn', value)}
+          />
+        </Label>
+        {error && (
+          <p role="alert" className="text-sm text-destructive sm:col-span-2">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-row-reverse gap-3 sm:col-span-2">
+          <Button type="submit">
+            {pending ? 'Saving…' : !season ? 'Create season' : 'Save season'}
+          </Button>
+          {onCancel && (
+            <Button type="button" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
+      </fieldset>
+    </form>
   );
 }

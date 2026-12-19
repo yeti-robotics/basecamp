@@ -1,29 +1,15 @@
 'use client';
 
-import {
-  CalendarDays,
-  ChevronDown,
-  Download,
-  Search,
-  Settings2,
-  ShieldCheck,
-  Users,
-  X,
-} from 'lucide-react';
+import { cn } from 'cn';
+import { ArrowUp, CalendarDays, Pencil, Search, Users, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Empty,
   EmptyDescription,
@@ -31,8 +17,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -42,40 +26,32 @@ import {
 } from '@/components/ui/select';
 import { typographyVariants } from '@/components/ui/typography';
 import { downloadCsv } from '@/lib/csv';
-import type { RosterMember, RosterSeason } from '@/lib/roster';
+import { formatDateOnly } from '@/lib/dates';
+import type { RosterEligibility } from '@/lib/eligibility';
+import { displayName, secondaryName } from '@/lib/member-name';
+import type { RosterMember, RosterSeason, RosterView } from '@/lib/roster';
+import { AssignmentEditor } from './AssignmentEditor';
+import { MemberActions } from './MemberActions';
+import { MemberAvatar } from './MemberAvatar';
+import { RosterToolbar } from './RosterToolbar';
 import {
   createRosterCsv,
   defaultRosterFilters,
+  experienceLabels,
   filterRosterMembers,
-  getRosterStatistics,
-  type RosterFilters,
+  memberDescription,
+  roleLabels,
 } from './roster-utils';
 
-type RosterTableProps = {
-  season: (RosterSeason & { readOnly?: boolean }) | null;
-  members: RosterMember[];
+type RosterTableProps = Omit<RosterView, 'ownMember' | 'seasons'> & {
+  eligibilityByUser?: Map<string, RosterEligibility> | null;
   ownMember: RosterMember | null;
   seasons?: RosterSeason[];
-  selectedSeasonId?: number;
-  canManage: boolean;
+  impersonatorId?: string;
+  viewerId?: string;
 };
 
-const roleLabels: Record<RosterMember['role'], string> = {
-  team_admin: 'Team Admin',
-  mentor: 'Mentor',
-  student_leader: 'Student Leader',
-  student: 'Student',
-};
-
-const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-
-function formatDate(value: string) {
-  return dateLabel.format(new Date(`${value}T12:00:00Z`));
-}
-
-function experienceLabel(experience: RosterMember['studentExperience']) {
-  return experience === 'rookie' ? 'Rookie' : experience === 'veteran' ? 'Veteran' : null;
-}
+const names = new Intl.Collator('en', { sensitivity: 'base' });
 
 function MembershipSummary({ member }: { member: RosterMember }) {
   return (
@@ -86,8 +62,8 @@ function MembershipSummary({ member }: { member: RosterMember }) {
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{roleLabels[member.role]}</Badge>
-        {experienceLabel(member.studentExperience) && (
-          <Badge variant="outline">{experienceLabel(member.studentExperience)}</Badge>
+        {member.studentExperience && (
+          <Badge variant="outline">{experienceLabels[member.studentExperience]}</Badge>
         )}
         {member.state === 'removed' && <Badge variant="outline">Removed from this season</Badge>}
       </CardContent>
@@ -95,250 +71,167 @@ function MembershipSummary({ member }: { member: RosterMember }) {
   );
 }
 
+const roleColors = {
+  student: 'bg-sky-400',
+  student_leader: 'bg-violet-400',
+  mentor: 'bg-emerald-400',
+  team_admin: 'bg-amber-400',
+};
+
+function MemberIdentity({ member }: { member: RosterMember }) {
+  const name = displayName(member);
+  const accountName = secondaryName(member);
+  return (
+    <>
+      <MemberAvatar member={member} className="size-8 @max-xs:hidden" />
+      <span className="min-w-0">
+        <span className="block truncate font-medium" title={name}>
+          {name}
+        </span>
+        {accountName && (
+          <span
+            className="block truncate text-xs text-muted-foreground"
+            id={`identity-${member.id}`}
+            title={accountName}
+          >
+            <span className="sr-only">Account name: </span>
+            {accountName}
+          </span>
+        )}
+        {member.suspended && (
+          <span className="block text-xs text-destructive @2xl:hidden">Suspended</span>
+        )}
+        {member.state === 'removed' && (
+          <span className="block text-xs text-amber-500">Removed</span>
+        )}
+      </span>
+    </>
+  );
+}
+
 function MemberRow({
   member,
+  season,
   canManage,
-  readOnly,
-  seasonId,
-  hidden,
+  impersonatorId,
+  hasActions,
+  refreshing,
+  isChecked,
+  isEditing,
+  onEdit,
+  onToggle,
+  onSuccess,
 }: {
   member: RosterMember;
+  season: RosterSeason;
   canManage: boolean;
-  readOnly: boolean;
-  seasonId: number;
-  hidden: boolean;
+  impersonatorId?: string;
+  hasActions: boolean;
+  refreshing: boolean;
+  isChecked: boolean;
+  isEditing: boolean;
+  onEdit: (trigger: HTMLElement | null) => void;
+  onToggle: () => void;
+  onSuccess: () => void;
 }) {
-  const router = useRouter();
-  const [role, setRole] = useState<RosterMember['role']>(member.role);
-  const [experience, setExperience] = useState<RosterMember['studentExperience']>(
-    member.studentExperience,
-  );
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState(false);
-
-  function updateRole(value: RosterMember['role']) {
-    setRole(value);
-    if (value === 'student' || value === 'student_leader') {
-      setExperience(member.studentExperience ?? 'rookie');
-    } else {
-      setExperience(null);
-    }
-  }
-
-  async function mutate(path: string, method: 'PATCH' | 'POST', body?: unknown) {
-    setError('');
-    setPending(true);
-    try {
-      const response = await fetch(path, {
-        method,
-        ...(body === undefined
-          ? {}
-          : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        setError(
-          typeof result.message === 'string' ? result.message : 'The change could not be saved.',
-        );
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError('The change could not be saved. Check your connection and try again.');
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const assignmentPath = readOnly
-    ? `/api/roster/seasons/${seasonId}/members/${member.id}`
-    : `/api/roster/members/${member.id}`;
-  const canEditAssignment = canManage && member.state === 'active';
-
+  const name = displayName(member);
+  const editable = canManage && member.state === 'active';
+  const description = memberDescription(member);
+  const highlighted = isChecked || isEditing;
+  const identityClass =
+    'flex w-full items-center gap-2 rounded-md py-1 pr-1 text-left outline-offset-2 @2xl:gap-3';
   return (
-    <tr hidden={hidden} className="border-b last:border-0 hover:bg-muted/20">
-      <td className="px-5 py-4 font-medium sm:px-6">
-        <div className="flex items-center gap-3">
-          <Avatar aria-hidden="true">
-            {member.image && <AvatarImage src={member.image} alt="" />}
-            <AvatarFallback className="font-mono text-xs">
-              {(member.preferredName || member.name)
-                .trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((part) => part[0])
-                .join('')
-                .toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          <span className="min-w-32 break-words">
-            {member.preferredName || member.name}
-            {member.preferredName && member.preferredName !== member.name && (
-              <span className="mt-1 block font-normal text-xs text-muted-foreground">
-                Discord: {member.name}
-              </span>
-            )}
-          </span>
-        </div>
-      </td>
-      <td className="px-4 py-4">
-        <Badge variant="secondary">{roleLabels[member.role]}</Badge>
-      </td>
-      <td className="px-4 py-4 text-muted-foreground">
-        {experienceLabel(member.studentExperience) ?? '—'}
-      </td>
-      <td className="px-4 py-4">
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="outline">{member.state === 'active' ? 'Active' : 'Removed'}</Badge>
-          {member.suspended && <Badge variant="destructive">Account suspended</Badge>}
-        </div>
-      </td>
+    <tr
+      className={cn(
+        'h-17 border-b last:border-0 @2xl:h-16',
+        highlighted ? 'bg-primary/10 shadow-[inset_3px_0_var(--primary)]' : 'hover:bg-muted/30',
+      )}
+    >
       {canManage && (
-        <td className="px-5 py-4 text-right sm:px-6">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Edit member ${member.name}`}
-            aria-expanded={editing}
-            aria-controls={`member-editor-${member.id}`}
-            onClick={() => setEditing(!editing)}
+        <td className="text-center">
+          {editable && (
+            <label className="flex h-11 cursor-pointer items-center justify-center">
+              <input
+                type="checkbox"
+                id={`select-${member.id}`}
+                disabled={refreshing}
+                aria-describedby={description}
+                aria-label={`Select ${name}`}
+                checked={isChecked}
+                className="size-4 align-middle accent-primary"
+                onChange={onToggle}
+              />
+            </label>
+          )}
+        </td>
+      )}
+      <td className={canManage ? '' : 'pl-3'}>
+        {editable ? (
+          <button
+            type="button"
+            id={`member-${member.id}`}
+            className={cn(identityClass, 'cursor-pointer hover:text-brand')}
+            aria-describedby={description}
+            disabled={refreshing}
+            aria-label={name}
+            onClick={(e) => onEdit(e.currentTarget)}
           >
-            <Settings2 aria-hidden="true" /> Edit member
-          </Button>
-          <div
-            id={`member-editor-${member.id}`}
-            hidden={!editing}
-            className="mt-3 min-w-64 rounded-lg border bg-background p-3 text-left"
-          >
-            <fieldset disabled={pending} className="space-y-3">
-              {canEditAssignment && (
-                <form
-                  className="grid gap-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void mutate(assignmentPath, 'PATCH', { role, studentExperience: experience });
-                  }}
-                >
-                  <Label className="grid gap-2 text-xs text-muted-foreground">
-                    Role
-                    <Select
-                      value={role}
-                      onValueChange={(value) => updateRole(value as RosterMember['role'])}
-                    >
-                      <SelectTrigger aria-label={`Role for ${member.name}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(roleLabels).map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Label>
-                  {(role === 'student' || role === 'student_leader') && (
-                    <Label className="grid gap-2 text-xs text-muted-foreground">
-                      Experience
-                      <Select
-                        value={experience ?? 'rookie'}
-                        onValueChange={(value) => setExperience(value as 'rookie' | 'veteran')}
-                      >
-                        <SelectTrigger aria-label={`Experience for ${member.name}`}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="rookie">Rookie</SelectItem>
-                          <SelectItem value="veteran">Veteran</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Label>
-                  )}
-                  <Button type="submit" size="sm">
-                    {pending ? 'Saving…' : 'Save assignment'}
-                  </Button>
-                </form>
-              )}
-              {!readOnly && member.state === 'removed' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void mutate(`/api/roster/members/${member.id}/restore`, 'POST')}
-                >
-                  Restore to season
-                </Button>
-              )}
-              {!readOnly && (
-                <details className="group rounded-lg border p-3">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
-                    Access actions{' '}
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="size-3.5 transition-transform group-open:rotate-180"
-                    />
-                  </summary>
-                  <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                    Season removal affects this season only. Account suspension blocks sign-in
-                    across Basecamp.
-                  </p>
-                  <Label className="mt-3 grid gap-2 text-xs text-muted-foreground">
-                    Optional reason
-                    <Input
-                      aria-label={`Reason for ${member.name}`}
-                      value={reason}
-                      onChange={(event) => setReason(event.target.value)}
-                    />
-                  </Label>
-                  {member.state === 'active' && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-3 w-full"
-                      onClick={() =>
-                        void mutate(`/api/roster/members/${member.id}/remove`, 'POST', { reason })
-                      }
-                    >
-                      Remove from season
-                    </Button>
-                  )}
-                  {member.suspended ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-2 w-full"
-                      onClick={() =>
-                        void mutate(`/api/access/users/${member.userId}/restore`, 'POST')
-                      }
-                    >
-                      Restore account access
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      className="mt-2 w-full"
-                      onClick={() =>
-                        void mutate(`/api/access/users/${member.userId}/suspend`, 'POST', {
-                          reason,
-                        })
-                      }
-                    >
-                      Suspend account access
-                    </Button>
-                  )}
-                </details>
-              )}
-            </fieldset>
-            {error && (
-              <Alert variant="destructive" className="mt-3">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
+            <MemberIdentity member={member} />
+          </button>
+        ) : (
+          <div id={`member-${member.id}`} tabIndex={-1} className={identityClass}>
+            <MemberIdentity member={member} />
+          </div>
+        )}
+      </td>
+      <td className="text-right @2xl:text-left">
+        <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-1.5 py-1 text-xs whitespace-nowrap @2xl:gap-1.5 @2xl:px-2.5">
+          <span
+            aria-hidden="true"
+            className={cn('size-1.5 rounded-full @2xl:size-2', roleColors[member.role])}
+          />
+          {roleLabels[member.role]}
+        </span>
+      </td>
+      <td className="hidden text-sm text-muted-foreground @2xl:table-cell">
+        {member.studentExperience ? experienceLabels[member.studentExperience] : '—'}
+      </td>
+      <td
+        id={`account-${member.id}`}
+        className="hidden text-sm text-muted-foreground @2xl:table-cell"
+      >
+        {member.suspended ? <span className="text-destructive">Suspended</span> : 'Enabled'}
+      </td>
+      {hasActions && (
+        <td>
+          <div className="flex items-center justify-end gap-1 pr-1 text-muted-foreground @2xl:pr-3">
+            {editable && (
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                disabled={refreshing}
+                aria-describedby={description}
+                aria-label={`Edit ${name}`}
+                className="hidden @2xl:inline-flex"
+                onClick={(e) => onEdit(e.currentTarget)}
+              >
+                <Pencil aria-hidden="true" />
+              </Button>
+            )}
+            {!season.readOnly && (
+              <MemberActions
+                member={member}
+                season={season}
+                canManage={canManage}
+                impersonatorId={impersonatorId}
+                onEdit={
+                  editable
+                    ? () => onEdit(document.getElementById(`member-${member.id}`))
+                    : undefined
+                }
+                disabled={refreshing}
+                onSuccess={onSuccess}
+              />
             )}
           </div>
         </td>
@@ -347,343 +240,400 @@ function MemberRow({
   );
 }
 
-export function RosterTable({
+function RosterHeader({
+  canManage,
+  hasActions,
+  activeCount,
+  selectedCount,
+  refreshing,
+  selectAll,
+}: {
+  canManage: boolean;
+  hasActions: boolean;
+  activeCount: number;
+  selectedCount: number;
+  refreshing: boolean;
+  selectAll: (select: boolean) => void;
+}) {
+  return (
+    <thead className="border-b bg-muted/40 text-xs text-muted-foreground [&_th]:font-normal">
+      <tr className="h-0 @2xl:h-10">
+        {canManage && (
+          <th scope="col" className="w-10 text-center @2xl:w-11">
+            <span className="sr-only">Selection</span>
+            <input
+              type="checkbox"
+              aria-label="Select all active matches"
+              className="size-4 align-middle accent-primary @max-2xl:hidden"
+              disabled={refreshing || !activeCount}
+              ref={(el) => {
+                if (el) el.indeterminate = selectedCount > 0 && selectedCount < activeCount;
+              }}
+              checked={activeCount > 0 && selectedCount === activeCount}
+              onChange={(e) => selectAll(e.target.checked)}
+            />
+          </th>
+        )}
+        <th scope="col" aria-sort="ascending" className={canManage ? '' : 'pl-3'}>
+          <span className="items-center gap-1 @max-2xl:sr-only @2xl:flex">
+            Member <ArrowUp className="size-3" aria-hidden="true" />
+          </span>
+        </th>
+        <th scope="col" className="w-28 @2xl:w-[23%]">
+          <span className="@max-2xl:sr-only">Role</span>
+        </th>
+        <th scope="col" className="hidden w-[17%] @2xl:table-cell">
+          Experience
+        </th>
+        <th scope="col" className="hidden w-[16%] @2xl:table-cell">
+          Account
+        </th>
+        {hasActions && (
+          <th scope="col" className="w-12 @2xl:w-24">
+            <span className="sr-only">Actions</span>
+          </th>
+        )}
+      </tr>
+    </thead>
+  );
+}
+
+function SeasonRoster({
   season,
+  eligibilityByUser,
   members,
-  ownMember,
+  canManage,
+  impersonatorId,
+  viewerId,
+}: Pick<
+  RosterTableProps,
+  'eligibilityByUser' | 'members' | 'canManage' | 'impersonatorId' | 'viewerId'
+> & {
+  season: RosterSeason;
+}) {
+  const router = useRouter();
+  const [filters, setFilters] = useState(defaultRosterFilters);
+  const [checked, setChecked] = useState(() => new Set<number>());
+  const [editing, setEditing] = useState<RosterMember[]>([]);
+  const [refreshing, startTransition] = useTransition();
+  const returnTo = useRef<{ trigger: HTMLElement | null; index: number } | null>(null);
+
+  const matches = useMemo(
+    () =>
+      filterRosterMembers(members, filters).sort((a, b) =>
+        names.compare(displayName(a), displayName(b)),
+      ),
+    [members, filters],
+  );
+  const active = matches.filter((member) => member.state === 'active');
+  const selected = active.filter((member) => checked.has(member.id));
+  const editingIds = new Set(editing.map((member) => member.id));
+  const bulkEdit = useRef<HTMLButtonElement>(null);
+  const hasActions = canManage || (!!impersonatorId && !season.readOnly);
+
+  function selectAll(select: boolean) {
+    setChecked(new Set(select ? active.map((member) => member.id) : []));
+  }
+
+  function toggleMember(id: number) {
+    const next = new Set(checked);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setChecked(next);
+  }
+
+  function refresh(index: number) {
+    setChecked(new Set());
+    returnTo.current = { trigger: null, index };
+    startTransition(() => router.refresh());
+  }
+
+  function edit(targets: RosterMember[], trigger: HTMLElement | null) {
+    returnTo.current = { trigger, index: matches.indexOf(targets[0]!) };
+    setEditing(targets);
+  }
+
+  function closeEditor(saved?: number | 'decision') {
+    setEditing([]);
+    if (saved) {
+      toast.success(
+        saved === 'decision'
+          ? `Eligibility saved for ${displayName(editing[0]!)}.`
+          : editing.length === 1
+            ? `Assignment saved for ${displayName(editing[0]!)}.`
+            : `${saved} ${saved === 1 ? 'assignment' : 'assignments'} saved.`,
+      );
+      setChecked(new Set());
+      startTransition(() => router.refresh());
+    }
+  }
+
+  // After a refresh, the edited row may have left the filtered results.
+  useLayoutEffect(() => {
+    if (editing.length || refreshing || !returnTo.current) return;
+    const { trigger, index } = returnTo.current;
+    returnTo.current = null;
+    const next = matches[Math.min(index, matches.length - 1)];
+    const target =
+      trigger?.isConnected && getComputedStyle(trigger).display !== 'none'
+        ? trigger
+        : (document.getElementById(`member-${next?.id}`) ??
+          document.getElementById('roster-search'));
+    target?.focus({ preventScroll: true });
+    const box = target?.getBoundingClientRect();
+    if (box?.height && (box.top < 56 || box.bottom > window.innerHeight)) {
+      target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }, [editing, refreshing, matches]);
+
+  return (
+    <section aria-label="Season roster" className="mt-3 @2xl:mt-5">
+      <RosterToolbar
+        filters={filters}
+        refreshing={refreshing}
+        count={matches.length}
+        total={members.length}
+        onChange={(next) => {
+          setFilters(next);
+          setChecked(new Set());
+        }}
+        onExport={
+          canManage
+            ? () => downloadCsv(`roster-season-${season.id}.csv`, createRosterCsv(matches, season))
+            : undefined
+        }
+      />
+      {eligibilityByUser === null && (
+        <Alert className="mb-3">
+          <AlertDescription>Competition eligibility could not be loaded.</AlertDescription>
+        </Alert>
+      )}
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <table className="w-full table-fixed text-left text-sm">
+          <caption className="sr-only">Members of {season.name}</caption>
+          <RosterHeader
+            canManage={canManage}
+            hasActions={hasActions}
+            activeCount={active.length}
+            selectedCount={selected.length}
+            refreshing={refreshing}
+            selectAll={selectAll}
+          />
+          <tbody>
+            {matches.map((member, index) => (
+              <MemberRow
+                key={member.id}
+                member={member}
+                season={season}
+                canManage={canManage}
+                impersonatorId={impersonatorId}
+                hasActions={hasActions}
+                refreshing={refreshing}
+                isChecked={checked.has(member.id)}
+                isEditing={editingIds.has(member.id)}
+                onEdit={(trigger) => edit([member], trigger)}
+                onToggle={() => toggleMember(member.id)}
+                onSuccess={() => refresh(index)}
+              />
+            ))}
+            {!matches.length && (
+              <tr>
+                <td
+                  colSpan={4 + Number(canManage) + Number(hasActions)}
+                  className="py-14 text-center"
+                >
+                  <Search
+                    aria-hidden="true"
+                    className="mx-auto mb-3 size-5 text-muted-foreground"
+                  />
+                  No members match your search
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {canManage && selected.length > 0 && (
+        <div className="sticky bottom-3 z-10 mx-auto mt-3 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover p-2 text-sm shadow-lg">
+          <span className="px-1">{selected.length} selected</span>
+          {selected.length < active.length && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={refreshing}
+              onClick={() => {
+                selectAll(true);
+                bulkEdit.current?.focus();
+              }}
+            >
+              Select all {active.length}
+            </Button>
+          )}
+          <Button
+            ref={bulkEdit}
+            disabled={refreshing}
+            onClick={(e) => edit(selected, e.currentTarget)}
+          >
+            Edit roles
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Clear selection"
+            disabled={refreshing}
+            onClick={() => {
+              returnTo.current = {
+                trigger: document.getElementById(`select-${selected[0]?.id}`),
+                index: matches.indexOf(selected[0]!),
+              };
+              selectAll(false);
+            }}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+      {canManage && editing.length > 0 && (
+        <AssignmentEditor
+          season={season}
+          members={editing}
+          eligibility={
+            editing.length === 1 ? eligibilityByUser?.get(editing[0]!.userId) : undefined
+          }
+          viewerId={viewerId}
+          onClose={closeEditor}
+        />
+      )}
+    </section>
+  );
+}
+
+function SeasonSelector({
+  season,
   seasons = [],
   selectedSeasonId,
   canManage,
-}: RosterTableProps) {
-  // Keep filters in one object so they can be updated independently or reset together.
-  const [filters, setFilters] = useState<RosterFilters>(defaultRosterFilters);
-
-  function updateFilter<K extends keyof RosterFilters>(key: K, value: RosterFilters[K]) {
-    setFilters((previous) => ({ ...previous, [key]: value }));
-  }
-
-  const search = filters.search;
-  const filteredMembers = filterRosterMembers(members, filters);
+}: Pick<RosterTableProps, 'season' | 'seasons' | 'selectedSeasonId' | 'canManage'>) {
+  const router = useRouter();
   const pastSeasons = seasons.filter((item) => item.readOnly);
+  return canManage && (pastSeasons.length > 0 || selectedSeasonId) ? (
+    <Select
+      value={selectedSeasonId ? String(selectedSeasonId) : 'current'}
+      onValueChange={(id) => router.push(id === 'current' ? '/roster' : `/roster?seasonId=${id}`)}
+    >
+      <SelectTrigger aria-label="Season" className="h-9 w-auto max-w-full dark:bg-input/30">
+        <SelectValue>
+          <span className="block truncate">{season?.name ?? 'Current season'}</span>
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent align="end">
+        <SelectItem value="current">
+          {selectedSeasonId ? 'Current season' : (season?.name ?? 'Current season')}
+        </SelectItem>
+        {pastSeasons.map((item) => (
+          <SelectItem key={item.id} value={String(item.id)}>
+            {item.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    season && (
+      <div className="min-w-0 text-right">
+        <h2 className="truncate text-sm font-medium">{season.name}</h2>
+        <p className="text-xs text-muted-foreground @max-2xl:sr-only">
+          <time dateTime={season.startsOn}>{formatDateOnly(season.startsOn)}</time> –{' '}
+          <time dateTime={season.endsOn}>{formatDateOnly(season.endsOn)}</time>
+        </p>
+      </div>
+    )
+  );
+}
 
-  // Hide unmatched rows instead of unmounting them, preserving unsaved edits.
-  const matchingMemberIds = new Set(filteredMembers.map((member) => member.id));
-
-  // Summary cards describe the full roster returned for this season, not the filtered subset.
-  const statistics = getRosterStatistics(members);
-  const summary = [
-    { label: 'Total members', value: statistics.total, icon: Users },
-    { label: 'Active memberships', value: statistics.active, icon: ShieldCheck },
-    { label: 'Active rookies', value: statistics.rookies, icon: Users },
-    { label: 'Active veterans', value: statistics.veterans, icon: Users },
-    { label: 'Mentors', value: statistics.mentors, icon: Users },
-    ...(canManage
-      ? [{ label: 'Removed memberships', value: statistics.removed, icon: Users }]
-      : []),
-  ];
-
-  function exportRoster() {
-    // Export only authorized, visible roster data; never include hidden rows.
-    if (!canManage || !season || ownMember || filteredMembers.length === 0) return;
-    downloadCsv(`roster-season-${season.id}.csv`, createRosterCsv(filteredMembers, season));
+function RosterContent({
+  season,
+  ownMember,
+  canManage,
+  members,
+  eligibilityByUser,
+  selectedSeasonId,
+  impersonatorId,
+  viewerId,
+}: RosterTableProps) {
+  if (ownMember) return <MembershipSummary member={ownMember} />;
+  if (!season || !members.length) {
+    const Icon = season ? Users : CalendarDays;
+    return (
+      <Card className="mt-8">
+        <Empty className={season ? 'py-16' : undefined}>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Icon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              {season
+                ? 'No one has joined this season yet.'
+                : 'No active season is configured yet.'}
+            </EmptyTitle>
+            <EmptyDescription>
+              {season
+                ? 'Members will appear here when they join the current season.'
+                : 'A roster will be available once a current season is set up.'}
+            </EmptyDescription>
+          </EmptyHeader>
+          {!season && canManage && (
+            <Button asChild variant="outline">
+              <Link href="/seasons">Manage seasons</Link>
+            </Button>
+          )}
+        </Empty>
+      </Card>
+    );
   }
-
   return (
-    <div className="min-h-svh bg-background text-foreground">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div>
-            <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>
-          </div>
-          {season && (
-            <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
-              <CalendarDays aria-hidden="true" className="size-4 text-muted-foreground" />
-              <div>
-                <h2 className="text-sm font-medium">{season.name}</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  <time dateTime={season.startsOn}>{formatDate(season.startsOn)}</time> –{' '}
-                  <time dateTime={season.endsOn}>{formatDate(season.endsOn)}</time>
-                </p>
-              </div>
-            </div>
+    <SeasonRoster
+      key={season.id}
+      season={season}
+      eligibilityByUser={
+        canManage && !season.readOnly && !selectedSeasonId ? eligibilityByUser : undefined
+      }
+      members={members}
+      canManage={canManage}
+      impersonatorId={impersonatorId}
+      viewerId={viewerId}
+    />
+  );
+}
+
+export function RosterTable(props: RosterTableProps) {
+  const { season, members, ownMember, seasons, selectedSeasonId, canManage } = props;
+  return (
+    <main id="main-content" tabIndex={-1} className="dashboard-page @container min-h-svh">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <h1 className={typographyVariants({ variant: 'h2' })}>Roster</h1>
+          {season && !ownMember && (
+            <span className="text-sm text-muted-foreground">
+              {members.filter((m) => m.state === 'active').length} active
+            </span>
           )}
         </div>
-
-        {season?.readOnly && (
-          <Alert className="mt-6">
-            <CalendarDays aria-hidden="true" />
-            <AlertDescription>
-              Past season · admins can correct historical assignments
-            </AlertDescription>
-          </Alert>
-        )}
-        {!season && !ownMember && (
-          <Card className="mt-8">
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <CalendarDays aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>No active season is configured yet.</EmptyTitle>
-                <EmptyDescription>
-                  A roster will be available once a current season is set up.
-                </EmptyDescription>
-              </EmptyHeader>
-              {canManage && (
-                <Button asChild variant="outline">
-                  <a href="/seasons">Manage seasons</a>
-                </Button>
-              )}
-            </Empty>
-          </Card>
-        )}
-
-        {ownMember ? (
-          <MembershipSummary member={ownMember} />
-        ) : season && members.length === 0 ? (
-          <Card className="mt-8">
-            <Empty className="py-16">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Users aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>No one has joined this season yet.</EmptyTitle>
-                <EmptyDescription>
-                  Members will appear here when they join the current season.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </Card>
-        ) : season ? (
-          <section aria-label="Season roster" className="mt-8 space-y-6">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              {summary.map(({ label, value, icon: Icon }) => (
-                <Card key={label} size="sm" className="gap-4 p-5">
-                  <div className="flex items-center justify-between gap-3 text-muted-foreground">
-                    <p className="text-xs font-medium">{label}</p>
-                    <Icon aria-hidden="true" className="size-4" />
-                  </div>
-                  <p className="text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
-                </Card>
-              ))}
-            </div>
-            <Card className="gap-0 py-0">
-              <CardHeader className="flex flex-wrap items-center justify-between gap-4 border-b py-5 sm:flex-row">
-                <div>
-                  <CardTitle>
-                    <h2>Season members</h2>
-                  </CardTitle>
-                </div>
-                <div className="w-full sm:max-w-xs">
-                  <Label htmlFor="roster-search" className="sr-only">
-                    Search members
-                  </Label>
-                  <div className="relative">
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <Input
-                      id="roster-search"
-                      type="search"
-                      placeholder="Search by name…"
-                      value={search}
-                      onChange={(event) => updateFilter('search', event.target.value)}
-                      className="h-9 pr-9 pl-9 [&::-webkit-search-cancel-button]:appearance-none"
-                    />
-                    {search && (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="Clear search"
-                        className="absolute top-1/2 right-1.5 -translate-y-1/2"
-                        onClick={() => updateFilter('search', '')}
-                      >
-                        <X aria-hidden="true" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </CardHeader>
-              {/* Combine filters with name search without losing member editor state. */}
-              <div className="flex flex-wrap items-end gap-3 border-b px-5 py-4 sm:px-6">
-                <div className="min-w-32 flex-1 space-y-2">
-                  <Label htmlFor="roster-experience">Experience</Label>
-                  <Select
-                    value={filters.experience ?? 'none'}
-                    onValueChange={(value) => {
-                      // HTML select values are strings; the database uses null for no experience.
-                      updateFilter(
-                        'experience',
-                        value === 'none' ? null : (value as RosterFilters['experience']),
-                      );
-                    }}
-                  >
-                    <SelectTrigger id="roster-experience">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All experience</SelectItem>
-                      <SelectItem value="rookie">Rookie</SelectItem>
-                      <SelectItem value="veteran">Veteran</SelectItem>
-                      <SelectItem value="none">Not applicable</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="min-w-32 flex-1 space-y-2">
-                  <Label htmlFor="roster-role">Role</Label>
-                  <Select
-                    value={filters.role}
-                    onValueChange={(value) => updateFilter('role', value as RosterFilters['role'])}
-                  >
-                    <SelectTrigger id="roster-role">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All roles</SelectItem>
-                      {Object.entries(roleLabels).map(([value, label]) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="min-w-32 flex-1 space-y-2">
-                  <Label htmlFor="roster-status">Membership or account status</Label>
-                  <Select
-                    value={filters.status}
-                    onValueChange={(value) =>
-                      updateFilter('status', value as RosterFilters['status'])
-                    }
-                  >
-                    <SelectTrigger id="roster-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All statuses</SelectItem>
-                      <SelectItem value="active">Active membership</SelectItem>
-                      {canManage && <SelectItem value="removed">Removed membership</SelectItem>}
-                      <SelectItem value="suspended">Suspended account</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setFilters(defaultRosterFilters)}
-                >
-                  Reset filters
-                </Button>
-                {canManage && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={filteredMembers.length === 0}
-                    onClick={exportRoster}
-                  >
-                    <Download aria-hidden="true" />
-                    Export filtered CSV
-                  </Button>
-                )}
-              </div>
-              <CardContent className="overflow-x-auto px-0">
-                <table className="w-full border-collapse text-left text-sm">
-                  <caption className="sr-only">Members of {season.name}</caption>
-                  <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
-                    <tr>
-                      <th scope="col" className="px-5 py-3 font-medium sm:px-6">
-                        Member
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        Role
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        Experience
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        Status
-                      </th>
-                      {canManage && (
-                        <th scope="col" className="px-5 py-3 text-right font-medium sm:px-6">
-                          Admin actions
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {members.map((member) => (
-                      <MemberRow
-                        key={member.id}
-                        hidden={!matchingMemberIds.has(member.id)}
-                        member={member}
-                        canManage={canManage}
-                        readOnly={Boolean(season.readOnly)}
-                        seasonId={season.id}
-                      />
-                    ))}
-                    {filteredMembers.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={canManage ? 5 : 4}
-                          className="px-5 py-14 text-center text-muted-foreground"
-                        >
-                          <Search aria-hidden="true" className="mx-auto mb-3 size-5" />
-                          <p className="text-sm font-medium text-foreground">
-                            No members match your search
-                          </p>
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-              <CardFooter className="flex-wrap justify-between gap-2 py-3 text-xs text-muted-foreground">
-                <p role="status" aria-live="polite">
-                  Showing {filteredMembers.length} of {members.length} members
-                </p>
-                <span>{canManage ? 'Team Admin access' : 'View access'}</span>
-              </CardFooter>
-            </Card>
-          </section>
-        ) : null}
-
-        {canManage && pastSeasons.length > 0 && (
-          <nav aria-label="Past season rosters" className="mt-10 border-t pt-6">
-            <h2 className="text-sm font-medium">Past seasons</h2>
-            <div className="mt-3 flex flex-wrap gap-3">
-              {pastSeasons.map((item) => (
-                <Button
-                  key={item.id}
-                  asChild
-                  variant={selectedSeasonId === item.id ? 'secondary' : 'outline'}
-                  size="sm"
-                >
-                  <a
-                    key={item.id}
-                    href={`/roster?seasonId=${item.id}`}
-                    aria-current={selectedSeasonId === item.id ? 'page' : undefined}
-                  >
-                    {item.name}
-                  </a>
-                </Button>
-              ))}
-            </div>
-          </nav>
-        )}
-
-        {canManage && seasons.length > 0 && selectedSeasonId !== undefined && (
-          <Button asChild variant="link" className="mt-6 px-0">
-            <a href="/roster">Return to current roster</a>
-          </Button>
-        )}
-      </main>
-    </div>
+        <SeasonSelector
+          season={season}
+          seasons={seasons}
+          selectedSeasonId={selectedSeasonId}
+          canManage={canManage}
+        />
+      </div>
+      {season?.readOnly && (
+        <Alert className="mt-6">
+          <CalendarDays aria-hidden="true" />
+          <AlertDescription>
+            Past season · admins can correct historical assignments
+          </AlertDescription>
+        </Alert>
+      )}
+      <RosterContent {...props} />
+    </main>
   );
 }
