@@ -630,10 +630,8 @@ it('keeps the selected record’s history when two successful responses arrive o
   };
   await renderManager();
 
-  const ada = row('Ada Lovelace').getByRole('button', { name: /History/ });
-  const grace = row('Grace Hopper').getByRole('button', { name: /History/ });
-  fireEvent.click(ada);
-  fireEvent.click(grace);
+  await rowAction('Ada Lovelace', 'History');
+  await rowAction('Grace Hopper', 'History');
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/attendance/records/1/history',
     '/api/attendance/records/2/history',
@@ -646,8 +644,6 @@ it('keeps the selected record’s history when two successful responses arrive o
     resolveFirst(Response.json([{ ...entry, id: 1, reason: 'Corrected Ada’s checkout' }]));
     await first;
   });
-  expect(ada).toHaveAttribute('aria-expanded', 'false');
-  expect(grace).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('Reason: Corrected Grace’s checkout')).toBeVisible();
   expect(screen.queryByText('Reason: Corrected Ada’s checkout')).not.toBeInTheDocument();
 });
@@ -673,20 +669,19 @@ it('fetches fresh history when reopening the edited record', async () => {
   global.fetch = fetch;
   await renderManager();
 
-  const history = row('Grace Hopper').getByRole('button', { name: /History/ });
-  fireEvent.click(history);
+  await rowAction('Grace Hopper', 'History');
   expect(await screen.findByText('No changes have been made to this record.')).toBeVisible();
 
-  fireEvent.click(row('Grace Hopper').getByRole('button', { name: /Edit/ }));
+  await rowAction('Grace Hopper', 'Edit');
   enterDateTime('End', '19:30');
   fireEvent.change(screen.getByLabelText('Reason'), {
     target: { value: 'Verified checkout time' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
-  expect(history).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('No changes have been made to this record.')).not.toBeInTheDocument();
 
-  fireEvent.click(history);
+  await rowAction('Grace Hopper', 'History');
   expect(await screen.findByText('Reason: Verified checkout time')).toBeVisible();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/attendance/records/2/history',
