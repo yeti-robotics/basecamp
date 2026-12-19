@@ -13,7 +13,7 @@ const schedule = {
 };
 
 it('keeps alternate weeks anchored through school closures and Eastern daylight saving', () => {
-  const sessions = planSessions(schedule, season);
+  const sessions = planSessions(schedule, season, 'America/New_York');
   expect(sessions.map((session) => session.startsAt.toISOString())).toEqual([
     '2027-03-03T20:00:00.000Z',
     '2027-03-31T19:00:00.000Z',
@@ -33,6 +33,7 @@ it('does not reject a nonexistent local time when the clock changes in an off we
       breaks: [],
     },
     season,
+    'America/New_York',
   );
   expect(sessions.map((session) => session.startsAt.toISOString())).toEqual([
     '2027-03-07T07:30:00.000Z',

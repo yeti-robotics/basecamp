@@ -1,0 +1,2 @@
+ALTER TABLE "admission_settings" ADD COLUMN "guild_id" text;--> statement-breakpoint
+ALTER TABLE "admission_settings" ADD CONSTRAINT "admission_settings_guild_check" CHECK ("admission_settings"."guild_id" ~ '^[0-9]{17,20}$');

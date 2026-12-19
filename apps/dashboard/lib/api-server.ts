@@ -38,3 +38,9 @@ export async function apiReadJson<T>(path: string): Promise<ApiJsonResult<T>> {
     return { kind: 'decode', status: response.status, error };
   }
 }
+
+/** For optional sections where denial and an outage both render as unavailable. */
+export async function readOptional<T>(path: string): Promise<T | null> {
+  const result = await apiReadJson<T>(path);
+  return result.kind === 'success' ? result.data : null;
+}

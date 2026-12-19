@@ -1,4 +1,3 @@
-import type { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatabaseService } from '../database/database.service.js';
 import { EventsService } from '../events/events.service.js';
@@ -56,7 +55,7 @@ function setup(...results: object[][]) {
     transaction: vi.fn(async (action: (trx: typeof tx) => Promise<unknown>) => action(tx)),
   };
   const database = { db } as unknown as DatabaseService;
-  const config = { get: () => 'UTC' } as unknown as ConfigService;
+  const config = { get: async () => 'UTC' };
   const eventService = new EventsService(
     database,
     {} as ConstructorParameters<typeof EventsService>[1],

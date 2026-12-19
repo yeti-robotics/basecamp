@@ -60,7 +60,7 @@ export default async function OutreachPage({ searchParams }: { searchParams: Pro
           now={now}
           progress={
             view.canRegister && (
-              <Suspense fallback={<p role="status">Loading outreach progress…</p>}>
+              <Suspense key="progress" fallback={<p role="status">Loading outreach progress…</p>}>
                 <ProgressSection overview={overview} />
               </Suspense>
             )

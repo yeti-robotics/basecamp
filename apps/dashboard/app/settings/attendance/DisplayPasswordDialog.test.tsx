@@ -21,17 +21,17 @@ function enter(password: string, confirmation = password) {
   fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
 }
 
-it('keeps invalid and mismatched passwords local', () => {
+it('keeps invalid and mismatched passwords local', async () => {
   const request = vi.fn();
   vi.stubGlobal('fetch', request);
   render(<DisplayPasswordDialog configured={false} />);
   fireEvent.click(screen.getByRole('button', { name: 'Set password' }));
   for (const invalid of ['short', ' '.repeat(10), 'x'.repeat(129)]) {
     enter(invalid);
-    expect(screen.getByRole('alert')).toHaveTextContent('8–128');
+    expect(await screen.findByRole('alert')).toHaveTextContent('8–128');
   }
   enter('new-password', 'other-password');
-  expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Passwords do not match');
   expect(request).not.toHaveBeenCalled();
 });
 

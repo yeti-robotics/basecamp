@@ -1,5 +1,4 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from './access.service.js';
@@ -21,11 +20,14 @@ function query(rows: unknown[]) {
   return result;
 }
 
-function makeService() {
-  return new AccessService(
-    database as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/Los_Angeles' }),
+function mockTransaction<T>(tx: T) {
+  database.db.transaction.mockImplementationOnce(async (callback: (transaction: T) => unknown) =>
+    callback(tx),
   );
+}
+
+function makeService() {
+  return new AccessService(database as never, { get: async () => 'America/Los_Angeles' });
 }
 
 function makeAuthorizedService() {
@@ -92,7 +94,14 @@ describe('AccessService', () => {
         .mockReturnValueOnce(query([currentSeason]))
         .mockReturnValueOnce(
           query([
-            { userId: 'admin-1', seasonId: 4, role: 'team_admin', state: 'active', banned: false },
+            {
+              userId: 'admin-1',
+              seasonId: 4,
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: true,
+            },
             { userId: 'member-2', seasonId: 4, role: 'student', state: 'active', banned: true },
           ]),
         ),
@@ -102,9 +111,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: revokeSessions })),
       insert: vi.fn(() => ({ values: insertedAudit.mockImplementation(values) })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
 
     await expect(
       makeAuthorizedService().suspend('admin-1', 'member-2', 'No longer on the team'),
@@ -125,6 +132,28 @@ describe('AccessService', () => {
     );
   });
 
+  it('does not count an unapproved Team Admin as a remaining login', async () => {
+    const tx = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce(query([currentSeason]))
+        .mockReturnValueOnce(
+          query([
+            {
+              userId: 'admin-2',
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: false,
+            },
+          ]),
+        ),
+    };
+    await expect(
+      makeService().assertEffectiveAdminRemains(tx as never, new Date('2026-08-01T12:00:00Z')),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
   it('rejects suspension that would leave no effective Team Admin', async () => {
     const tx = {
       execute: vi.fn().mockResolvedValue(undefined),
@@ -143,9 +172,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       insert: vi.fn(),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'admin-1')).rejects.toBeInstanceOf(
       ConflictException,
     );
@@ -164,7 +191,14 @@ describe('AccessService', () => {
         .mockReturnValueOnce(query([]))
         .mockReturnValueOnce(
           query([
-            { userId: 'admin-1', seasonId: 3, role: 'team_admin', state: 'active', banned: false },
+            {
+              userId: 'admin-1',
+              seasonId: 3,
+              role: 'team_admin',
+              state: 'active',
+              banned: false,
+              admitted: true,
+            },
           ]),
         ),
       update: vi.fn(() => ({
@@ -173,9 +207,7 @@ describe('AccessService', () => {
       delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
       insert: vi.fn(() => ({ values })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'member-2')).resolves.toBeUndefined();
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ action: 'account_suspended' }));
   });
@@ -188,9 +220,7 @@ describe('AccessService', () => {
       delete: vi.fn(),
       insert: vi.fn(),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().suspend('admin-1', 'missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
@@ -206,9 +236,7 @@ describe('AccessService', () => {
       })),
       insert: vi.fn(() => ({ values })),
     };
-    database.db.transaction.mockImplementation(async (callback: (tx: typeof tx) => unknown) =>
-      callback(tx),
-    );
+    mockTransaction(tx);
     await expect(makeAuthorizedService().restore('admin-1', 'member-2')).resolves.toBeUndefined();
     expect(tx.update).toHaveBeenCalledOnce();
     expect(values).toHaveBeenCalledWith(

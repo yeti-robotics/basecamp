@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import type { SettingsChange } from '@repo/contracts/forms';
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
@@ -13,14 +13,9 @@ import {
   seasons,
   user,
 } from '../database/schema/index.js';
-import { ensureDefaultSet, loadRules, type Rule } from './requirements.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
+import { ensureDefaultSet, loadRules } from './requirements.js';
 import { localDateInTimeZone } from './season-timezone.js';
-
-interface SettingsChange {
-  seasonId: number;
-  originalRules: Rule[];
-  rules: Rule[];
-}
 
 interface OverrideDecision {
   seasonId: number;
@@ -33,7 +28,7 @@ interface OverrideDecision {
 export class EligibilityService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly access: AccessService,
   ) {}
 
@@ -117,7 +112,7 @@ export class EligibilityService {
     id?: number,
     currentOnly = id === undefined,
   ) {
-    const today = localDateInTimeZone(now, this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC');
+    const today = localDateInTimeZone(now, await this.zones.get(db));
     const [season] = await db
       .select()
       .from(seasons)

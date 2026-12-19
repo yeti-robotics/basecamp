@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../access/access.service.js';
+import { SeasonAuthorizationService } from './season-authorization.service.js';
 import { SeasonsService } from './seasons.service.js';
 
 function query(rows: unknown[]) {
@@ -18,7 +18,7 @@ function query(rows: unknown[]) {
 }
 
 const database = { transaction: vi.fn(), select: vi.fn() };
-const authorization = { accessFor: vi.fn() };
+const authorization = { accessFor: vi.fn(), resolveAccess: vi.fn() };
 const bootstrap = { bootstrapDiscordIdForUser: vi.fn(), completeFirstSeasonInTransaction: vi.fn() };
 const season = {
   id: 4,
@@ -32,7 +32,7 @@ const access = { assertTeamAdmin: vi.fn(), assertEffectiveAdminRemains: vi.fn() 
 function makeService(adminAccess = access as unknown as AccessService) {
   return new SeasonsService(
     { db: database } as never,
-    new ConfigService({ BASECAMP_TIME_ZONE: 'America/New_York' }),
+    { get: async () => 'America/New_York' },
     authorization as never,
     bootstrap as never,
     adminAccess,
@@ -66,10 +66,23 @@ describe('SeasonsService', () => {
     authorization.accessFor.mockResolvedValue(
       new Set(['roster.view', 'season.view', 'team.manage']),
     );
-    bootstrap.bootstrapDiscordIdForUser.mockResolvedValue(null);
+    authorization.resolveAccess.mockImplementation(async () => ({
+      permissions: await authorization.accessFor(),
+      bootstrapDiscordId: null,
+    }));
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it('derives the period, selection and suggested dates from the authorized season list', async () => {
+    database.select.mockReturnValue(query([season]));
+    expect(await makeService().viewFor('admin')).toMatchObject({
+      seasons: [{ ...season, period: 'current' }],
+      currentSeasonId: season.id,
+      suggestedDates: { startsOn: '2028-05-15', endsOn: '2029-05-14' },
+    });
+    expect(database.select).toHaveBeenCalledOnce();
+  });
 
   it('rejects invalid date ranges before opening a transaction', async () => {
     const service = makeService();
@@ -131,11 +144,25 @@ describe('SeasonsService', () => {
 
   it('allows an authorized first-admin bootstrap to create the season in the same transaction', async () => {
     const { tx } = transaction([]);
-    authorization.accessFor.mockResolvedValue(new Set(['season.bootstrap']));
-    bootstrap.bootstrapDiscordIdForUser.mockResolvedValue('123456789012345678');
+    database.select.mockReturnValueOnce(query([]));
+    bootstrap.bootstrapDiscordIdForUser
+      .mockResolvedValueOnce('123456789012345678')
+      .mockResolvedValue(null);
+    const realAuthorization = new SeasonAuthorizationService(
+      { db: database } as never,
+      bootstrap as never,
+      { get: async () => 'UTC' },
+    );
+    authorization.resolveAccess.mockImplementation(
+      realAuthorization.resolveAccess.bind(realAuthorization),
+    );
     await makeService().create(
       { startsOn: season.startsOn, endsOn: season.endsOn },
       'bootstrap-user',
+    );
+    expect(bootstrap.bootstrapDiscordIdForUser).toHaveBeenCalledExactlyOnceWith(
+      'bootstrap-user',
+      'seasons',
     );
     expect(bootstrap.completeFirstSeasonInTransaction).toHaveBeenCalledWith(
       tx,
@@ -147,9 +174,15 @@ describe('SeasonsService', () => {
 
   it('keeps prior admin access when an adjacent season becomes current before anyone joins', async () => {
     const previous = { ...season, id: 3, startsOn: '2026-05-15', endsOn: '2027-05-14' };
-    const admin = { userId: 'admin', role: 'team_admin', state: 'active', banned: false };
+    const admin = {
+      userId: 'admin',
+      role: 'team_admin',
+      state: 'active',
+      banned: false,
+      admitted: true,
+    };
     const { tx } = transaction();
-    const adminAccess = new AccessService({ db: database } as never, new ConfigService());
+    const adminAccess = new AccessService({ db: database } as never, { get: async () => 'UTC' });
     tx.select
       .mockReturnValueOnce(query([{ banned: false }]))
       .mockReturnValueOnce(query([previous]))
@@ -167,9 +200,15 @@ describe('SeasonsService', () => {
     async (action) => {
       const previous = { ...season, id: 3, startsOn: '2026-05-15', endsOn: '2027-05-13' };
       const emptySeason = { ...season, startsOn: '2027-05-14', endsOn: '2027-05-14' };
-      const admin = { userId: 'admin', role: 'team_admin', state: 'active', banned: false };
+      const admin = {
+        userId: 'admin',
+        role: 'team_admin',
+        state: 'active',
+        banned: false,
+        admitted: true,
+      };
       const { tx, returning } = transaction([], emptySeason);
-      const adminAccess = new AccessService({ db: database } as never, new ConfigService());
+      const adminAccess = new AccessService({ db: database } as never, { get: async () => 'UTC' });
       tx.select
         .mockReturnValueOnce(query([{ banned: false }]))
         .mockReturnValueOnce(query([previous]))

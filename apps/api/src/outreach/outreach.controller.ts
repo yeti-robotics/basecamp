@@ -10,9 +10,10 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common';
+import type { OpportunityInput } from '@repo/contracts/outreach';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
-import { type OpportunityInput, OutreachService } from './outreach.service.js';
+import { OutreachService } from './outreach.service.js';
 import type { CreditInput } from './outreach-credit.js';
 
 @Controller('api/outreach')

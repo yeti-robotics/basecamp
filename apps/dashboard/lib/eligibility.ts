@@ -1,19 +1,6 @@
-export type Rule = {
-  metric: 'outreach' | 'attendance';
-  audience: 'rookie' | 'veteran' | 'member' | 'leadership';
-  operator: 'gte';
-  threshold: number;
-  enabled: boolean;
-};
+import type { Eligibility } from '@repo/contracts/attendance';
 
-export type Eligibility = {
-  eligible: boolean;
-  calculatedEligible: boolean;
-  override: boolean | null;
-  results: (Rule & { actual: number; met: boolean })[];
-};
-
-export type RosterEligibility = Eligibility & { noMeetings: boolean };
+export type { Eligibility, RosterEligibility, Rule } from '@repo/contracts/attendance';
 
 // A near miss must never round up to the minimum on either dashboard.
 export function displayActual({ actual, met, threshold }: Eligibility['results'][number]): number {

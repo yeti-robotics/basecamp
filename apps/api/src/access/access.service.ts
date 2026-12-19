@@ -5,11 +5,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, session, user } from '../database/schema/auth.js';
-import { rosterAudit, season_memberships } from '../database/schema/index.js';
+import {
+  admissionApprovals,
+  admissionSettings,
+  rosterAudit,
+  season_memberships,
+} from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
 import {
   authorizationSeasonIds,
   effectiveSeasonMembership,
@@ -23,7 +28,7 @@ type AccessTransaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'del
 export class AccessService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
   ) {}
 
   async isSuspended(userId: string): Promise<boolean> {
@@ -126,7 +131,7 @@ export class AccessService {
       throw new ForbiddenException('An active Team Admin account is required');
     }
 
-    const seasonIds = await authorizationSeasonIds(tx, this.timeZone(), now);
+    const seasonIds = await authorizationSeasonIds(tx, await this.zones.get(tx), now);
     const membership = await effectiveSeasonMembership(tx, userId, seasonIds);
     if (!seasonPermissions(membership).has('team.manage')) {
       throw new ForbiddenException('An active Team Admin assignment is required');
@@ -134,7 +139,11 @@ export class AccessService {
   }
 
   private async effectiveAdminCount(tx: AccessTransaction, now: Date): Promise<number> {
-    const { primaryId, fallbackId } = await authorizationSeasonIds(tx, this.timeZone(), now);
+    const { primaryId, fallbackId } = await authorizationSeasonIds(
+      tx,
+      await this.zones.get(tx),
+      now,
+    );
     if (primaryId === undefined) return 0;
 
     const membershipsIn = (seasonId: number) =>
@@ -144,6 +153,13 @@ export class AccessService {
           role: season_memberships.role,
           state: season_memberships.state,
           banned: user.banned,
+          // Keep unapproved rows in the result so they still shadow prior assignments.
+          admitted: sql<boolean>`exists (
+            select 1 from ${admissionApprovals}
+            inner join ${admissionSettings} on ${admissionSettings.policy} = ${admissionApprovals.policy}
+            inner join ${account} on ${account.userId} = ${admissionApprovals.userId}
+            where ${admissionApprovals.userId} = ${user.id} and ${account.providerId} = 'discord'
+          )`,
         })
         .from(season_memberships)
         .innerJoin(user, eq(season_memberships.user_id, user.id))
@@ -156,15 +172,12 @@ export class AccessService {
       ...primaryRows,
       ...fallbackRows.filter((row) => !currentUsers.has(row.userId)),
     ];
-    return effectiveRows.filter((row) => !row.banned && seasonPermissions(row).has('team.manage'))
-      .length;
+    return effectiveRows.filter(
+      (row) => row.admitted && !row.banned && seasonPermissions(row).has('team.manage'),
+    ).length;
   }
 
   private rosterLock() {
     return authorizationLock();
-  }
-
-  private timeZone(): string {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
   }
 }

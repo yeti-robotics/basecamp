@@ -1,0 +1,62 @@
+# Run setup.yaml first. This stack requires its initialized postgres_data volume.
+services:
+  postgres:
+    container_name: basecamp-postgres
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: basecamp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a hexadecimal database password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Use the service address so PostgreSQL requires password authentication.
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$${POSTGRES_PASSWORD}" psql -X -w -h postgres -U basecamp -d basecamp -c 'SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    container_name: basecamp-api
+    image: ghcr.io/yeti-robotics/basecamp-api:${BASECAMP_VERSION:?Set the GitHub release tag}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://basecamp:${POSTGRES_PASSWORD}@postgres:5432/basecamp
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set the public dashboard origin}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Generate an authentication secret}
+      BASECAMP_ENCRYPTION_KEY: ${BASECAMP_ENCRYPTION_KEY:?Generate a 32-byte base64 key}
+      ATTENDANCE_TRUSTED_PROXY: ${ATTENDANCE_TRUSTED_PROXY:-}
+      BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS: ${BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6
+
+  dashboard:
+    container_name: basecamp-dashboard
+    image: ghcr.io/yeti-robotics/basecamp-webapp:${BASECAMP_VERSION:?Set the GitHub release tag}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/auth').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+volumes:
+  postgres_data:

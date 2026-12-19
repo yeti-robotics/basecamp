@@ -1,5 +1,6 @@
 'use client';
 
+import type { OpportunityPanels } from '@repo/contracts/outreach';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { outreachRequest } from '@/lib/outreach';
 import { useViewerKey } from '@/lib/queries';
@@ -9,16 +10,16 @@ function opportunityKey(viewer: readonly string[], id: number) {
   return [...viewer, 'outreach', id] as const;
 }
 
-export function useOpportunityPanel<T>(
+export function useOpportunityPanel<K extends keyof OpportunityPanels>(
   id: number,
-  panel: 'participants' | 'eligible-participants' | 'swap-candidates' | 'roll',
+  panel: K,
   enabled = true,
 ) {
   const viewer = useViewerKey();
   return useQuery({
     queryKey:
       panel === 'swap-candidates' ? [...viewer, panel, id] : [...opportunityKey(viewer, id), panel],
-    queryFn: ({ signal }) => outreachRequest<T>(`/${id}/${panel}`, { signal }),
+    queryFn: ({ signal }) => outreachRequest<OpportunityPanels[K]>(`/${id}/${panel}`, { signal }),
     enabled,
     retry: false,
     // Never replace a roll draft on focus or reconnect. Re-read on open and after saves.

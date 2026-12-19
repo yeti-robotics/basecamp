@@ -1,26 +1,26 @@
 'use client';
 
+import { useForm, useStore } from '@tanstack/react-form';
+import { useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useActionState, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
 import { formatDateOnly } from '@/lib/dates';
 import type { Rule } from '@/lib/eligibility';
-import type { Season } from '@/lib/seasons';
-import { useServerMutation } from '@/lib/use-server-mutation';
+import { useViewerKey } from '@/lib/queries';
+import type { Season, SeasonView } from '@/lib/seasons';
+import { runAction } from '@/lib/use-server-mutation';
+import { saveSeason } from './actions';
 import { CompetitionRequirements } from './CompetitionRequirements';
 
-type SeasonManagerProps = {
-  seasons: Season[];
-  currentSeasonId: number | null;
-  canManage: boolean;
-  canBootstrap: boolean;
-  suggestedDates: { startsOn: string; endsOn: string };
-  refresh?: () => void;
+type SeasonManagerProps = Pick<
+  SeasonView,
+  'seasons' | 'currentSeasonId' | 'canManage' | 'canBootstrap' | 'suggestedDates'
+> & {
   requirements?: { seasonId: number; rules: Rule[] | null };
 };
 
@@ -30,10 +30,10 @@ export function SeasonManager({
   canManage,
   canBootstrap,
   suggestedDates,
-  refresh,
   requirements,
 }: SeasonManagerProps) {
-  const router = useRouter();
+  const viewer = useViewerKey();
+  const client = useQueryClient();
   const [editor, setEditor] = useState<Season | 'new' | null>(null);
   const canCreate = canManage || canBootstrap;
   const empty = seasons.length === 0;
@@ -43,8 +43,7 @@ export function SeasonManager({
   }
   function saved() {
     close();
-    refresh?.();
-    router.refresh();
+    void client.invalidateQueries({ queryKey: viewer });
   }
   return (
     <main id="main-content" tabIndex={-1} className="dashboard-page">
@@ -86,7 +85,7 @@ export function SeasonManager({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <h2 className="font-semibold wrap-anywhere">{season.name}</h2>
                     <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${season.id === currentSeasonId ? 'bg-yeti-blue/15 text-yeti-blue' : 'bg-muted text-muted-foreground'}`}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${season.id === currentSeasonId ? 'bg-brand/15 text-brand' : 'bg-muted text-muted-foreground'}`}
                     >
                       {season.period === 'past'
                         ? 'Past season'
@@ -148,43 +147,20 @@ function SeasonForm({
   onSaved: () => void;
   onCancel?: () => void;
 }) {
-  const [startsOn, setStartsOn] = useState(season?.startsOn ?? suggestedDates.startsOn);
-  const [endsOn, setEndsOn] = useState(season?.endsOn ?? suggestedDates.endsOn);
-  const [message, setMessage] = useState('');
-  const { mutate, isPending: pending } = useServerMutation({
-    mutationFn: persist,
-    invalidate: [],
-    onSuccess: onSaved,
-    onError: (error) => setMessage(error.message),
+  const form = useForm({
+    defaultValues: {
+      startsOn: season?.startsOn ?? suggestedDates.startsOn,
+      endsOn: season?.endsOn ?? suggestedDates.endsOn,
+    },
   });
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    setMessage('');
-    if (!startsOn || !endsOn) {
-      setMessage('Start and end dates are required.');
-      return;
-    }
-    mutate();
-  }
-
-  async function persist() {
-    const response = await fetch(season ? `/api/seasons/${season.id}` : '/api/seasons', {
-      method: season ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ startsOn, endsOn }),
-    }).catch(() => {
-      throw new Error('Could not save the season. Check your connection and try again.');
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new Error(
-        typeof body?.message === 'string' ? body.message : 'Season could not be saved.',
-      );
-    }
-  }
+  const { startsOn, endsOn } = useStore(form.store, (state) => state.values);
+  const [error, submit, pending] = useActionState(async (_: string | null, data: FormData) => {
+    const message = await runAction(saveSeason(season?.id ?? null, data));
+    if (!message) onSaved();
+    return message;
+  }, null);
   return (
-    <form onSubmit={submit} className="p-5">
+    <form className="p-5" action={submit}>
       <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:grid-cols-2">
         <h2 className="font-semibold sm:col-span-2">{season ? 'Edit season' : 'Add a season'}</h2>
         <output className="text-sm text-muted-foreground sm:col-span-2">
@@ -204,25 +180,27 @@ function SeasonForm({
           Start date
           <DatePicker
             id="season-start-date"
+            name="startsOn"
             label="Start date"
             required
             value={startsOn}
-            onValueChange={setStartsOn}
+            onValueChange={(value) => form.setFieldValue('startsOn', value)}
           />
         </Label>
         <Label htmlFor="season-end-date" className="grid gap-2">
           End date
           <DatePicker
             id="season-end-date"
+            name="endsOn"
             label="End date"
             required
             value={endsOn}
-            onValueChange={setEndsOn}
+            onValueChange={(value) => form.setFieldValue('endsOn', value)}
           />
         </Label>
-        {message && (
+        {error && (
           <p role="alert" className="text-sm text-destructive sm:col-span-2">
-            {message}
+            {error}
           </p>
         )}
         <div className="flex flex-row-reverse gap-3 sm:col-span-2">

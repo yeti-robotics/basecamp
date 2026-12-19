@@ -1,5 +1,5 @@
 import { ChevronDown, Download, Search, X } from 'lucide-react';
-import { useRef, useSyncExternalStore } from 'react';
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -10,7 +10,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { defaultRosterFilters, type RosterFilters, roleLabels } from './roster-utils';
+import { useHydrated } from '@/hooks/use-hydrated';
+import {
+  defaultRosterFilters,
+  experienceLabels,
+  type RosterFilters,
+  roleLabels,
+} from './roster-utils';
 
 function FilterSelect({
   label,
@@ -41,8 +47,6 @@ function FilterSelect({
   );
 }
 
-const subscribe = () => () => {};
-
 export function RosterToolbar({
   filters,
   onChange,
@@ -59,11 +63,7 @@ export function RosterToolbar({
   onExport?: () => void;
 }) {
   // Typing before hydration would leave the visible query out of sync with the filters.
-  const ready = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
+  const ready = useHydrated();
   const searchRef = useRef<HTMLInputElement>(null);
   const filterCount = [filters.role, filters.experience, filters.status, filters.account].filter(
     (v) => v !== 'all',
@@ -81,8 +81,7 @@ export function RosterToolbar({
         value={filters.experience ?? 'none'}
         options={{
           all: 'All experience',
-          rookie: 'Rookie',
-          veteran: 'Veteran',
+          ...experienceLabels,
           none: 'Not applicable',
         }}
         onChange={(experience) =>
@@ -187,7 +186,7 @@ export function RosterToolbar({
         <Button
           variant="link"
           size="xs"
-          className="text-yeti-blue"
+          className="text-brand"
           onClick={() => onChange(defaultRosterFilters)}
         >
           Reset filters

@@ -4,9 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceRecordsController } from './attendance-records.controller.js';
 
 // Mock the service so controller tests do not require a database.
+const reads = { list: vi.fn(), exportRecords: vi.fn() };
 const records = {
-  list: vi.fn(),
-  exportRecords: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   history: vi.fn(),
@@ -24,7 +23,7 @@ const record = {
 };
 
 function makeController() {
-  return new AttendanceRecordsController(records as never);
+  return new AttendanceRecordsController(records as never, reads as never);
 }
 
 describe('AttendanceRecordsController', () => {
@@ -34,7 +33,7 @@ describe('AttendanceRecordsController', () => {
 
   it('passes the signed-in mentor and filters into the record list', async () => {
     const result = { records: [record], truncated: false };
-    records.list.mockResolvedValue(result);
+    reads.list.mockResolvedValue(result);
 
     await expect(
       makeController().list(session, {
@@ -43,7 +42,7 @@ describe('AttendanceRecordsController', () => {
       }),
     ).resolves.toEqual(result);
 
-    expect(records.list).toHaveBeenCalledWith('mentor-1', {
+    expect(reads.list).toHaveBeenCalledWith('mentor-1', {
       q: 'ada',
       status: 'excused',
     });
@@ -58,26 +57,26 @@ describe('AttendanceRecordsController', () => {
         status: 'excused',
       };
 
-      records.exportRecords.mockResolvedValue([record]);
+      reads.exportRecords.mockResolvedValue([record]);
 
       await expect(makeController().exportRecords(session, filter)).resolves.toEqual([record]);
 
-      expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', filter);
+      expect(reads.exportRecords).toHaveBeenCalledWith('mentor-1', filter);
 
-      expect(records.exportRecords).toHaveBeenCalledTimes(1);
-      expect(records.list).not.toHaveBeenCalled();
+      expect(reads.exportRecords).toHaveBeenCalledTimes(1);
+      expect(reads.list).not.toHaveBeenCalled();
     });
 
     it('supports exporting without filters', async () => {
-      records.exportRecords.mockResolvedValue([record]);
+      reads.exportRecords.mockResolvedValue([record]);
 
       await expect(makeController().exportRecords(session, {})).resolves.toEqual([record]);
 
-      expect(records.exportRecords).toHaveBeenCalledWith('mentor-1', {});
+      expect(reads.exportRecords).toHaveBeenCalledWith('mentor-1', {});
     });
 
     it('returns an empty array when no records match', async () => {
-      records.exportRecords.mockResolvedValue([]);
+      reads.exportRecords.mockResolvedValue([]);
 
       await expect(
         makeController().exportRecords(session, {
@@ -89,7 +88,7 @@ describe('AttendanceRecordsController', () => {
     it('propagates service authorization errors', async () => {
       const studentSession = { user: { id: 'student-1' }, session: {} } as UserSession;
 
-      records.exportRecords.mockRejectedValue(
+      reads.exportRecords.mockRejectedValue(
         new ForbiddenException('Only active mentors and Team Admins can manage attendance'),
       );
 
@@ -97,11 +96,11 @@ describe('AttendanceRecordsController', () => {
         ForbiddenException,
       );
 
-      expect(records.exportRecords).toHaveBeenCalledWith('student-1', {});
+      expect(reads.exportRecords).toHaveBeenCalledWith('student-1', {});
     });
 
     it('propagates errors when an export exceeds the supported limit', async () => {
-      records.exportRecords.mockRejectedValue(
+      reads.exportRecords.mockRejectedValue(
         new BadRequestException('Too many records to export. Narrow the date range and try again.'),
       );
 
@@ -111,9 +110,7 @@ describe('AttendanceRecordsController', () => {
     });
 
     it('propagates invalid filter errors from the service', async () => {
-      records.exportRecords.mockRejectedValue(
-        new BadRequestException('To must be on or after From'),
-      );
+      reads.exportRecords.mockRejectedValue(new BadRequestException('To must be on or after From'));
 
       await expect(
         makeController().exportRecords(session, {

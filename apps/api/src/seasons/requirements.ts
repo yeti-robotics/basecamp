@@ -1,3 +1,4 @@
+import { defaultRules, type Rule } from '@repo/contracts/forms';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import type { AppDatabase } from '../database/database.service.js';
 import {
@@ -7,14 +8,7 @@ import {
   seasons,
 } from '../database/schema/index.js';
 
-export type Rule = Omit<typeof requirementRules.$inferSelect, 'id' | 'set_id'>;
-
-export const defaultRules: Rule[] = [
-  { metric: 'outreach', audience: 'rookie', operator: 'gte', threshold: 50, enabled: true },
-  { metric: 'outreach', audience: 'veteran', operator: 'gte', threshold: 100, enabled: true },
-  { metric: 'attendance', audience: 'member', operator: 'gte', threshold: 75, enabled: true },
-  { metric: 'attendance', audience: 'leadership', operator: 'gte', threshold: 85, enabled: true },
-];
+export { defaultRules, type Rule } from '@repo/contracts/forms';
 
 type Writer = Pick<AppDatabase, 'select' | 'insert'>;
 

@@ -1,16 +1,11 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { reviewAbsence } from '@/app/my-attendance/actions';
 import { Button } from '@/components/ui/button';
-import { type AbsenceDecision, saveAbsence } from '@/lib/absence-requests';
-import { useServerMutation } from '@/lib/use-server-mutation';
+import { useActionMutation } from '@/lib/use-server-mutation';
 
 export function ReviewAbsence({ id }: { id: number }) {
-  const router = useRouter();
-  const review = useServerMutation({
-    mutationFn: (decision: AbsenceDecision) => saveAbsence(`/${id}`, 'PATCH', { decision }),
-    onSuccess: () => router.refresh(),
-  });
+  const review = useActionMutation(reviewAbsence.bind(null, id));
   const { error, mutate: decide } = review;
   const busy = review.isPending || (review.isSuccess && !error);
 

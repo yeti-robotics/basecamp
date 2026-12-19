@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Display } from './Display';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const { setCookie, deleteCookie } = vi.hoisted(() => ({
   setCookie: vi.fn(),
@@ -18,6 +20,8 @@ describe('facility display page', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    deleteCookie.mockReset();
+    setCookie.mockReset();
     vi.restoreAllMocks();
   });
 
@@ -78,7 +82,9 @@ describe('facility display page', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
-    expect(await screen.findByRole('button', { name: 'Unlock display' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unlock display' })).toBeEnabled(),
+    );
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
     expect(setCookie).toHaveBeenCalledWith(
       'attendance_display',
@@ -126,32 +132,35 @@ describe('facility display page', () => {
     expect(await screen.findByText('0489')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
 
-    expect(await screen.findByRole('button', { name: 'Retry log out' })).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: 'Retry log out' });
     expect(screen.queryByText('0489')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry log out' }));
-    expect(await screen.findByRole('button', { name: 'Unlock display' })).toBeInTheDocument();
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument(),
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(retry);
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unlock display' })).toBeEnabled(),
     );
+    expect(deleteCookie).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Retry log out' })).not.toBeInTheDocument();
   });
-});
 
-it('aborts a pending seed when locking even if logout fails', async () => {
-  const fetch = vi.fn().mockReturnValue(new Promise(() => {}));
-  globalThis.fetch = fetch;
-  deleteCookie.mockImplementationOnce(() => {
-    throw new Error('Cookie failure');
+  it('aborts a pending seed when locking even if logout fails', async () => {
+    const fetch = vi.fn().mockReturnValue(new Promise(() => {}));
+    globalThis.fetch = fetch;
+    deleteCookie.mockImplementationOnce(() => {
+      throw new Error('Cookie failure');
+    });
+    render(<Display authenticated />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
+    expect(await screen.findByRole('button', { name: 'Retry log out' })).toBeVisible();
+    expect(fetch.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
-  render(<Display authenticated />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
-  expect(await screen.findByRole('button', { name: 'Retry log out' })).toBeVisible();
-  expect(fetch.mock.calls[0]?.[1].signal.aborted).toBe(true);
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
 
-it('locks an expired display without retrying the seed', async () => {
-  globalThis.fetch = vi.fn().mockResolvedValue({ status: 401 });
-  render(<Display authenticated />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Display session expired');
-  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  it('locks an expired display without retrying the seed', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ status: 401 });
+    render(<Display authenticated />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Display session expired');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
 });

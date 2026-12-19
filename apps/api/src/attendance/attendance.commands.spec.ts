@@ -13,6 +13,13 @@ import {
 const discordId = '123456789012345678';
 const targetId = '987654321098765432';
 const userId = 'member-1';
+const guildId = '100000000000000001';
+const query = {
+  from: () => query,
+  where: () => query,
+  limit: async () => [{ guildId, policy: 'guild' }],
+};
+const database = { db: { select: () => query } };
 
 const service = {
   signInWithCode: vi.fn(),
@@ -32,7 +39,8 @@ function makeInteraction() {
   };
 
   return {
-    user: { id: discordId },
+    user: { id: discordId, username: 'tester', globalName: 'Test Member' },
+    guildId,
     channel,
     deferReply: vi.fn().mockResolvedValue(undefined),
     editReply: vi.fn().mockResolvedValue(undefined),
@@ -88,17 +96,88 @@ beforeEach(() => {
 });
 
 describe('member attendance commands', () => {
-  const commands = new AttendanceCommands(service as never, overviewService as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
+
+  it('rejects attendance writes from another guild before checking a code', async () => {
+    const interaction = { ...makeInteraction(), guildId: '999999999999999999' };
+
+    await commands.SigninCommand([interaction] as never, { code: '0042' });
+
+    expect(service.signInWithCode).not.toHaveBeenCalled();
+    expect(interaction.deferReply).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith({
+      content: 'Use attendance commands in the configured team Discord server.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  });
+
+  it('rejects mentor attendance writes from a direct message', async () => {
+    const interaction = { ...makeInteraction(), guildId: null };
+
+    await commands.MentorSigninCommand(
+      [interaction] as never,
+      {
+        user: { id: targetId, username: 'Member' },
+      } as never,
+    );
+
+    expect(service.signInForMember).not.toHaveBeenCalled();
+    expect(interaction.channel.send).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith({
+      content: 'Use attendance commands in the configured team Discord server.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  });
+
+  it.each([
+    [{ nickname: 'Team Nickname' }, 'Global', 'Team Nickname'],
+    [{ nick: 'Raw Nickname' }, 'Global', 'Raw Nickname'],
+    [{ nickname: null }, 'Global', 'Global'],
+    [{ nick: '  ' }, 'Global', 'Global'],
+    [null, null, 'tester'],
+  ] as const)(
+    'selects the first check-in name for member %j and global name %s',
+    async (member, globalName, name) => {
+      const base = makeInteraction();
+      const interaction = { ...base, member, user: { ...base.user, globalName } };
+      service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+      await commands.SigninCommand([interaction] as never, { code: '0042' });
+      expect(service.signInWithCode).toHaveBeenCalledWith(
+        { discordId, name, guildId: interaction.guildId },
+        '0042',
+      );
+    },
+  );
+
+  it('confirms account creation using the command guild without a member object', async () => {
+    const interaction = makeInteraction();
+    service.signInWithCode.mockReturnValue(okAsync({ created: true }));
+    await commands.SigninCommand([interaction] as never, { code: '0042' });
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      expect.stringContaining('Basecamp account is ready'),
+    );
+  });
 
   it('signs in the Discord actor with the zero-padded display code and replies privately', async () => {
     const interaction = makeInteraction();
-    service.signInWithCode.mockReturnValue(okAsync(undefined));
+    service.signInWithCode.mockReturnValue(okAsync({ created: false }));
 
     await commands.SigninCommand([interaction] as never, {
       code: '0042',
     });
 
-    expect(service.signInWithCode).toHaveBeenCalledWith(discordId, '0042');
+    expect(service.signInWithCode).toHaveBeenCalledWith(
+      { discordId, name: 'Test Member', guildId: interaction.guildId },
+      '0042',
+    );
     expect(interaction.deferReply).toHaveBeenCalledWith({
       flags: [MessageFlags.Ephemeral],
     });
@@ -147,9 +226,10 @@ describe('member attendance commands', () => {
     expect(interaction.deferReply).toHaveBeenCalledWith({
       flags: [MessageFlags.Ephemeral],
     });
-    expect(interaction.channel.send).toHaveBeenCalledWith(
-      `<@${targetId}> has been signed in by <@${discordId}>.`,
-    );
+    expect(interaction.channel.send).toHaveBeenCalledWith({
+      content: `<@${targetId}> has been signed in by <@${discordId}>.`,
+      allowedMentions: { parse: [], users: [targetId, discordId] },
+    });
     expect(interaction.editReply).toHaveBeenCalledWith('Successfully signed in Member.');
   });
 
@@ -161,9 +241,10 @@ describe('member attendance commands', () => {
     await commands.MentorSignoutCommand([interaction] as never, { user: target } as never);
 
     expect(service.signOutForMember).toHaveBeenCalledWith(discordId, targetId);
-    expect(interaction.channel.send).toHaveBeenCalledWith(
-      `<@${targetId}> has been signed out by <@${discordId}>.`,
-    );
+    expect(interaction.channel.send).toHaveBeenCalledWith({
+      content: `<@${targetId}> has been signed out by <@${discordId}>.`,
+      allowedMentions: { parse: [], users: [targetId, discordId] },
+    });
     expect(interaction.editReply).toHaveBeenCalledWith('Successfully signed out Member.');
   });
 
@@ -222,7 +303,11 @@ describe('member attendance commands', () => {
 });
 
 describe('/attendance command', () => {
-  const commands = new AttendanceCommands(service as never, overviewService as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
 
   it('retrieves attendance using the linked Discord identity', async () => {
     const interaction = makeInteraction();
@@ -375,7 +460,11 @@ describe('/attendance command', () => {
 });
 
 describe('/attendance-leaderboard command', () => {
-  const commands = new AttendanceCommands(service as never, overviewService as never);
+  const commands = new AttendanceCommands(
+    service as never,
+    overviewService as never,
+    database as never,
+  );
 
   it('retrieves current-season rankings for the invoking Discord user', async () => {
     const interaction = makeInteraction();

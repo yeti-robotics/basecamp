@@ -1,23 +1,15 @@
 'use client';
 
+import { Command } from 'cmdk';
 import { cn } from 'cn';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-export type ComboboxOption = {
+type ComboboxOption = {
   value: string;
   label: string;
-  disabled?: boolean;
 };
 
 function Combobox({
@@ -25,19 +17,17 @@ function Combobox({
   value,
   onValueChange,
   placeholder,
-  searchPlaceholder = 'Search…',
-  emptyMessage = 'No results found.',
-  disabled,
+  searchPlaceholder,
+  emptyMessage,
   id,
 }: {
   options: ComboboxOption[];
   value: string;
   onValueChange: (value: string) => void;
   placeholder: string;
-  searchPlaceholder?: string;
-  emptyMessage?: string;
-  disabled?: boolean;
-  id?: string;
+  searchPlaceholder: string;
+  emptyMessage: string;
+  id: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
@@ -51,7 +41,6 @@ function Combobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          disabled={disabled}
           className="w-full justify-between font-normal"
         >
           <span className={cn('truncate', !selected && 'text-muted-foreground')}>
@@ -61,16 +50,41 @@ function Combobox({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-        <Command label={searchPlaceholder}>
-          <CommandInput placeholder={searchPlaceholder} />
-          <CommandList>
-            <CommandEmpty>{emptyMessage}</CommandEmpty>
-            <CommandGroup>
+        <Command
+          label={searchPlaceholder}
+          data-slot="command"
+          className="flex h-full w-full flex-col overflow-hidden bg-popover text-popover-foreground"
+        >
+          <div
+            className="flex items-center border-b px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring"
+            cmdk-input-wrapper=""
+          >
+            <Command.Input
+              data-slot="command-input"
+              className="flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
+              placeholder={searchPlaceholder}
+            />
+          </div>
+          <Command.List
+            data-slot="command-list"
+            className="max-h-64 overflow-y-auto overscroll-contain overflow-x-hidden p-1"
+          >
+            <Command.Empty
+              data-slot="command-empty"
+              className="py-6 text-center text-sm text-muted-foreground"
+            >
+              {emptyMessage}
+            </Command.Empty>
+            <Command.Group
+              data-slot="command-group"
+              className="overflow-hidden p-1 text-foreground"
+            >
               {options.map((option) => (
-                <CommandItem
+                <Command.Item
+                  data-slot="command-item"
+                  className="relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none aria-selected:bg-brand/15 aria-selected:text-brand"
                   key={option.value}
                   value={`${option.label} ${option.value}`}
-                  disabled={option.disabled}
                   onSelect={() => {
                     onValueChange(option.value);
                     setOpen(false);
@@ -81,10 +95,10 @@ function Combobox({
                     className={cn('size-4', value === option.value ? 'opacity-100' : 'opacity-0')}
                   />
                   <span className="truncate">{option.label}</span>
-                </CommandItem>
+                </Command.Item>
               ))}
-            </CommandGroup>
-          </CommandList>
+            </Command.Group>
+          </Command.List>
         </Command>
       </PopoverContent>
     </Popover>

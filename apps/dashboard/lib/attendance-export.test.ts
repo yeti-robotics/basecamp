@@ -12,6 +12,7 @@ const record: AttendanceRecord = {
   eventName: 'Build meeting',
   category: 'meeting',
   status: 'normal',
+  session: null,
   checkedInAt: '2026-11-05T21:30:00.000Z',
   checkedOutAt: '2026-11-05T23:45:00.000Z',
   hours: 2.25,
@@ -53,6 +54,7 @@ describe('createAttendanceCsv', () => {
       {
         ...record,
         checkedOutAt: null,
+        session: 'active',
         hours: 0,
       },
     ]);
