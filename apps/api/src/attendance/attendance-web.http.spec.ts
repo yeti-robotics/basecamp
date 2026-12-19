@@ -13,7 +13,7 @@ import { AttendanceService } from './attendance.service.js';
 import { AttendanceSettingsService } from './attendance-settings.service.js';
 
 describe('web attendance HTTP routes without the bot module', () => {
-  const settings = { setPassword: vi.fn() };
+  const settings = { setCreditRules: vi.fn(), setPassword: vi.fn() };
   const attendance = {
     signInForWebUser: vi.fn(),
     signOutForWebUser: vi.fn(),
@@ -68,6 +68,33 @@ describe('web attendance HTTP routes without the bot module', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('restricts credit settings to admins and validates durations and percentages', async () => {
+    const rules = { staleMinutes: 180, creditMinutes: 45, meetingPercent: 60 };
+    const put = (cookie = 'admin') =>
+      request(app.getHttpServer())
+        .put('/api/settings/attendance/credit')
+        .set('Cookie', `session=${cookie}`);
+    await put('member').send(rules).expect(403);
+    for (const invalid of [
+      { meetingPercent: 0 },
+      { meetingPercent: 101 },
+      { meetingPercent: 1.5 },
+      { creditMinutes: 181 },
+      { staleMinutes: 0 },
+      { staleMinutes: 1441 },
+      { creditMinutes: -1 },
+    ])
+      await put()
+        .send({ ...rules, ...invalid })
+        .expect(400);
+    expect(settings.setCreditRules).not.toHaveBeenCalled();
+    await put().send(rules).expect(204);
+    expect(settings.setCreditRules).toHaveBeenCalledWith(rules, 'session=admin');
+    await put()
+      .send({ ...rules, meetingPercent: null })
+      .expect(204);
   });
 
   it('limits password updates to admins and validates the password before saving', async () => {

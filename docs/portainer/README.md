@@ -22,7 +22,7 @@ In Portainer select the environment, then **Stacks → Add stack → Web editor*
 | `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` | First admin's numeric Discord user ID |
 | `DASHBOARD_PORT` | Optional host port, default `3000` |
 
-Back up the secrets separately from the database. Leave the Discord client secret out of Portainer. Click **Deploy the stack**. Check that PostgreSQL is healthy and the API container is running. The setup command keeps the API container idle for the next step. There is no public listener yet.
+Back up the secrets separately from the database. Leave the Discord client secret out of Portainer. Click **Deploy the stack**. Check that PostgreSQL is healthy and wait for `Database migrations complete.` in the API container logs. The setup command keeps the API container idle for the next step. There is no public listener yet.
 
 ## 3. Initialize the database and Discord
 
@@ -31,7 +31,6 @@ On the Docker host, replace the two Discord IDs below. Run each command in the s
 ```bash
 SERVER_ID='replace-with-discord-server-id'
 CLIENT_ID='replace-with-discord-client-id'
-docker exec basecamp-api node scripts/migrate.ts
 docker exec basecamp-api node scripts/set-discord-server.ts "$SERVER_ID"
 python3 -c 'import getpass; print(getpass.getpass("Discord client secret: "))' | docker exec -i basecamp-api node scripts/recover-discord-oauth.ts set "$CLIENT_ID"
 ```
@@ -43,7 +42,7 @@ Expect confirmation that Discord OAuth settings were saved. In **Networks**, fin
 Only `setup.yaml` initializes the PostgreSQL roles. Use `run.yaml` with the volume created in step 2. Starting it on an empty volume will fail the database health check.
 
 1. Open **Stacks → basecamp → Editor**. Replace the setup YAML with [run.yaml](run.yaml) in the **same stack**. Keep the environment variables and the existing `postgres_data` volume. Click **Update the stack**.
-2. Wait for PostgreSQL, API and dashboard to become healthy. On the Docker host, check `curl -sSI http://127.0.0.1:3000/auth` using your chosen port. Enable the HTTPS route and check for `X-Robots-Tag: noindex, nofollow` on the public sign-in page.
+2. The API applies pending migrations before listening on every start. Wait for PostgreSQL, API and dashboard to become healthy. On the Docker host, check `curl -sSI http://127.0.0.1:3000/auth` using your chosen port. Enable the HTTPS route and check for `X-Robots-Tag: noindex, nofollow` on the public sign-in page.
 3. Sign in through Discord as the bootstrap user, complete your profile and create the first season under **Seasons**. Verify **Administration → Team time zone**. The default is `America/New_York`.
 4. Clear `BASECAMP_BOOTSTRAP_ADMIN_DISCORD_IDS` and update the stack again. Confirm you can sign in as a Team Admin. Configure the facility display password under **Administration → Attendance settings** if needed. The first password save automatically creates the attendance seed and encrypts it in PostgreSQL with `BASECAMP_ENCRYPTION_KEY`. Verify backups and add a second trusted admin.
 

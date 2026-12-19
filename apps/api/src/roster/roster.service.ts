@@ -1,17 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-  MemberProfile,
-  MembershipCorrection,
-  RosterMember,
-  RosterSeason,
-} from '@repo/contracts/roster';
+import type { MembershipCorrection, RosterMember, RosterSeason } from '@repo/contracts/roster';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
+import type { DiscordActor } from '../auth/discord-attendance.js';
 import { discordSeasonAdmission } from '../auth/discord-season-admission.js';
 import { LinkedDiscordAdmissionService } from '../auth/linked-discord-admission.service.js';
 import { teamSeasonAdmission } from '../auth/team-admission.js';
-import { DatabaseService } from '../database/database.service.js';
+import { type AppDatabase, DatabaseService } from '../database/database.service.js';
 import { account, user } from '../database/schema/auth.js';
 import { seasonRole } from '../database/schema/enums.js';
 import { rosterAudit, season_memberships, seasons } from '../database/schema/index.js';
@@ -24,13 +20,6 @@ const seasonColumns = {
   name: seasons.name,
   startsOn: seasons.starts_on,
   endsOn: seasons.ends_on,
-};
-
-const profileColumns = {
-  name: user.name,
-  preferredName: user.preferredName,
-  firstName: user.firstName,
-  lastName: user.lastName,
 };
 
 function currentSeason(today: string) {
@@ -56,49 +45,25 @@ export class RosterService {
     private readonly access: AccessService,
   ) {}
 
-  async profile(userId: string): Promise<MemberProfile | null> {
-    const [profile] = await this.database.db
-      .select(profileColumns)
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
-    return profile ?? null;
-  }
-
-  async setPreferredName(
+  async ensureCurrentMembership(
     userId: string,
-    first: unknown,
-    last: unknown,
-  ): Promise<MemberProfile | null> {
-    const clean = (value: unknown) =>
-      typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-    const firstName = clean(first);
-    const lastName = clean(last);
-    if (!firstName || !lastName) {
-      throw new BadRequestException('Enter both your first and last name.');
-    }
-    const preferredName = `${firstName} ${lastName}`;
-    if (preferredName.length > 80) {
-      throw new BadRequestException('Use 80 characters or fewer for your full name.');
-    }
-    const [updated] = await this.database.db
-      .update(user)
-      .set({ firstName, lastName, preferredName })
-      .where(eq(user.id, userId))
-      .returning(profileColumns);
-    return updated ?? null;
-  }
-
-  async ensureCurrentMembership(userId: string, now: Date) {
+    now: Date,
+    actor?: DiscordActor,
+    db: Pick<AppDatabase, 'select' | 'transaction'> = this.database.db,
+  ) {
+    const guildAdmission = discordSeasonAdmission(db, {
+      verifyLinked: async (id, discordId, guildId) => {
+        // A fresh Discord interaction can prove membership even before the first OAuth login.
+        if (actor?.discordId === discordId && actor.guildId === guildId) return 'allowed';
+        return this.admission.verifyLinked(id, discordId, guildId);
+      },
+    });
     return ensureSeasonMembership(
-      this.database.db,
-      teamSeasonAdmission(
-        this.database.db,
-        discordSeasonAdmission(this.database.db, this.admission),
-      ),
+      db,
+      teamSeasonAdmission(db, guildAdmission),
       userId,
       now,
-      await this.zones.get(this.database.db),
+      await this.zones.get(db),
     );
   }
 

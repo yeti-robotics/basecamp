@@ -12,6 +12,8 @@ import {
 } from '../database/schema/index.js';
 import { type Attendance, AttendanceSchema } from './attendance.schema.js';
 
+export class MissingDiscordAccount extends Error {}
+
 export function asError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -24,6 +26,7 @@ export type AttendanceCreate = {
 };
 
 export type AttendanceUpdate = {
+  automaticCredit?: boolean;
   checkedInAt?: Date;
   checkedOutAt?: Date | null;
   category?: 'meeting' | 'outreach';
@@ -134,6 +137,7 @@ export class AttendanceRepository {
     requireOpen = false,
   ): Promise<Attendance> {
     const setObject: Partial<typeof attendance.$inferInsert> = {};
+    if (updates.automaticCredit !== undefined) setObject.automatic_credit = updates.automaticCredit;
     if (updates.checkedInAt !== undefined) setObject.checked_in_at = updates.checkedInAt;
     if (updates.checkedOutAt !== undefined) setObject.checked_out_at = updates.checkedOutAt;
     if (updates.category !== undefined) setObject.category = updates.category;
@@ -179,7 +183,7 @@ export class AttendanceRepository {
       asError,
     ).andThen((result) => {
       if (!result.length) {
-        return err(new Error('User not found'));
+        return err(new MissingDiscordAccount('User not found'));
       }
 
       return ok(result[0].userId);

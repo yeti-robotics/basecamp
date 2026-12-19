@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
@@ -50,6 +51,12 @@ export class EventsController {
     @Body() input: EventUpdate,
   ) {
     return this.events.update(id, input, session.user.id);
+  }
+
+  @Delete(':id')
+  @Header('Cache-Control', 'private, no-store')
+  async removeMeeting(@Session() session: UserSession, @Param('id', ParseIntPipe) id: number) {
+    return this.events.removeMeeting(id, session.user.id);
   }
 
   @Post(':id/cancel')

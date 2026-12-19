@@ -239,6 +239,27 @@
       "when": 1797200269337,
       "tag": "0033_duration_credit",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797366993381,
+      "tag": "0034_team_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797370813671,
+      "tag": "0035_branding_bytea",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797457278618,
+      "tag": "0036_attendance_credit_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -7,10 +7,10 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
-  GalleryVerticalEnd,
   HandHeart,
   LayoutDashboard,
   MonitorCog,
+  Palette,
   Plug,
   Search,
   Sheet,
@@ -44,6 +44,7 @@ import type { SessionUser } from '@/lib/auth';
 import type { SeasonView } from '@/lib/seasons';
 import { DiscordIcon } from './auth/components/AuthIcons';
 import { SignOutButton } from './SignOutButton';
+import { ModeSwitch, TeamBrand } from './TeamBrand';
 
 type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
   canManageTeamSettings: boolean;
@@ -111,9 +112,16 @@ const sections: readonly NavSection[] = [
     permission: 'canManage',
     items: [
       {
+        href: '/settings/branding',
+        label: 'Branding',
+        icon: Palette,
+        keywords: ['team branding', 'logo', 'favicon', 'colors', 'theme', 'appearance'],
+        permission: 'canManageTeamSettings',
+      },
+      {
         href: '/settings/time-zone',
-        label: 'Team time zone',
-        keywords: ['calendar', 'time zone'],
+        label: 'Time zone',
+        keywords: ['calendar', 'team time zone'],
         icon: Clock,
         permission: 'canManageTeamSettings',
       },
@@ -398,13 +406,7 @@ function DashboardShell({
             onNavigate={() => setOpenMobile(false)}
             className="mr-12 flex h-12 items-center gap-2.5 rounded-md px-2 hover:bg-sidebar-accent md:mr-0 group-data-[state=collapsed]/sidebar:h-8 group-data-[state=collapsed]/sidebar:justify-center group-data-[state=collapsed]/sidebar:px-0"
           >
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <GalleryVerticalEnd aria-hidden="true" className="size-4" />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1 leading-none group-data-[state=collapsed]/sidebar:hidden">
-              <span className="text-sm font-medium">Basecamp</span>
-              <span className="truncate text-xs text-muted-foreground">YETI Robotics</span>
-            </span>
+            <TeamBrand />
           </Link>
           {!isMobile && <PageSearch key={pathname} sections={visibleSections} />}
         </SidebarHeader>
@@ -450,7 +452,10 @@ function DashboardShell({
             <SidebarTrigger className="size-11 shrink-0 md:size-8" />
             <span aria-hidden="true" className="mr-1 h-4 w-px bg-border" />
             <PageBreadcrumb sections={visibleSections} pathname={pathname} />
-            {isMobile && <PageSearch key={pathname} sections={visibleSections} />}
+            <div className="ml-auto flex items-center gap-2">
+              <ModeSwitch />
+              {isMobile && <PageSearch key={pathname} sections={visibleSections} />}
+            </div>
           </header>
         </div>
         {children}
@@ -571,7 +576,7 @@ function PageSearch({ sections }: { sections: NavSection[] }) {
                         setOpen(false);
                         router.push(href);
                       }}
-                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm aria-selected:bg-yeti-blue/15 aria-selected:text-yeti-blue md:min-h-9"
+                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm aria-selected:bg-brand/15 aria-selected:text-brand md:min-h-9"
                     >
                       <Icon aria-hidden="true" className="size-4" />
                       {label}

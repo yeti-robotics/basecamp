@@ -52,14 +52,22 @@ export type MeetingHistory<Time = string> = {
     'id' | 'status' | 'checkedInAt' | 'checkedOutAt' | 'category' | 'hours'
   > & {
     name: string | null;
+    session?: AttendanceRecord['session'];
     cancelled: boolean;
   })[];
   hasMore: boolean;
 };
 
-export type AttendanceSession = { checkedInAt: string | null };
+export type AttendanceSession = { checkedInAt: string | null; missingSignOut?: boolean };
+
+export type AttendanceCreditRules = {
+  staleMinutes: number;
+  creditMinutes: number;
+  meetingPercent: number | null;
+};
 
 export type AttendanceSettings<Time = string> = {
+  creditRules: AttendanceCreditRules;
   displayPasswordConfigured: boolean;
   updatedAt: Time | null;
   updatedBy: { name: string } | null;
@@ -88,6 +96,7 @@ export type AttendanceOverview = {
   /** Finished meetings this season compared with the member's attendance. */
   progress?: (MeetingStats & { remainingSeconds?: number }) | null;
   recentActivity: {
+    session?: AttendanceRecord['session'];
     id: number;
     category: AttendanceRecord['category'];
     status?: AttendanceStatus;
@@ -106,4 +115,9 @@ export type Progress = {
   required: number;
   behind: number;
   eligibility?: RosterEligibility;
+};
+
+export type AttendanceSnapshot<T = string> = {
+  at: T;
+  members: { id: string; name: string; checkedInAt: T }[];
 };

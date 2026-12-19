@@ -127,7 +127,7 @@ export function GoogleSettings(props: SettingsProps) {
   if (query.error instanceof AccessDenied || change.error instanceof AccessDenied)
     return <p role="alert">Only Team Admins can manage Google Sheets.</p>;
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="space-y-5">
       {query.isError && (
         <p role="alert">
           Could not refresh Google Sheets settings.{' '}

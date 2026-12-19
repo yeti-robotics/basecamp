@@ -7,9 +7,9 @@ function Yeti({ stepping }: { stepping: boolean }) {
       shapeRendering="crispEdges"
       className="size-10 sm:size-[60px]"
     >
-      <path className="text-yeti-blue" d="M3 2h2v2h2v3H3zM15 4h2V2h2v5h-4z" />
+      <path className="text-brand" d="M3 2h2v2h2v3H3zM15 4h2V2h2v5h-4z" />
       <path d="M8 1h4v1h3v2h2v7h1v2h1v4h-3v-2h-1v3H5v-4H4v3H1v-5h2v-2h2V5h1V3h2z" />
-      <path className="text-yeti-blue" d="M9 5h7v1h1v4H8V6h1zM1 15h3v2H1zM16 15h3v2h-3z" />
+      <path className="text-brand" d="M9 5h7v1h1v4H8V6h1zM1 15h3v2H1zM16 15h3v2h-3z" />
       <path className="text-background" d="M10 6h1v2h-1zM15 6h1v2h-1zM12 9h2v1h-2z" />
       <path className="text-primary" d="M5 11h11v2H5zM2 12h5v2H2zM0 13h3v2H0z" />
       <path d={stepping ? 'M4 17h5v2H4zM12 17h5v3h-5z' : 'M6 17h5v3H6zM11 17h4v2h-4z'} />
@@ -34,7 +34,7 @@ export function Countdown({ secondsLeft }: { secondsLeft: number }) {
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full origin-left rounded-full bg-yeti-blue ${stepMotion}`}
+            className={`h-full origin-left rounded-full bg-brand ${stepMotion}`}
             style={{ transform: `scaleX(${progress})` }}
           />
         </div>

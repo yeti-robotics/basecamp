@@ -1,4 +1,9 @@
-import type { AttendanceOverview, MeetingHistory, Progress } from '@repo/contracts/attendance';
+import type {
+  AttendanceOverview,
+  AttendanceSnapshot,
+  MeetingHistory,
+  Progress,
+} from '@repo/contracts/attendance';
 import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
 import { apiFetch, readOptional } from './api-server';
 import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
@@ -44,4 +49,17 @@ export async function getAttendanceSession(): Promise<SessionSnapshot> {
   } catch {
     return { data: unavailableSession, updatedAt: Date.now() };
   }
+}
+
+export async function getPresentMembers(at?: string) {
+  try {
+    const response = await apiFetch(
+      `/api/attendance/records/present${at ? `?at=${encodeURIComponent(at)}` : ''}`,
+    );
+    if (response.status === 403) return 'forbidden';
+    if (response.ok) return (await response.json()) as AttendanceSnapshot;
+  } catch {
+    // A failed read must never appear to be an empty facility.
+  }
+  return 'unavailable';
 }

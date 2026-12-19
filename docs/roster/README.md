@@ -13,6 +13,8 @@ Check **Administration → Admission settings**. With **Discord server membershi
 3. Give the person the dashboard address privately. Basecamp does not send a message. Ask them to sign in with that Discord account within seven days. An expired invitation disappears from the list and can be issued again.
 4. After sign-in, check the current roster. With no current season, approval still carries forward. Returning members keep their assignment under the [season rules](../../CONTEXT.md#joining-a-season).
 
+During an active season, a new member can use the bot’s `/signin` command with the current facility code before visiting the dashboard. With **Discord server membership**, they must run it in the configured server. With **Invitation only**, they need a live invitation for their Discord ID. A successful check-in creates their Basecamp account and adds them to the roster. They can sign in on the dashboard later with the same Discord account to complete their profile. If the first check-in fails, Basecamp leaves the account and invitation unchanged.
+
 An invitation grants sign-in approval, never an admin role. To restore someone removed from the current season, use the roster. To stop an approved person from signing in, suspend their account. [Changing admission policies](../../apps/api/README.md#admission-settings) affects the entire team.
 
 ## Update assignments as a Team Admin

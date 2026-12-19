@@ -38,7 +38,7 @@ function fixture(overrides: Partial<Settings> = {}) {
   };
   const db = { transaction: (run: (t: typeof tx) => Promise<unknown>) => run(tx) };
   const publish = vi.spyOn(GoogleSheets.prototype, 'publish').mockResolvedValue(undefined);
-  const rows = vi.fn(async () => [['Attendance ID'], [1]]);
+  const rows = vi.fn(async () => [['Member Name'], ['Ada Lovelace']]);
   const worker = new GoogleSyncService(
     { db } as never,
     { rows } as never,

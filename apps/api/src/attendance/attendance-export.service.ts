@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { attendance, events, user } from '../database/schema/index.js';
 import { seasonBounds } from '../seasons/season-timezone.js';
 import { MS_PER_HOUR } from './attendance.constants.js';
-import { attendanceRecordColumns, recordedHours, visibleAttendance } from './attendance-queries.js';
+import { attendanceRecordColumns } from './attendance-queries.js';
 
 const SHEETS_EPOCH = Date.UTC(1899, 11, 30);
 const MS_PER_DAY = 24 * MS_PER_HOUR;
@@ -29,15 +29,26 @@ export class AttendanceExportService {
   ): Promise<(string | number | boolean | null)[][]> {
     const bounds = seasonBounds(season.starts_on, season.ends_on, zone);
     const records = await this.database.db
-      .select(attendanceRecordColumns)
+      .select({
+        preferredName: user.preferredName,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        eventName: events.name,
+        checkedInAt: attendance.checked_in_at,
+        checkedOutAt: attendance.checked_out_at,
+        edited: attendanceRecordColumns.edited,
+      })
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
       .where(
         and(
-          visibleAttendance,
+          eq(attendance.category, 'meeting'),
           gte(attendance.checked_in_at, bounds.started_at),
           lt(attendance.checked_in_at, bounds.ended_at),
+          // Keep manual attendance without an event, even when excluding outreach events.
+          sql`${events.event_type} is distinct from 'outreach'`,
+          sql`${events.hour_category} is distinct from 'outreach'`,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id));
@@ -49,35 +60,18 @@ export class AttendanceExportService {
     });
 
     return [
-      [
-        'Attendance ID',
-        'Member ID',
-        'Member Name',
-        'Event',
-        'Category',
-        'Status',
-        'Date',
-        'Check In',
-        'Check Out',
-        'Recorded Hours',
-        'Session Open',
-        'Edited',
-      ],
+      ['Member Name', 'Event', 'Date', 'Check In', 'Check Out', 'Session Open', 'Edited'],
       ...records.map((record) => {
         const checkIn = sheetDateTime(record.checkedInAt, offsetFormatter);
+        const name =
+          record.preferredName?.trim() ||
+          [record.firstName?.trim(), record.lastName?.trim()].filter(Boolean).join(' ');
         return [
-          record.id,
-          record.userId,
-          record.memberName,
+          name || null,
           record.eventName,
-          record.category,
-          record.status,
           Math.floor(checkIn),
-          record.creditedSeconds == null ? checkIn : null,
-          record.creditedSeconds != null || record.checkedOutAt === null
-            ? null
-            : sheetDateTime(record.checkedOutAt, offsetFormatter),
-          recordedHours(record.checkedInAt, record.checkedOutAt, record.creditedSeconds),
+          checkIn,
+          record.checkedOutAt === null ? null : sheetDateTime(record.checkedOutAt, offsetFormatter),
           record.checkedOutAt === null,
           Boolean(record.edited),
         ];

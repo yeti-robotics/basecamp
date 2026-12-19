@@ -35,6 +35,15 @@ INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
   ('active-session', now() - interval '5 minutes', NULL, 'meeting'),
   ('stale-session', now() - interval '2 days', NULL, 'meeting');
 
+-- Bracket the 23-hour March 8, 2026 day in America/Chicago.
+INSERT INTO "user" (id, name, preferred_name, email) VALUES
+  ('timezone-student', 'Timezone Student', 'Timezone Student', 'timezone@example.invalid');
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category) VALUES
+  ('timezone-student', '2026-03-08T05:59:00Z', '2026-03-08T06:29:00Z', 'meeting'),
+  ('timezone-student', '2026-03-08T06:00:00Z', '2026-03-08T06:30:00Z', 'meeting'),
+  ('timezone-student', '2026-03-09T04:59:00Z', '2026-03-09T05:29:00Z', 'meeting'),
+  ('timezone-student', '2026-03-09T05:00:00Z', '2026-03-09T05:30:00Z', 'meeting');
+
 -- 201 matches make the oldest row exportable but absent from the 200-row table.
 INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category)
 SELECT 'export', start_at, start_at + interval '1 hour', 'meeting'
@@ -128,6 +137,9 @@ SELECT students.id, events.id, starts_at, ends_at, 'meeting',
 FROM events CROSS JOIN (VALUES ('progress-member'), ('progress-leader')) AS students(id)
 WHERE events.name IN ('Progress optional build', 'Progress excused meeting');
 
+INSERT INTO "user" (id, name, preferred_name, first_name, last_name, email)
+VALUES ('sheet-member', 'discord-handle', 'Alex Smith', 'Alex', 'Smith', 'sheet-member@example.invalid');
+
 -- Add the historical season after the fixtures that assume one active season.
 WITH past AS (
   INSERT INTO seasons (starts_on, ends_on, started_at, ended_at)
@@ -140,5 +152,9 @@ WITH past AS (
   RETURNING id, starts_at, ends_at
 )
 INSERT INTO attendance (user_id, event_id, checked_in_at, checked_out_at, category)
-SELECT 'credit-student', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
+SELECT 'sheet-member', id, starts_at, ends_at, 'meeting' FROM historical_meeting;
+INSERT INTO attendance (user_id, checked_in_at, checked_out_at, category, status, credited_seconds)
+VALUES ('sheet-member', '2001-06-01 15:00+00', '2001-06-01 15:00+00', 'outreach', 'manual', 3600),
+       ('sheet-member', '2001-06-02 15:00+00', '2001-06-02 16:00+00', 'outreach', 'manual', NULL);
+
 COMMIT;

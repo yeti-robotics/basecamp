@@ -1,7 +1,7 @@
-import type { BotStatus as ApiBotStatus } from '@repo/contracts/bot';
+import { type BotStatus as ApiBotStatus, botStartupMessages } from '@repo/contracts/bot';
 
 // Expose only the fields required by the dashboard.
-export type BotStatus = Omit<ApiBotStatus, 'message'>;
+export type BotStatus = ApiBotStatus;
 
 export function safeBotStatus(value: unknown): BotStatus | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -21,5 +21,9 @@ export function safeBotStatus(value: unknown): BotStatus | null {
     tokenConfigured: status.tokenConfigured,
     connection: status.connection as BotStatus['connection'],
     statusMessage: status.statusMessage,
+    ...(typeof status.message === 'string' &&
+    Object.values(botStartupMessages).some((message) => message === status.message)
+      ? { message: status.message }
+      : {}),
   };
 }

@@ -187,6 +187,12 @@ for (const [route, protectedPath, denied] of [
 for (const [route, path, interval, control] of [
   ['/settings/google', '/api/integrations/google', 30000, '#spreadsheet-url'],
   ['/my-attendance', '/api/attendance/session', 15000, '#facility-code'],
+  [
+    '/attendance/present',
+    '/api/attendance/records/present',
+    5000,
+    'button[aria-label^="Live now"]',
+  ],
   ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
@@ -223,3 +229,42 @@ for (const [route, path, interval, control] of [
     expect((await timings(context)).filter((item) => item.path === path)).toHaveLength(3);
   });
 }
+
+test('enables outreach and impersonation controls after hydration', async ({ page, context }) => {
+  await setup(context, { impersonating: 'true' });
+
+  let releaseScripts = () => {};
+  const scriptsReady = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+  await page.route('**/_next/static/**/*.js*', async (route) => {
+    await scriptsReady;
+    await route.continue();
+  });
+
+  let stopRequests = 0;
+  await page.route('**/api/auth/admin/stop-impersonating', async (route) => {
+    stopRequests += 1;
+    await route.fulfill({ status: 500, json: { message: 'Could not switch accounts.' } });
+  });
+
+  await page.goto('/outreach', { waitUntil: 'commit' });
+  const create = page.getByRole('button', { name: 'Create opportunity' });
+  const stop = page.getByRole('button', { name: 'Stop impersonating' });
+  try {
+    await expect(create).toBeDisabled();
+    await expect(stop).toBeDisabled();
+  } finally {
+    releaseScripts();
+  }
+
+  await create.click();
+  await expect(
+    page.locator('[data-slot="card-title"]').getByText('Create opportunity', { exact: true }),
+  ).toHaveCount(1);
+
+  await stop.click();
+  await expect(page.getByText('Could not switch accounts.')).toBeVisible();
+  await expect(stop).toBeEnabled();
+  expect(stopRequests).toBe(1);
+});

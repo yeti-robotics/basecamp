@@ -12,6 +12,7 @@ const writeOrigin = { headers: { origin: 'http://127.0.0.1:43170' } };
 async function signIn(
   page: Page,
   identity:
+    | 'bot-student'
     | 'mentor'
     | 'new-student'
     | 'second-server-student'
@@ -75,6 +76,88 @@ function storedSessionCookie(token: 'rollover-fixture' | 'suspended-fixture', ur
   };
 }
 
+test('team branding survives reload and light mode stays personal', async ({ page, browser }) => {
+  test.slow();
+  await signIn(page, 'admin');
+  await openDashboardPage(page, 'Branding');
+  await page.getByLabel('Team display name').fill('Test Robotics');
+  await page.getByLabel('Primary hex').fill('#591616');
+  await page.getByLabel('Secondary hex').fill('#e86d38');
+  await expect(page.getByText('Secondary · #e86d38')).toBeVisible();
+  const upload = {
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
+  await page.getByLabel('Team logo').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove logo' })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save branding' });
+  await save.click();
+  const home = page.getByRole('link', { name: 'Basecamp home' });
+  await expect(home).toContainText('Test Robotics');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await expect(home.locator('img')).toBeVisible();
+  const member = await browser.newPage();
+  await member.goto('/auth');
+  await expect(member.getByText('Test Robotics')).toBeVisible();
+  await expect(member.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(member.locator('link[rel="icon"]')).toHaveAttribute('href', /branding/);
+  const icon = await member.locator('link[rel="icon"]').getAttribute('href');
+  const generated = await member.request.get(icon!);
+  expect(generated.headers()['content-type']).toContain('image/png');
+  expect((await generated.body()).readUInt32BE(16)).toBe(48);
+  await signIn(member, 'mentor');
+  await expect(member.getByRole('link', { name: 'Basecamp home' })).toContainText('Test Robotics');
+  expect(
+    (await member.request.put('/api/access/branding', { ...writeOrigin, data: {} })).status(),
+  ).toBe(403);
+  await member.close();
+  await page.getByLabel('Favicon override').setInputFiles(upload);
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.locator('link[rel="icon"]')).not.toHaveAttribute('href', icon!);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Remove favicon' })).toBeVisible();
+  await expect(home.locator('img')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore defaults' }).click();
+  await save.click();
+  await expect(home).toContainText('YETI Robotics');
+});
+
+test('admin page widths stay aligned across settings', async ({ page }) => {
+  test.slow();
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const references = new Map<number, { left: number; right: number }>();
+  for (const route of ['attendance', 'admission', 'discord', 'google', 'time-zone', 'branding']) {
+    if (route !== 'attendance') await page.goto(`/settings/${route}`);
+    const panel = page
+      .getByRole('main')
+      .locator(route === 'time-zone' || route === 'branding' ? 'form' : '[data-slot="card"]')
+      .first();
+    await expect(panel).toBeVisible();
+    for (const width of [1600, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByRole('navigation', { name: 'Dashboard' })).toBeVisible({
+        visible: width === 1600,
+      });
+      const bounds = await panel.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      });
+      if (route === 'attendance') references.set(width, bounds);
+      expect(bounds, `${route} at ${width}px`).toEqual(references.get(width));
+      expect(bounds.right).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
 test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disconnects', async ({
   page,
 }) => {
@@ -132,9 +215,18 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
       expect.objectContaining({
         title: '2001',
         writes: 1,
-        rows: expect.arrayContaining([
-          expect.arrayContaining(['Google Sheets historical meeting']),
-        ]),
+        rows: [
+          ['Member Name', 'Event', 'Date', 'Check In', 'Check Out', 'Session Open', 'Edited'],
+          [
+            'Alex Smith',
+            'Google Sheets historical meeting',
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(Number),
+            false,
+            false,
+          ],
+        ],
       }),
       expect.objectContaining({
         writes: 1,
@@ -623,6 +715,55 @@ test('a Team Admin can change season membership and account access independently
   await expect(member).toBeVisible();
 });
 
+test('a Team Admin configures missed sign-out credit independently of the display', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'admin', { returnTo: '/settings/attendance' });
+  const threshold = page.getByLabel('Minimum elapsed minutes');
+  const credit = page.getByLabel('Credit minutes');
+  const original = [await threshold.inputValue(), await credit.inputValue()];
+  try {
+    await threshold.fill('240');
+    await page.getByLabel('Credit method').selectOption('percentage');
+    await page.getByLabel('Scheduled meeting percentage').fill('60');
+    await credit.fill('45');
+    await page.getByRole('button', { name: 'Save credit rules' }).click();
+    await expect(page.getByText('Credit rules saved.')).toBeVisible();
+    await page.reload();
+    await expect(threshold).toHaveValue('240');
+    await expect(page.getByLabel('Scheduled meeting percentage')).toHaveValue('60');
+    await expect(credit).toHaveValue('45');
+    const basic = await browser.newPage({
+      baseURL,
+      storageState: await page.context().storageState(),
+      javaScriptEnabled: false,
+    });
+    try {
+      await basic.goto('/settings/attendance');
+      await basic.getByLabel('Credit method').selectOption('fixed');
+      await basic.getByLabel('Credit minutes').fill('75');
+      await basic.getByRole('button', { name: 'Save credit rules' }).click();
+      await expect(basic.getByText('Credit rules saved.')).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel('Credit method')).toHaveValue('fixed');
+      await expect(credit).toHaveValue('75');
+    } finally {
+      await basic.context().close();
+    }
+  } finally {
+    await page.request.put('/api/settings/attendance/credit', {
+      ...writeOrigin,
+      data: {
+        staleMinutes: Number(original[0]),
+        creditMinutes: Number(original[1]),
+        meetingPercent: null,
+      },
+    });
+  }
+});
+
 test('a Team Admin rotates the display password and locks an active attendance monitor', async ({
   browser,
   baseURL,
@@ -729,6 +870,10 @@ test('a student completes onboarding and facility attendance on a phone', async 
   });
   try {
     await signIn(student, 'mobile-student', { landingPage: '/onboarding' });
+    const before = await student.request.get('/api/roster/me');
+    expect(before.ok()).toBe(true);
+    const assignment = await before.json();
+    expect(assignment).toMatchObject({ role: 'student', studentExperience: 'rookie' });
     await expect(student.getByRole('button', { name: 'Toggle navigation' })).toHaveCount(0);
     const first = student.getByLabel('First name');
     const last = student.getByLabel('Last name');
@@ -737,6 +882,13 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await expect(last).toBeFocused();
     await last.fill('Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(student).toHaveURL('/');
+    const savedProfile = await student.request.get('/api/roster/profile');
+    expect(savedProfile.ok()).toBe(true);
+    expect(await savedProfile.json()).toMatchObject({ preferredName: 'Mobile Rookie' });
+    const after = await student.request.get('/api/roster/me');
+    expect(after.ok()).toBe(true);
+    expect(await after.json()).toEqual(assignment);
     const navigation = await openMobileNavigation(student);
     await navigation.getByRole('link', { name: 'My attendance' }).click();
     await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
@@ -747,14 +899,51 @@ test('a student completes onboarding and facility attendance on a phone', async 
       await student.evaluate(() => window.innerWidth),
     );
 
-    for (const [action, confirmation] of [
-      ['Sign in', 'You signed in.'],
-      ['Sign out', 'You signed out.'],
-    ]) {
-      await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
-      await student.getByLabel('Facility code').fill(await displayedCode.innerText());
-      await student.getByRole('button', { name: action, exact: true }).click();
-      await expect(student.getByText(confirmation)).toBeVisible();
+    expect((await student.request.get('/api/attendance/records/present')).status()).toBe(403);
+    const mentor = await browser.newPage({ baseURL });
+    try {
+      await signIn(mentor, 'mentor', { returnTo: '/attendance' });
+      await mentor.getByRole('link', { name: 'Who’s signed in' }).click();
+      const roster = mentor.getByRole('main');
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+      await expect(roster.getByText('Alex Overdue')).toHaveCount(0);
+      const search = mentor.getByRole('searchbox', { name: 'Find a person' });
+      await expect(mentor.getByLabel('Team date and time')).toBeHidden();
+      await search.fill('rook');
+      await expect(roster.getByText('Sam Active')).toHaveCount(0);
+      await expect(roster.getByText('No matching sign-in')).toBeVisible();
+      const rookie = roster.getByText('Mobile Rookie');
+      await expect(rookie).toHaveCount(0);
+      for (const [action, confirmation] of [
+        ['Sign in', 'You signed in.'],
+        ['Sign out', 'You signed out.'],
+      ]) {
+        await expect(display.getByText(/New code in (?:[5-9]|[1-9]\d+)s/)).toBeVisible();
+        await student.getByLabel('Facility code').fill(await displayedCode.innerText());
+        await student.getByRole('button', { name: action, exact: true }).click();
+        await expect(student.getByText(confirmation)).toBeVisible();
+        if (action === 'Sign in') await expect(rookie).toBeVisible();
+        else {
+          await expect(rookie).toHaveCount(0);
+          await expect(roster.getByText('No matching sign-in')).toBeVisible();
+        }
+      }
+      await search.fill('Correction');
+      await mentor.getByRole('button', { name: /Live now/ }).click();
+      await mentor.getByRole('button', { name: '15 minutes ago' }).click();
+      await expect(mentor.getByRole('link', { name: 'Go live' })).toBeVisible();
+      await mentor.getByRole('button', { name: /Attendance at/ }).click();
+      await mentor.getByLabel('Team date and time').fill('2025-01-15T14:00');
+      await mentor.getByRole('button', { name: 'Apply' }).click();
+      await expect(mentor.getByRole('button', { name: /Jan 15, 2025.*2:00 PM ET/ })).toBeVisible();
+      await expect(search).toHaveValue('Correction');
+      await expect(roster.getByText('Correction Student')).toBeVisible();
+      await search.clear();
+      await expect(roster.getByText('Export Student')).toHaveCount(0);
+      await mentor.getByRole('link', { name: 'Go live' }).click();
+      await expect(roster.getByText('Sam Active')).toBeVisible();
+    } finally {
+      await mentor.context().close();
     }
     await student.reload();
     await expect(
@@ -918,6 +1107,15 @@ test('event writes share validation and the calendar lists managed outreach', as
   await expect(outreachCard.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
 });
 
+test('meeting removal protects existing attendance', async ({ page }) => {
+  await signIn(page, 'admin', { returnTo: '/events' });
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  const meeting = page.locator('[data-slot=card]').filter({ hasText: 'Progress excused meeting' });
+  await meeting.getByRole('button', { name: 'Added by mistake?' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(meeting.getByRole('alert')).toContainText('linked records');
+});
+
 test('a Team Admin previews and publishes a season meeting schedule', async ({
   page,
   browser,
@@ -1003,6 +1201,11 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
   try {
     await signIn(mentor, 'mentor', { returnTo: '/events' });
     await expect(mentor.getByRole('button', { name: 'More event actions' })).toBeHidden();
+    const published = await mentor.request.get('/api/events');
+    const practice = (await published.json()).find(
+      (event: { name: string }) => event.name === 'Team practice',
+    );
+    expect((await mentor.request.delete(`/api/events/${practice.id}`)).status()).toBe(403);
     for (const path of ['/api/events/recurring/preview', '/api/events/recurring']) {
       expect((await mentor.request.post(path, { data: schedule })).status()).toBe(403);
     }
@@ -1042,6 +1245,18 @@ test('a Team Admin previews and publishes a season meeting schedule', async ({
       hourCategory: 'meeting',
     }),
   ]);
+
+  const practice = upcoming.locator('[data-slot=card]').filter({ hasText: 'Team practice' });
+  await practice.nth(1).getByRole('button', { name: 'Added by mistake?' }).click();
+  const confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toContainText('Cancel event');
+  await expect(confirmation.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await confirmation.getByRole('button', { name: 'Remove meeting' }).click();
+  await expect(practice).toHaveCount(2);
+  const remaining = await page.request.get('/api/events');
+  expect(
+    (await remaining.json()).filter((event: { name: string }) => event.name === 'Team practice'),
+  ).toEqual([meetings[0], meetings[2]]);
 });
 
 test('outreach signups enforce permissions and serialize the last available spot', async ({
@@ -1377,7 +1592,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 });
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
-  let connection: 'connected' | 'connecting' = 'connected';
+  let connection: 'connected' | 'connecting' | 'failed' = 'connected';
   await signIn(page, 'admin', { returnTo: '/settings/bot', landingPage: '/settings/discord' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
@@ -1386,6 +1601,9 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
         tokenConfigured: true,
         connection,
         statusMessage: 'Fixture bot',
+        ...(connection === 'failed'
+          ? { message: 'Discord rejected the saved bot token. Replace it in Settings and retry.' }
+          : {}),
       },
     }),
   );
@@ -1393,6 +1611,10 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   connection = 'connecting';
   await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
+  connection = 'failed';
+  await expect(
+    page.getByText('Discord rejected the saved bot token. Replace it in Settings and retry.'),
+  ).toBeVisible();
   connection = 'connected';
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });
@@ -2228,6 +2450,24 @@ test('Team Admin changes the team time zone without rebuilding', async ({ page }
     await expect(zone).toHaveValue('America/Chicago');
     await page.goto('/events/schedule');
     await expect(page.getByText(/All times use America\/Chicago/)).toBeVisible();
+
+    await page.goto('/attendance?q=Timezone+Student&from=2026-03-08&to=2026-03-08');
+    const records = page.getByRole('row', { name: /Timezone Student/ });
+    await expect(records).toHaveCount(2);
+    await expect(records.nth(0)).toContainText('Mar 8, 2026');
+    await expect(records.nth(0)).toContainText('11:59 PM');
+    await expect(records.nth(1)).toContainText('Mar 8, 2026');
+    await expect(records.nth(1)).toContainText('12:00 AM');
+
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export attendance CSV' }).click();
+    const csv = await readFile(await (await downloading).path(), 'utf8');
+    const checkIns = csv
+      .trim()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((row) => row.split(',')[4]?.replace(/^"|"$/g, ''));
+    expect(checkIns).toEqual(['2026-03-09T04:59:00.000Z', '2026-03-08T06:00:00.000Z']);
   } finally {
     await page.goto('/settings/time-zone');
     await zone.selectOption('America/New_York');
@@ -2261,6 +2501,56 @@ test('a mentor cannot manage admission or invite another Discord user', async ({
 });
 
 // Switching policy revokes other sessions, including the rollover fixtures. Run this after tests that rely on seeded sessions.
+test('first Discord attendance creates the same account used on the portal', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const display = await browser.newPage({ baseURL });
+  try {
+    await signIn(display, 'admin');
+    const response = await display.request.put('/api/settings/attendance/display-password', {
+      data: { password: 'bot-test-password' },
+    });
+    expect(response.status()).toBe(204);
+    await display.goto('/attendance/display');
+    await display.getByLabel('Display password').fill('bot-test-password');
+    await display.getByRole('button', { name: 'Unlock display' }).click();
+    const displayedCode = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+    const checkIn = async (guild: string, invited = false) =>
+      (
+        await page.request.post('http://127.0.0.1:43171/e2e/bot-signin', {
+          ...writeOrigin,
+          params: { code: await displayedCode.innerText(), guild, invited },
+        })
+      ).json();
+    expect(await checkIn(discordServers.second)).toEqual({ error: 'Guild membership required' });
+    expect(await checkIn(discordServers.original)).toEqual({ created: true });
+    expect(await checkIn(discordServers.original)).toEqual({ error: 'User is already signed in' });
+    await signIn(page, 'bot-student', { landingPage: '/onboarding' });
+    const session = await page.request.get('/api/attendance/session');
+    expect(await session.json()).toEqual({ checkedInAt: expect.any(String) });
+
+    const settings = '/api/access/admission';
+    const setPolicy = async (policy: string) => {
+      expect((await display.request.put(settings, { data: { policy } })).ok()).toBe(true);
+    };
+    await setPolicy('invite');
+    try {
+      expect(await checkIn(discordServers.original, true)).toEqual({ error: 'Admission denied' });
+      const invite = await display.request.post(`${settings}/invitations`, {
+        data: { discordId: '100000000000000089' },
+      });
+      expect(invite.ok()).toBe(true);
+      expect(await checkIn(discordServers.second, true)).toEqual({ created: true });
+    } finally {
+      await setPolicy('guild');
+    }
+  } finally {
+    await display.context().close();
+  }
+});
+
 test('a Team Admin switches admission from Discord server membership to invitations and back', async ({
   page,
   browser,

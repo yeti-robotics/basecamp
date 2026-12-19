@@ -51,7 +51,7 @@ COPY --from=api-build /app/runtime/ ./
 WORKDIR /app/apps/api
 COPY apps/api/drizzle/ drizzle/
 EXPOSE 8000
-CMD ["node", "dist/src/main.js"]
+CMD ["node", "--import", "./scripts/migrate.ts", "dist/src/main.js"]
 
 FROM runtime AS dashboard
 ENV NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 API_INTERNAL_URL=http://api:8000

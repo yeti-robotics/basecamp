@@ -39,6 +39,7 @@ const streamingData: Record<string, unknown> = {
     syncing: false,
     seasons: [],
   },
+  '/api/attendance/records/present': { at: new Date().toISOString(), members: [] },
   '/api/attendance/records': { records: [], truncated: false },
   '/api/attendance/overview': {
     season: { id: 1, name: 'Test season' },
@@ -78,6 +79,7 @@ createServer(async (request, response) => {
   if (request.url === '/health') return json(200, 'ok');
   const cookies = request.headers.cookie?.split(/;\s*/) ?? [];
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+  if (path === '/api/access/branding') return json(200, { branding: null });
   if (path === '/api/access/time-zone') return json(200, { timeZone: 'America/New_York' });
   const run = cookies.find((cookie) => cookie.startsWith('stream-run='));
   if (run && cookies.includes('better-auth.session_token=stream')) {
@@ -118,6 +120,9 @@ createServer(async (request, response) => {
           canRegister: false,
           seasonId: null,
         });
+    }
+    if (path === '/api/auth/get-session' && cookies.includes('impersonating=true')) {
+      return json(200, { user, session: { id: 'stream-test', impersonatedBy: 'staff' } });
     }
     if (path in streamingData) return json(200, streamingData[path]);
     return json(403, null);

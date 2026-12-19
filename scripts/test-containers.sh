@@ -55,12 +55,11 @@ operator --input-type=module -e '
   await client.end();
   if (role.rolsuper || role.rolcreatedb || role.rolcreaterole) process.exit(1);
 '
-operator scripts/migrate.ts
-operator scripts/migrate.ts
-operator scripts/set-discord-server.ts 100000000000000001
+operator --import ./scripts/migrate.ts scripts/set-discord-server.ts 100000000000000001
 printf '%s\n' 'fixture-secret' | operator scripts/recover-discord-oauth.ts set 100000000000000010
 operator scripts/recover-discord-oauth.ts discard-pending
 "${compose[@]}" up -d --wait --wait-timeout 90
+"${compose[@]}" logs api | grep -F "Database migrations complete." >/dev/null
 origin="http://$("${compose[@]}" port dashboard 3000)"
 curl -fsS "$origin/auth" | grep -i 'discord' >/dev/null
 test "$(curl -fsS "$origin/api/auth/get-session")" = null

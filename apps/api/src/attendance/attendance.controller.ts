@@ -85,7 +85,7 @@ export class AttendanceController {
   async currentSession(@Session() session: UserSession): Promise<AttendanceSession> {
     const result = await this.attendance.currentSessionForWebUser(session.user.id);
     if (result.isErr()) throw attendanceError(result.error);
-    return { checkedInAt: result.value?.checkedInAt ?? null };
+    return result.value;
   }
 
   @Post('check-in')
