@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { format } from 'date-fns';
 import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { teamTimeToIso } from '@/lib/dates';
+import { TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { renderDashboard } from '@/src/render-dashboard';
 import { EventsList } from '../app/EventsList';
 import type { TeamEvent } from '../lib/events';
@@ -78,7 +79,9 @@ function enterDateTime(label: string, time: string) {
 }
 
 function todayAt(time: string) {
-  return new Date(`${format(new Date(), 'yyyy-MM-dd')}T${time}`).toISOString();
+  return teamTimeToIso(
+    `${new Intl.DateTimeFormat('sv-SE', { timeZone: TEAM_TIME_ZONE }).format(new Date())}T${time}`,
+  );
 }
 
 beforeEach(() => {
@@ -165,6 +168,7 @@ it('creates an event in the current season through the same-origin API and refre
     name: 'Saturday build',
     description: null,
     location: 'Robotics lab',
+    timeZone: null,
     startsAt: todayAt('09:00'),
     endsAt: todayAt('13:00'),
     eventType: 'extra_meeting',
@@ -216,6 +220,18 @@ it('keeps the form open and shows the API message when saving fails', async () =
   expect(screen.queryByText('Edit event')).not.toBeInTheDocument();
 });
 
+it('falls back to a generic message when a failed save is not JSON', async () => {
+  global.fetch = vi.fn().mockResolvedValue(new Response('<h1>Bad gateway</h1>', { status: 502 }));
+  renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+
+  expect(await screen.findByText('The event could not be saved.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save event' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
 it('shows a connection error when the save request fails', async () => {
   global.fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
   renderDashboard(<EventsList events={[upcoming]} canManage seasons={seasons} now={now} />);
@@ -262,5 +278,35 @@ it('shows why an event could not be cancelled', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel event' }));
 
   expect(await screen.findByText('The event could not be cancelled.')).toBeInTheDocument();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it('offers removal only for scheduled meetings and keeps a rejected meeting visible', async () => {
+  const extra = teamEvent({ id: 4, eventType: 'extra_meeting' });
+  renderDashboard(
+    <EventsList
+      events={[extra, past, upcoming, { ...cancelled, eventType: 'meeting' }]}
+      canManage
+      seasons={seasons}
+      now={now}
+    />,
+  );
+  expect(screen.getAllByRole('button', { name: 'Added by mistake?' })).toHaveLength(2);
+  const trigger = card(extra.name).getByRole('button', { name: 'Added by mistake?' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Cancel event');
+  expect(dialog).toHaveTextContent('Removal is permanent');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+  expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({ message: 'Meeting has linked records.' }, { status: 409 }),
+  );
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove meeting' }));
+  expect(await card(extra.name).findByRole('alert')).toHaveTextContent(
+    'Meeting has linked records.',
+  );
+  expect(fetch).toHaveBeenCalledWith('/api/events/4', { method: 'DELETE' });
   expect(mockRefresh).not.toHaveBeenCalled();
 });

@@ -16,7 +16,7 @@ export function useLiveQuery<T>({
   resource: string;
   initialData?: T;
   updatedAt?: number;
-  interval: number;
+  interval: number | ((data: T | undefined) => number);
   enabled: boolean;
   read: (signal: AbortSignal) => Promise<T>;
 }) {
@@ -29,9 +29,10 @@ export function useLiveQuery<T>({
     initialData,
     initialDataUpdatedAt: updatedAt,
     enabled,
-    staleTime: interval,
+    staleTime: typeof interval === 'number' ? interval : (query) => interval(query.state.data),
     refetchOnMount: initialData === undefined,
-    refetchInterval: interval,
+    refetchInterval:
+      typeof interval === 'number' ? interval : (query) => interval(query.state.data),
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     retry: false,

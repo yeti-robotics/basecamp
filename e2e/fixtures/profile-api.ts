@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { discordServers } from './discord-servers.js';
 
 const user = { id: 'member', name: 'Discord Member', email: 'member@example.test' };
 let profile = {};
@@ -14,12 +15,31 @@ const streamingData: Record<string, unknown> = {
   '/api/roster/me': null,
   '/api/roster/current': { members: [], seasons: [], canManage: true, season: null },
   '/api/events': [],
+  '/api/access/admission': { policy: 'guild', guildId: discordServers.original, invitations: [] },
+  '/api/access/admission/oauth': {
+    clientId: '100000000000000011',
+    pendingClientId: null,
+    loadedClientId: '100000000000000011',
+    pendingLoaded: false,
+    activeLoaded: true,
+  },
   '/api/settings/bot': {
     desiredEnabled: false,
     tokenConfigured: false,
     connection: 'off',
     statusMessage: 'Ready',
   },
+  '/api/integrations/google': {
+    email: null,
+    spreadsheetUrl: null,
+    enabled: false,
+    lastSuccessAt: null,
+    recordCount: null,
+    error: null,
+    syncing: false,
+    seasons: [],
+  },
+  '/api/attendance/records/present': { at: new Date().toISOString(), members: [] },
   '/api/attendance/records': { records: [], truncated: false },
   '/api/attendance/overview': {
     season: { id: 1, name: 'Test season' },
@@ -59,6 +79,8 @@ createServer(async (request, response) => {
   if (request.url === '/health') return json(200, 'ok');
   const cookies = request.headers.cookie?.split(/;\s*/) ?? [];
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+  if (path === '/api/access/branding') return json(200, { branding: null });
+  if (path === '/api/access/time-zone') return json(200, { timeZone: 'America/New_York' });
   const run = cookies.find((cookie) => cookie.startsWith('stream-run='));
   if (run && cookies.includes('better-auth.session_token=stream')) {
     const log = timings.get(run) ?? [];
@@ -72,6 +94,20 @@ createServer(async (request, response) => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
     }
     log.push({ path, finishedAt: Date.now(), ms: Math.round(performance.now() - start) });
+    if (
+      path === '/api/seasons' &&
+      cookies.includes('discord-admin=true') &&
+      !cookies.includes('denied=true')
+    ) {
+      return json(200, {
+        canView: true,
+        canManage: true,
+        canManageAttendance: true,
+        canBootstrap: false,
+        seasons: [],
+        currentSeasonId: null,
+      });
+    }
     if (cookies.includes('denied=true')) {
       if (path === '/api/attendance/member-progress' || path === '/api/attendance/records')
         return json(403, null);
@@ -91,8 +127,23 @@ createServer(async (request, response) => {
   const recoveringSession = cookies.find((cookie) =>
     cookie.startsWith('better-auth.session_token=member-after-restart-'),
   );
-  const hasSession = recoveringSession || cookies.includes('better-auth.session_token=member');
+  const renewalDue = cookies.includes('better-auth.session_token=renewal-due');
+  const hasSession =
+    renewalDue || recoveringSession || cookies.includes('better-auth.session_token=member');
   if (request.url === '/api/auth/get-session') {
+    if (renewalDue) {
+      if (request.method === 'POST') {
+        response.setHeader(
+          'Set-Cookie',
+          'better-auth.session_token=member; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax',
+        );
+      }
+      return json(200, {
+        user,
+        session: { id: 'renewal-test' },
+        needsRefresh: request.method === 'GET',
+      });
+    }
     if (recoveringSession && !recoveredSessions.has(recoveringSession)) {
       recoveredSessions.add(recoveringSession);
       return json(503, { message: 'Starting up' });
@@ -118,6 +169,11 @@ createServer(async (request, response) => {
         if (!firstName?.trim() || !lastName?.trim()) {
           return json(400, { message: 'Enter both your first and last name.' });
         }
+        if (request.headers['x-basecamp-onboarding'] === '1')
+          response.setHeader(
+            'Set-Cookie',
+            'basecamp-welcome=1; Path=/; Max-Age=60; HttpOnly; SameSite=Lax',
+          );
         profile = { firstName, lastName, preferredName: `${firstName} ${lastName}` };
       }
       return json(200, { name: user.name, ...profile });

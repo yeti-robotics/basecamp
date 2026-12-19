@@ -275,3 +275,17 @@ describe('AttendanceOverviewService.overview', () => {
     expect(db.select).toHaveBeenCalledTimes(4);
   });
 });
+
+it('reports only the duration credit whose date marker is in range', () => {
+  const marker = new Date('2026-10-15T04:00:00Z');
+  const row = {
+    id: 9,
+    category: 'outreach' as const,
+    name: null,
+    checkedInAt: marker,
+    checkedOutAt: marker,
+    creditedSeconds: 8820,
+  };
+  expect(completedHours(row, marker, marker)).toBe(2.45);
+  expect(completedHours(row, new Date(+marker + 1), new Date(+marker + 2))).toBe(0);
+});

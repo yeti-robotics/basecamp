@@ -5,9 +5,9 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import type { Roll } from '@repo/contracts/outreach';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { AppDatabase } from '../database/database.service.js';
 import {
   attendance,
   outreachAttendanceAudit as audit,
@@ -15,10 +15,10 @@ import {
   outreachRegistrations as registrations,
   user,
 } from '../database/schema/index.js';
-import { OutreachService } from './outreach.service.js';
+import { instant } from '../instant.js';
+import { isStudent, OutreachService, type Transaction } from './outreach.service.js';
 import { reverseOutreachCredit, writeOutreachCredit } from './outreach-credit.js';
 
-type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
 type Opportunity = typeof events.$inferSelect;
 
 const attendanceSheet = z.strictObject({
@@ -29,8 +29,8 @@ const attendanceSheet = z.strictObject({
       outcome: z.enum(['present', 'absent', 'excused']).nullable(),
       note: z.string().trim().max(500).nullish(),
       substitute: z.boolean().optional(),
-      checkedInAt: z.string().optional(),
-      checkedOutAt: z.string().optional(),
+      checkedInAt: instant.optional(),
+      checkedOutAt: instant.optional(),
     }),
   ),
   approve: z.boolean().optional(),
@@ -89,7 +89,7 @@ function checkCapacity(participants: Participant[], marks: Sheet['marks'], capac
 export class RollService {
   constructor(private readonly outreach: OutreachService) {}
 
-  sheet(actorId: string, id: number) {
+  sheet(actorId: string, id: number): Promise<Roll<Date>> {
     return this.outreach.transaction(async (tx, now) => {
       const season = await this.outreach.requireStaff(tx, actorId, now);
       const event = await this.outreach.opportunity(tx, id);
@@ -163,7 +163,7 @@ export class RollService {
 
   private async addSubstitute(tx: Transaction, event: Opportunity, userId: string, now: Date) {
     const role = await this.outreach.role(tx, userId, event.season_id, now);
-    if (role !== 'student' && role !== 'student_leader') {
+    if (!isStudent(role)) {
       throw new ForbiddenException('Only active students can substitute');
     }
     const values = {

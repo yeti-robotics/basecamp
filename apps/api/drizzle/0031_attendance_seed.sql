@@ -1,0 +1,1 @@
+ALTER TABLE "attendance_settings" ADD COLUMN "totp_seed_ciphertext" text NOT NULL;

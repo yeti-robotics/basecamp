@@ -17,6 +17,7 @@ describe('recurring meeting dates', () => {
         breaks: [],
       },
       season,
+      'America/New_York',
     );
     expect(
       meetings.map((meeting) => [meeting.startsAt.toISOString(), meeting.endsAt.toISOString()]),
@@ -40,7 +41,27 @@ describe('recurring meeting dates', () => {
           breaks: [],
         },
         season,
+        'America/New_York',
       ),
-    ).toThrow('02:30 on 2027-03-14 is skipped by the Eastern time change');
+    ).toThrow('02:30 on 2027-03-14 is skipped by the America/New_York time change');
   });
+});
+
+it('expands meetings in the configured team zone even across the UTC date boundary', () => {
+  const date = '2027-03-14';
+  const { meetings } = expandMeetingSchedule(
+    {
+      periods: [
+        {
+          startsOn: date,
+          endsOn: date,
+          times: [{ days: [0], startsAt: '08:00', endsAt: '09:00' }],
+        },
+      ],
+      breaks: [],
+    },
+    season,
+    'Asia/Tokyo',
+  );
+  expect(meetings[0]?.startsAt.toISOString()).toBe('2027-03-13T23:00:00.000Z');
 });

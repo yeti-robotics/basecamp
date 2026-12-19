@@ -1,3 +1,4 @@
+import type { Eligibility } from '@repo/contracts/attendance';
 import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { AppDatabase } from '../database/database.service.js';
 import { attendance, events, season_memberships, seasons, user } from '../database/schema/index.js';
@@ -10,20 +11,18 @@ import {
   type ProgressMeeting,
   type ProgressRecord,
 } from './attendance-progress.js';
-import { attendanceThroughDate, scheduledMeetingEvents } from './attendance-queries.js';
-import { visibleAttendance } from './attendance-record-reads.service.js';
+import {
+  attendanceThroughDate,
+  groupByUser,
+  scheduledMeetingEvents,
+  sessionState,
+  visibleAttendance,
+} from './attendance-queries.js';
 
 type Member = Pick<
   typeof season_memberships.$inferSelect,
   'role' | 'student_experience' | 'leadership_at_start'
 >;
-
-export type Eligibility = {
-  eligible: boolean;
-  calculatedEligible: boolean;
-  override: boolean | null;
-  results: (Rule & { actual: number; met: boolean })[];
-};
 
 const operators = {
   gte: (actual: number, threshold: number) => actual >= threshold,
@@ -104,7 +103,10 @@ export function attendanceHistory(db: AppDatabase, userIds: string[], start: Dat
       userId: attendance.user_id,
       category: attendance.category,
       checkedInAt: attendance.checked_in_at,
+      session: sessionState(),
+      automaticCredit: attendance.automatic_credit,
       checkedOutAt: attendance.checked_out_at,
+      creditedSeconds: attendance.credited_seconds,
       eventId: attendance.event_id,
       status: attendance.status,
       name: events.name,
@@ -151,13 +153,7 @@ export async function studentProgress(
     season.started_at,
     now,
   );
-  const byUser = new Map<string, ProgressRecord[]>();
-  for (const record of records) {
-    if (!record.userId) continue;
-    const group = byUser.get(record.userId);
-    if (group) group.push(record);
-    else byUser.set(record.userId, [record]);
-  }
+  const byUser = groupByUser(records);
   return members.map((member) => ({
     member,
     ...evaluateProgress(

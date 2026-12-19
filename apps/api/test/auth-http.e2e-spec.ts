@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AUTH } from '../src/auth/auth.module.js';
 import { AuthHttpModule } from '../src/auth/auth-http.module.js';
 import type { Auth } from '../src/auth.js';
+import { dashboardSecurity } from '../src/configure-http.js';
 import { DatabaseService } from '../src/database/database.service.js';
 
 @Controller()
@@ -52,6 +53,7 @@ describe('AuthHttpModule', () => {
       .useValue({})
       .compile();
     app = module.createNestApplication<NestExpressApplication>({ bodyParser: false });
+    app.use(dashboardSecurity(trustedOrigin));
     await app.init();
   });
 
@@ -78,9 +80,30 @@ describe('AuthHttpModule', () => {
     await request(app.getHttpServer()).post('/echo').send({ value: 42 }).expect(200, { value: 42 });
     await request(app.getHttpServer())
       .post('/echo')
+      .set('Origin', trustedOrigin)
       .type('form')
       .send('value[nested]=example')
       .expect(200, { value: { nested: 'example' } });
+  });
+
+  it.each(['null', 'https://other.example.org', 'http://localhost:3001'])(
+    'rejects writes from %s',
+    async (origin) => {
+      await request(app.getHttpServer())
+        .post('/echo')
+        .set('Origin', origin)
+        .send({ value: 42 })
+        .expect(403);
+    },
+  );
+
+  it('rejects originless form submissions and cross-site browser writes', async () => {
+    await request(app.getHttpServer()).post('/echo').type('form').send({ value: 42 }).expect(403);
+    await request(app.getHttpServer())
+      .post('/echo')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ value: 42 })
+      .expect(403);
   });
 
   it('requires a session by default on Nest routes', async () => {

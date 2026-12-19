@@ -67,6 +67,7 @@ function setup(...results: object[][]) {
   };
   const outreach = {
     transaction: (action: (db: typeof tx, at: Date) => unknown) => action(tx, now),
+    timeZone: () => 'America/New_York',
     currentSeason: async () => season,
     requireStaff: vi.fn(async () => season),
     role: async (_db: unknown, id: string) =>

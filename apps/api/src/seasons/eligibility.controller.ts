@@ -9,34 +9,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { recordId as seasonId, settings } from '@repo/contracts/forms';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { z } from 'zod';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { TeamAdminGuard } from '../access/team-admin.guard.js';
 import { EligibilityService } from './eligibility.service.js';
-import { defaultRules } from './requirements.js';
-
-const seasonId = z.int32().positive();
-const rule = z
-  .strictObject({
-    metric: z.enum(['outreach', 'attendance']),
-    audience: z.enum(['rookie', 'veteran', 'member', 'leadership']),
-    operator: z.literal('gte'),
-    threshold: z.number().nonnegative().multipleOf(0.01).max(9_999_999_999.99),
-    enabled: z.boolean(),
-  })
-  .refine((row) => row.metric !== 'attendance' || row.threshold <= 100);
-
-const ruleSet = z
-  .array(rule)
-  .length(defaultRules.length)
-  .refine((rows) =>
-    defaultRules.every(({ metric, audience }) =>
-      rows.some((row) => row.metric === metric && row.audience === audience),
-    ),
-  );
-
-const settings = z.strictObject({ seasonId, originalRules: ruleSet, rules: ruleSet });
 
 const decision = z.strictObject({
   seasonId,

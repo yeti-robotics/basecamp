@@ -122,6 +122,7 @@ it('displays the calendar by default', async () => {
   expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
 
   expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByText('Upcoming events')).not.toBeInTheDocument();
 });
 
 describe('linked calendar dates', () => {
@@ -309,6 +310,6 @@ it('creates calendar outreach with registration details through the opportunity 
     name: 'Demo',
     capacity: 10,
     supervisorUserId: 'mentor',
-    registrationClosesAt: new Date('2099-11-09T12:00').toISOString(),
+    registrationClosesAt: '2099-11-09T17:00:00.000Z',
   });
 });

@@ -1,17 +1,14 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-
 import { Eye } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { switchAuthUser } from '@/lib/auth-client';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
-
-// Keep the server-rendered control disabled until it can handle clicks.
-const subscribe = () => () => {};
 
 export function ImpersonationButton({
   target,
@@ -21,11 +18,7 @@ export function ImpersonationButton({
   menuItemClassName?: string;
 }) {
   const client = useQueryClient();
-  const ready = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
+  const ready = useHydrated();
   const [pending, setPending] = useState(false);
   const label = target ? 'View as user' : 'Stop impersonating';
 

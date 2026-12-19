@@ -1,12 +1,14 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useForm } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Rule } from '@/lib/eligibility';
-import { useServerMutation } from '@/lib/use-server-mutation';
+import { stringField, submitForm } from '@/lib/submit-form';
+import { useActionMutation } from '@/lib/use-server-mutation';
+import { saveRequirements } from './actions';
 
 const labels = {
   rookie: 'Rookie outreach',
@@ -22,52 +24,39 @@ export function CompetitionRequirements({
   seasonId: number;
   rules: Rule[] | null;
 }) {
-  const router = useRouter();
   // A router refresh must not attach a newer snapshot to edits in the open form.
   const [originalRules, setOriginalRules] = useState<Rule[] | null>(null);
   const rules = originalRules ?? latestRules;
-  const { mutate, isPending: pending } = useServerMutation({
-    mutationFn: persist,
-    onSuccess: (_, updated) => {
-      setOriginalRules(updated);
-      setSaved(true);
-      router.refresh();
-    },
-    onError: (error) => setError(error.message),
-  });
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
+  const {
+    mutate,
+    isPending: pending,
+    error,
+  } = useActionMutation(saveRequirements, (updated) => {
+    setOriginalRules(updated.rules);
+    setSaved(true);
+  });
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    if (!rules) return;
-    const form = new FormData(event.currentTarget);
-    const updated = rules.map((rule) => ({
-      ...rule,
-      enabled: form.has(`enabled-${rule.audience}`),
-      threshold: Number(form.get(rule.audience)),
-    }));
-    setError('');
-    setSaved(false);
-    mutate(updated);
-  }
-
-  async function persist(updated: Rule[]) {
-    const response = await fetch('/api/eligibility/rules', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ seasonId, originalRules: rules, rules: updated }),
-    }).catch(() => {
-      throw new Error('Requirements could not be saved. Check your connection and try again.');
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(
-        typeof result?.message === 'string' ? result.message : 'Requirements could not be saved.',
-      );
-    }
-  }
+  const form = useForm({
+    defaultValues: {
+      rules: (rules ?? []).map((rule) => ({ ...rule, threshold: String(rule.threshold) })),
+    },
+    listeners: {
+      onChange: () => {
+        setOriginalRules(rules);
+        setSaved(false);
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (pending || !rules) return;
+      setSaved(false);
+      mutate({
+        seasonId,
+        originalRules: rules,
+        rules: value.rules.map((rule) => ({ ...rule, threshold: Number(rule.threshold) })),
+      });
+    },
+  });
 
   return (
     <section id="requirements" className="mt-5 scroll-mt-24 border-t pt-5">
@@ -77,44 +66,46 @@ export function CompetitionRequirements({
           Competition requirements could not be loaded.
         </p>
       ) : (
-        <form
-          key={JSON.stringify(rules)}
-          onSubmit={save}
-          onChange={() => {
-            setOriginalRules(rules);
-            setSaved(false);
-          }}
-        >
+        <form onSubmit={submitForm(form)}>
           <p className="mt-1 text-sm text-muted-foreground">
             Students must meet every enabled minimum that applies to them. Midseason promotions keep
             the member attendance target.
           </p>
           <fieldset disabled={pending} className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            {rules.map((rule) => {
+            {rules.map((rule, index) => {
               const label = labels[rule.audience];
               const hours = rule.metric === 'outreach';
               return (
                 <div key={rule.audience} className="flex items-end gap-3">
                   <Label className="grid flex-1 gap-2">
                     {label} ({hours ? 'hours' : '%'})
-                    <Input
-                      type="number"
-                      name={rule.audience}
-                      required
-                      min={0}
-                      max={hours ? 9999999999.99 : 100}
-                      step="0.01"
-                      defaultValue={rule.threshold}
-                    />
+                    <form.Field name={`rules[${index}].threshold`}>
+                      {(field) => (
+                        <Input
+                          type="number"
+                          {...stringField(field)}
+                          required
+                          min={0}
+                          max={hours ? 9999999999.99 : 100}
+                          step="0.01"
+                        />
+                      )}
+                    </form.Field>
                   </Label>
                   <Label className="h-9 text-xs">
-                    <input
-                      type="checkbox"
-                      name={`enabled-${rule.audience}`}
-                      aria-label={`Enable ${label.toLowerCase()}`}
-                      className="size-4 accent-primary"
-                      defaultChecked={rule.enabled}
-                    />
+                    <form.Field name={`rules[${index}].enabled`}>
+                      {(field) => (
+                        <input
+                          type="checkbox"
+                          name={field.name}
+                          aria-label={`Enable ${label.toLowerCase()}`}
+                          className="size-4 accent-primary"
+                          checked={field.state.value}
+                          onBlur={field.handleBlur}
+                          onChange={(event) => field.handleChange(event.target.checked)}
+                        />
+                      )}
+                    </form.Field>
                     Enabled
                   </Label>
                 </div>
@@ -131,7 +122,7 @@ export function CompetitionRequirements({
               )}
               {error && (
                 <p role="alert" className="text-sm text-destructive">
-                  {error}
+                  {error.message}
                 </p>
               )}
             </div>

@@ -4,73 +4,41 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, gte, ilike, lte, sql } from 'drizzle-orm';
+import type {
+  AttendanceRecord,
+  AttendanceRecordFilter,
+  AttendanceRecordList,
+} from '@repo/contracts/attendance';
+import { and, desc, eq, gte, ilike, lte } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import {
   type AttendanceStatus,
   attendance,
-  attendanceAudit,
   attendanceStatus,
   events,
   user,
 } from '../database/schema/index.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
+import { parseInstant } from '../instant.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
+import {
+  attendanceRecordColumns,
+  recordedHours,
+  sessionState,
+  visibleAttendance,
+} from './attendance-queries.js';
 
-type AttendanceCategory = (typeof attendance.$inferSelect)['category'];
-
+export type { AttendanceRecordFilter } from '@repo/contracts/attendance';
 export const RECORD_LIST_LIMIT = 200;
 export const RECORD_EXPORT_LIMIT = 10_000;
 const SEARCH_MAX_LENGTH = 100;
+type RecordRow = Omit<AttendanceRecord<Date>, 'hours'> & { creditedSeconds: number | null };
 
-export interface AttendanceRecordFilter {
-  q?: string;
-  from?: string;
-  to?: string;
-  status?: string;
-}
-
-// Retain reversed outreach credits for audit history, but omit them from activity and exports.
-export const visibleAttendance = sql`(${events.outreach_capacity} is null or ${attendance.checked_out_at} is distinct from ${attendance.checked_in_at})`;
-
-const recordColumns = {
-  id: attendance.id,
-  userId: attendance.user_id,
-  memberName: user.name,
-  memberImage: user.image,
-  eventId: attendance.event_id,
-  eventName: events.name,
-  category: attendance.category,
-  status: attendance.status,
-  checkedInAt: attendance.checked_in_at,
-  checkedOutAt: attendance.checked_out_at,
-  edited: sql<boolean>`exists (select 1 from ${attendanceAudit} where ${attendanceAudit.attendance_id} = ${attendance.id} and ${attendanceAudit.action} = 'record_updated')`,
-};
-
-type RecordRow = {
-  id: number;
-  userId: string | null;
-  memberName: string | null;
-  memberImage: string | null;
-  eventId: number | null;
-  eventName: string | null;
-  category: AttendanceCategory;
-  status: AttendanceStatus;
-  checkedInAt: Date;
-  checkedOutAt: Date | null;
-  edited: boolean;
-};
-
-export function hoursFor(checkedInAt: Date, checkedOutAt: Date | null): number {
-  if (!checkedOutAt) return 0;
-  const hours = (checkedOutAt.getTime() - checkedInAt.getTime()) / 3_600_000;
-  return Math.max(0, Math.round(hours * 100) / 100);
-}
-
-function toRecord(row: RecordRow) {
+function toRecord(row: RecordRow): AttendanceRecord<Date> {
   return {
     ...row,
     edited: Boolean(row.edited),
-    hours: hoursFor(row.checkedInAt, row.checkedOutAt),
+    hours: recordedHours(row.checkedInAt, row.checkedOutAt, row.creditedSeconds),
   };
 }
 
@@ -95,21 +63,21 @@ export function recordStatus(value: unknown, allowNormal: boolean): AttendanceSt
   return value as AttendanceStatus;
 }
 
-export function recordTimestamp(value: unknown, field: string): Date {
-  if (typeof value !== 'string') throw new BadRequestException(`${field} is required`);
-  const timestamp = new Date(value);
-  if (Number.isNaN(timestamp.getTime())) {
-    throw new BadRequestException(`${field} must be a valid timestamp`);
-  }
-  return timestamp;
-}
-
 @Injectable()
 export class AttendanceRecordReadsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly authorization: SeasonAuthorizationService,
+    private readonly zones: TeamTimeZone,
   ) {}
+  private async columns() {
+    return {
+      ...attendanceRecordColumns,
+      memberImage: user.image,
+      eventId: attendance.event_id,
+      session: sessionState(await this.zones.get(this.database.db)),
+    };
+  }
 
   async list(actorId: string, filter: AttendanceRecordFilter = {}) {
     return this.queryRecords(actorId, filter, RECORD_LIST_LIMIT);
@@ -130,26 +98,36 @@ export class AttendanceRecordReadsService {
   }
 
   // Both paths share the same authorization, validation, filtering, and ordering.
-  private async queryRecords(actorId: string, filter: AttendanceRecordFilter, limit: number) {
+  private async queryRecords(
+    actorId: string,
+    filter: AttendanceRecordFilter,
+    limit: number,
+  ): Promise<AttendanceRecordList<Date>> {
     await requireAttendanceManager(this.authorization, actorId);
     const search = this.optionalSearch(filter.q);
-    const from = filter.from ? recordTimestamp(filter.from, 'From') : undefined;
-    const to = filter.to ? recordTimestamp(filter.to, 'To') : undefined;
+    const from = filter.from ? parseInstant(filter.from, 'From') : undefined;
+    const to = filter.to ? parseInstant(filter.to, 'To') : undefined;
     if (from && to && to < from) throw new BadRequestException('To must be on or after From');
     const status = filter.status ? recordStatus(filter.status, true) : undefined;
+    const session = filter.session;
+    if (session !== undefined && session !== 'active' && session !== 'missing') {
+      throw new BadRequestException('Choose a valid session');
+    }
 
+    const columns = await this.columns();
     const rows = await this.database.db
-      .select(recordColumns)
+      .select(columns)
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))
       .where(
         and(
           visibleAttendance,
-          search ? ilike(user.name, `%${search.replace(/[\\%_]/g, '\\$&')}%`) : undefined,
+          search ? ilike(columns.memberName, `%${search.replace(/[\\%_]/g, '\\$&')}%`) : undefined,
           from ? gte(attendance.checked_in_at, from) : undefined,
           to ? lte(attendance.checked_in_at, to) : undefined,
           status ? eq(attendance.status, status) : undefined,
+          session ? eq(columns.session, session) : undefined,
         ),
       )
       .orderBy(desc(attendance.checked_in_at), desc(attendance.id))
@@ -163,7 +141,7 @@ export class AttendanceRecordReadsService {
 
   async findById(id: number) {
     const [row] = await this.database.db
-      .select(recordColumns)
+      .select(await this.columns())
       .from(attendance)
       .leftJoin(user, eq(attendance.user_id, user.id))
       .leftJoin(events, eq(attendance.event_id, events.id))

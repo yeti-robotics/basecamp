@@ -473,3 +473,55 @@ it('cancels superseded credit history and ignores an older response', async () =
   expect(screen.queryByText(/First shift/)).toBeNull();
   expect(screen.getByText(/Second shift/)).toBeVisible();
 });
+
+it.each([
+  ['Correct hours', 'PATCH', 9],
+  ['Approve hours', 'POST', null],
+] as const)(
+  'preserves the second 01:30 when changing only checkout in %s',
+  async (action, method, attendanceId) => {
+    const repeated = '2027-11-07T06:30:00.000Z';
+    const opportunity = {
+      ...completed,
+      timeZone: 'America/New_York',
+      startsAt: attendanceId ? '2027-11-07T05:00:00Z' : repeated,
+      endsAt: '2027-11-07T08:00:00Z',
+    };
+    const person = {
+      userId: 'student',
+      name: 'Fixture Student',
+      registeredAt: now,
+      withdrawnAt: null,
+      attendanceId,
+      creditedHours: attendanceId ? 1 : 0,
+      checkedInAt: attendanceId ? repeated : null,
+      checkedOutAt: attendanceId ? '2027-11-07T07:30:00Z' : null,
+    };
+    fetchMock
+      .mockResolvedValueOnce(response([person]))
+      .mockResolvedValueOnce(response({ attendanceId: 9 }))
+      .mockResolvedValue(response([person]));
+    renderDashboard(
+      <OutreachDashboard
+        view={{ ...view, canManage: true, canRegister: false, opportunities: [opportunity] }}
+        now="2027-11-08T12:00:00Z"
+      />,
+    );
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Past 1' }), { button: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
+    const panel = within(screen.getByRole('region', { name: 'Participants' }));
+    fireEvent.click(await panel.findByRole('button', { name: action }));
+    fireEvent.change(panel.getByLabelText(/Actual end/), { target: { value: '2027-11-07T02:45' } });
+    fireEvent.change(panel.getByLabelText('Reason'), { target: { value: 'Verified checkout' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Save credit' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/outreach/2/participants/student/credit',
+      expect.objectContaining({ method }),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toMatchObject({
+      checkedInAt: repeated,
+      checkedOutAt: '2027-11-07T07:45:00.000Z',
+    });
+  },
+);
