@@ -17,7 +17,7 @@ describe('Necord discovery across bot restarts', () => {
   const discovery = readyDiscovery();
 
   afterEach(() => {
-    (discovery as { contextCallback?: unknown }).contextCallback = undefined;
+    Reflect.set(discovery, 'contextCallback', undefined);
   });
 
   it('binds the new bot context after the previous one was destroyed', () => {

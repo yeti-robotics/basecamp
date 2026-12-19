@@ -1,14 +1,16 @@
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { toast } from 'sonner';
+import { expect, it, vi } from 'vitest';
 import { DashboardOverview } from '../app/DashboardOverview';
 import type { AttendanceOverview } from '../lib/attendance';
 
-jest.mock('sonner', () => ({ toast: { error: jest.fn(), dismiss: jest.fn() } }));
-jest.mock('../app/SignOutButton', () => ({
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('../app/SignOutButton', () => ({
   SignOutButton: () => <button type="button">Sign out</button>,
 }));
-const user = { id: 'member-a', name: 'Alex Member', email: 'alex@example.com' };
+vi.mock('../app/WebAttendance', () => ({
+  WebAttendance: () => <div>Web attendance</div>,
+}));
 const attendance: AttendanceOverview = {
   season: { id: 1, name: '2026–27' },
   hours: { meeting: 12.5, outreach: 4, total: 16.5 },
@@ -26,21 +28,20 @@ const attendance: AttendanceOverview = {
 };
 
 it('renders fetched hours, caps progress, and identifies open attendance', () => {
-  render(<DashboardOverview user={user} attendance={attendance} />);
+  render(<DashboardOverview firstName="Alex" attendance={attendance} />);
   expect(screen.getByText('16.5')).toBeInTheDocument();
   expect(screen.getByText('Robot build')).toBeInTheDocument();
   expect(screen.getByText('In progress')).toBeInTheDocument();
-  expect(screen.getByRole('progressbar', { name: 'Meeting attendance progress' })).toHaveAttribute(
-    'aria-valuenow',
-    '100',
-  );
+  expect(
+    screen.getByRole('progressbar', { name: 'Season meeting target progress' }),
+  ).toHaveAttribute('aria-valuenow', '100');
   expect(
     screen.queryByRole('progressbar', { name: 'Outreach participation progress' }),
   ).not.toBeInTheDocument();
 });
 
 it('distinguishes API failure from empty history', () => {
-  render(<DashboardOverview user={user} attendance={null} />);
+  render(<DashboardOverview firstName="Alex" attendance={null} />);
   expect(screen.getByRole('status')).toHaveTextContent('Attendance could not be loaded');
   expect(toast.error).toHaveBeenCalledWith(
     'Attendance could not be loaded',
@@ -54,7 +55,7 @@ it('distinguishes API failure from empty history', () => {
 it('shows the empty state only after successfully fetching no records', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         hours: { meeting: 0, outreach: 0, total: 0 },
@@ -69,20 +70,19 @@ it('shows the empty state only after successfully fetching no records', () => {
 it('keeps progress within the accessible range for negative hours', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{ ...attendance, hours: { ...attendance.hours, meeting: -1 } }}
     />,
   );
-  expect(screen.getByRole('progressbar', { name: 'Meeting attendance progress' })).toHaveAttribute(
-    'aria-valuenow',
-    '0',
-  );
+  expect(
+    screen.getByRole('progressbar', { name: 'Season meeting target progress' }),
+  ).toHaveAttribute('aria-valuenow', '0');
 });
 
 it('handles zero requirements without rendering an invalid progress bar', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{ ...attendance, requirements: { meeting: 0, outreach: 0 } }}
     />,
   );
@@ -93,7 +93,7 @@ it('handles zero requirements without rendering an invalid progress bar', () => 
 it('shows completed attendance hours and a missing-season notice', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         season: null,
@@ -121,7 +121,7 @@ const progress = {
 it('compares meeting hours with what is expected so far and counts meetings', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         requirements: { meeting: 26, outreach: 5, track: 'member' },
@@ -132,8 +132,8 @@ it('compares meeting hours with what is expected so far and counts meetings', ()
 
   expect(screen.getByRole('heading', { name: 'Meetings so far' })).toBeInTheDocument();
   expect(screen.getByText('5 finished · 16.0 hrs')).toBeInTheDocument();
-  expect(screen.getByText('2.1 hrs ahead')).toBeInTheDocument();
-  expect(screen.getByText('Expected by now: 10.4 hrs. You have 12.5.')).toBeInTheDocument();
+  expect(screen.getByText('2.10 hrs ahead')).toBeInTheDocument();
+  expect(screen.getByText('Expected by now: 10.40 hrs. You have 12.50.')).toBeInTheDocument();
   const counts = Object.fromEntries(
     ['Attended', 'Excused', 'Missed'].map((label) => [
       label,
@@ -143,28 +143,54 @@ it('compares meeting hours with what is expected so far and counts meetings', ()
   expect(counts).toEqual({ Attended: '3', Excused: '1', Missed: '1' });
 });
 
-it('uses the leadership target for Student Leaders and shows when they are behind', () => {
+it('shows a student leader the required hours to date and their shortfall to the hundredth', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
-        requirements: { meeting: 39, outreach: 5, track: 'leadership' },
-        progress,
+        hours: { meeting: 13, outreach: 0, total: 13 },
+        requirements: { meeting: 39, outreach: null, track: 'leadership' },
+        eligibility: {
+          calculatedEligible: false,
+          eligible: false,
+          override: null,
+          results: [
+            {
+              metric: 'attendance',
+              audience: 'leadership',
+              threshold: 85,
+              enabled: true,
+              operator: 'gte',
+              actual: 76.47,
+              met: false,
+            },
+          ],
+        },
+        progress: {
+          completedMeetings: 2,
+          attendedMeetings: 1,
+          excusedMeetings: 1,
+          missedMeetings: 0,
+          completedMeetingHours: 20,
+          scheduledMeetingHours: 30,
+          expectedHours: { member: 12.75, leadership: 14.45 },
+        },
       }}
     />,
   );
 
-  expect(screen.getByText('3.1 hrs behind')).toBeInTheDocument();
+  expect(screen.getByText('1.45 hrs behind')).toBeInTheDocument();
   expect(
-    screen.getByText('Expected by now: 15.6 hrs for the leadership target. You have 12.5.'),
+    screen.getByText('Expected by now: 14.45 hrs for the leadership target. You have 13.00.'),
   ).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Season meeting target' })).toBeInTheDocument();
 });
 
 it('explains when no meetings have finished and hides the pace without a requirement', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         requirements: null,
@@ -189,7 +215,7 @@ it('explains when no meetings have finished and hides the pace without a require
 it('labels excused time in recent activity', () => {
   render(
     <DashboardOverview
-      user={user}
+      firstName="Alex"
       attendance={{
         ...attendance,
         recentActivity: [
@@ -205,4 +231,72 @@ it('labels excused time in recent activity', () => {
   );
 
   expect(screen.getByText(/Excused/)).toBeInTheDocument();
+});
+
+it('shows the admin decision alongside progress on the student’s active requirements', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        requirements: { meeting: null, outreach: 60, track: 'member' },
+        eligibility: {
+          calculatedEligible: false,
+          eligible: true,
+          override: true,
+          results: [
+            {
+              metric: 'outreach',
+              audience: 'rookie',
+              threshold: 60,
+              operator: 'gte',
+              enabled: true,
+              actual: 4,
+              met: false,
+            },
+          ],
+        },
+      }}
+    />,
+  );
+  const summary = screen.getByRole('region', { name: 'Competition eligibility' });
+  expect(summary).toHaveTextContent('Eligible');
+  expect(summary).toHaveTextContent('Admin override');
+  expect(summary).toHaveTextContent('4 of 60 hours');
+  expect(summary).toHaveTextContent('56 hours to go');
+  expect(screen.queryByText('Season meeting target')).not.toBeInTheDocument();
+});
+
+it('shows one second behind when 44:59 and the 45-minute target both display as 0.75 hours', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        hours: { meeting: 0.75, outreach: 0, total: 0.75 },
+        requirements: { meeting: null, outreach: 50, track: 'member' },
+        progress: {
+          ...progress,
+          expectedHours: { member: 0.75, leadership: 0.85 },
+          remainingSeconds: 1,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('1 second behind')).toBeVisible();
+  expect(screen.queryByText(/hrs ahead/)).not.toBeInTheDocument();
+});
+
+it('labels stale activity as a missing sign-out', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        recentActivity: attendance.recentActivity.map((row) => ({ ...row, session: 'missing' })),
+      }}
+    />,
+  );
+  expect(screen.getByText('Missing sign-out')).toBeInTheDocument();
+  expect(screen.queryByText('In progress')).not.toBeInTheDocument();
 });

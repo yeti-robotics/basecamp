@@ -1,664 +1,608 @@
-import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type ComponentProps, useEffect, useState } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { RosterMember } from '@/lib/roster';
+import { renderDashboard } from '@/src/render-dashboard';
 import { downloadCsv } from '../../lib/csv';
 import { RosterTable } from './RosterTable';
 
-const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+const mockRefresh = vi.fn();
+const mockPush = vi.fn();
+vi.mock('../../lib/auth-client', () => ({ switchAuthUser: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: mockRefresh, push: mockPush }),
+}));
 
-jest.mock('../../lib/csv', () => ({
-  ...jest.requireActual('../../lib/csv'),
-  downloadCsv: jest.fn(),
+vi.mock('../../lib/csv', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/csv')>()),
+  downloadCsv: vi.fn(),
 }));
 
 const season = { id: 4, name: '2027–28', startsOn: '2027-05-15', endsOn: '2028-05-14' };
-const searchableMembers: RosterMember[] = [
-  {
-    id: 1,
-    userId: 'member-1',
-    name: 'Alex Member',
-    image: null,
-    role: 'student',
-    studentExperience: 'rookie',
-    state: 'active',
-  },
-  {
-    id: 2,
-    userId: 'mentor-1',
-    name: 'Morgan Mentor',
-    image: null,
-    role: 'mentor',
-    studentExperience: null,
-    state: 'active',
-  },
-];
+const alex: RosterMember = {
+  id: 1,
+  userId: 'member-1',
+  name: 'Alex Member',
+  image: null,
+  role: 'student',
+  studentExperience: 'rookie',
+  state: 'active',
+};
+const morgan: RosterMember = {
+  id: 2,
+  userId: 'mentor-1',
+  name: 'Morgan Mentor',
+  image: null,
+  role: 'mentor',
+  studentExperience: null,
+  state: 'active',
+};
+const removed: RosterMember = {
+  ...alex,
+  id: 3,
+  userId: 'removed-1',
+  name: 'Taylor Former',
+  state: 'removed',
+};
+
+function rosterElement(overrides: Partial<ComponentProps<typeof RosterTable>> = {}) {
+  return (
+    <RosterTable
+      season={season}
+      members={[alex, morgan]}
+      ownMember={null}
+      canManage
+      {...overrides}
+    />
+  );
+}
+
+function renderRoster(overrides?: Partial<ComponentProps<typeof RosterTable>>) {
+  return renderDashboard(rosterElement(overrides));
+}
+
+function renderWithRefresh(initial: RosterMember[], refreshed: RosterMember[]) {
+  function RefreshableRoster() {
+    const [members, setMembers] = useState(initial);
+    useEffect(() => {
+      mockRefresh.mockImplementation(() => setMembers(refreshed));
+    }, []);
+    return rosterElement({ members });
+  }
+
+  return renderDashboard(<RefreshableRoster />);
+}
+
+async function chooseSelect(label: string, option: string, container: HTMLElement = document.body) {
+  const trigger = within(container).getByRole('combobox', { name: label });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+function search(value: string) {
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), {
+    target: { value },
+  });
+}
+
+function rowFor(name: string) {
+  return screen.getByRole('row', { name: new RegExp(name) });
+}
+
+async function openAccessAction(name: string, action: string) {
+  fireEvent.keyDown(screen.getByRole('button', { name: `Actions for ${name}` }), {
+    key: 'Enter',
+  });
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+  return screen.findByRole('alertdialog');
+}
+
+function successfulResponse() {
+  return { ok: true, json: async () => ({}) };
+}
+
+const request = vi.fn();
 
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) }) as jest.Mock;
-  mockRefresh.mockClear();
-  jest.mocked(downloadCsv).mockClear();
+  request.mockReset().mockResolvedValue(successfulResponse());
+  global.fetch = request;
+  mockRefresh.mockReset();
+  mockPush.mockClear();
+  vi.mocked(downloadCsv).mockClear();
 });
 
-it('shows the current season and roster roles with student experience', () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[
-        {
-          id: 1,
-          userId: 'member-1',
-          name: 'Alex Member',
-          image: null,
-          role: 'student_leader',
-          studentExperience: 'veteran',
-          state: 'active',
-        },
-        {
-          id: 2,
-          userId: 'mentor-1',
-          name: 'Morgan Mentor',
-          image: null,
-          role: 'mentor',
-          studentExperience: null,
-          state: 'active',
-        },
-      ]}
-      ownMember={null}
-      seasons={[]}
-      canManage={false}
-    />,
-  );
+it('shows the season and its active membership count while filtering the roster', async () => {
+  renderRoster({ members: [alex, morgan, removed] });
+  expect(screen.getByText(season.name)).toBeVisible();
+  expect(screen.getByText('May 15, 2027')).toHaveAttribute('datetime', season.startsOn);
+  expect(screen.getByText('May 14, 2028')).toHaveAttribute('datetime', season.endsOn);
+  expect(screen.getByText('2 active')).toBeVisible();
+  expect(rowFor(alex.name)).toHaveTextContent('Rookie');
+  expect(screen.queryByRole('row', { name: /Taylor Former/ })).not.toBeInTheDocument();
 
-  expect(screen.getByRole('heading', { name: '2027–28' })).toBeInTheDocument();
-  expect(screen.getByText('Alex Member')).toBeInTheDocument();
-  expect(
-    within(screen.getByRole('table')).getByRole('cell', { name: 'Student Leader', exact: true }),
-  ).toBeInTheDocument();
-  expect(
-    within(screen.getByRole('table')).getByRole('cell', { name: 'Veteran', exact: true }),
-  ).toBeInTheDocument();
-  expect(screen.getByText('Morgan Mentor')).toBeInTheDocument();
-  expect(
-    within(screen.getByRole('table')).getByRole('cell', { name: 'Mentor', exact: true }),
-  ).toBeInTheDocument();
+  await chooseSelect('Role', 'Mentor');
+  expect(screen.getByText('Showing 1 of 3 members')).toBeVisible();
+  expect(screen.getByText('2 active')).toBeVisible();
+  expect(rowFor(morgan.name)).toBeVisible();
 });
 
-it('shows preferred names with Discord identity and searches either name', () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[{ ...searchableMembers[0]!, preferredName: 'Sam Rivers' }]}
-      ownMember={null}
-      seasons={[]}
-      canManage={false}
-    />,
-  );
+it('searches across preferred and account names and recovers from no matches', () => {
+  renderRoster({ members: [{ ...alex, preferredName: 'Sam Rivers' }, morgan] });
 
-  expect(screen.getByText('Sam Rivers')).toBeInTheDocument();
-  expect(screen.getByText('Discord: Alex Member')).toBeInTheDocument();
-  expect(screen.getByText('SR')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Sam' } });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 1 members');
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex' } });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 1 members');
+  expect(screen.getByPlaceholderText('Search members')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Sam Rivers' })).toHaveAccessibleDescription(
+    /Account name: Alex Member/,
+  );
+  expect(rowFor('Sam Rivers')).toHaveTextContent('Alex Member');
+  search('  mEmBeR   saM  ');
+  expect(rowFor('Sam Rivers')).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Morgan Mentor/ })).not.toBeInTheDocument();
+  search('Alex Morgan');
+  expect(screen.getByText('No members match your search')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  expect(rowFor(morgan.name)).toBeVisible();
+  expect(rowFor('Sam Rivers')).toBeVisible();
+});
+
+it('shows one name when the preferred and account names agree or either is blank', async () => {
+  renderRoster({
+    members: [
+      { ...alex, preferredName: '  ALEX member  ', linkedProviders: [] },
+      { ...morgan, preferredName: '   ' },
+      { ...removed, state: 'active', preferredName: 'Taylor', name: '   ' },
+    ],
+  });
+  for (const name of ['ALEX member', 'Morgan Mentor', 'Taylor']) {
+    const opener = screen.getByRole('button', { name });
+    expect(opener).toHaveAccessibleDescription('Enabled');
+    expect(opener.textContent?.match(new RegExp(name, 'gi'))).toHaveLength(1);
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'ALEX member' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent?.match(/alex member/gi)).toHaveLength(1);
+  expect(within(dialog).queryByText('Connected accounts')).not.toBeInTheDocument();
+});
+
+it('reveals only the connected provider names in a single member editor', async () => {
+  renderRoster({
+    members: [{ ...alex, linkedProviders: ['discord', 'github', 'district-sso', 'discord'] }],
+  });
+  expect(screen.queryByText('Connected accounts')).not.toBeInTheDocument();
+  search('discord');
+  expect(screen.getByText('No members match your search')).toBeVisible();
+  search('');
+  fireEvent.click(screen.getByRole('button', { name: alex.name }));
+  const editor = within(await screen.findByRole('dialog'));
+  expect(editor.getByText('Discord')).not.toBeVisible();
+  fireEvent.click(editor.getByText('Connected accounts'));
+  for (const provider of ['Discord', 'GitHub', 'District SSO'])
+    expect(editor.getByText(provider)).toBeVisible();
+  expect(editor.getByRole('button', { name: 'Save assignment' })).toBeDisabled();
+});
+
+it('filters removed memberships separately from account suspension', async () => {
+  renderRoster({ members: [alex, { ...morgan, suspended: true }, removed] });
+  await chooseSelect('Account status', 'Suspended');
+  expect(rowFor(morgan.name)).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Taylor Former/ })).not.toBeInTheDocument();
+
+  await chooseSelect('Membership status', 'Removed members');
+  expect(screen.getByText('No members match your search')).toBeVisible();
+  await chooseSelect('Account status', 'Enabled');
+  expect(rowFor(removed.name)).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Morgan Mentor/ })).not.toBeInTheDocument();
+});
+
+it('combines role, experience, and name filters and resets them together', async () => {
+  const riley = {
+    ...alex,
+    id: 5,
+    userId: 'member-5',
+    name: 'Riley Student',
+    studentExperience: 'veteran',
+  } as const;
+  renderRoster({ members: [alex, riley, morgan, removed] });
+  await chooseSelect('Role', 'Mentor');
+  await chooseSelect('Experience', 'Rookie');
+  expect(screen.getByText('No members match your search')).toBeVisible();
+  await chooseSelect('Role', 'Student');
+  expect(rowFor(alex.name)).toBeVisible();
+  search('Riley');
+  expect(screen.getByText('No members match your search')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(rowFor(alex.name)).toBeVisible();
+  expect(rowFor(riley.name)).toBeVisible();
+  expect(rowFor(morgan.name)).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Taylor Former/ })).not.toBeInTheDocument();
 });
 
 it('shows an explicit empty state for a new season roster', () => {
-  render(<RosterTable season={season} members={[]} ownMember={null} seasons={[]} canManage />);
-  expect(screen.getByText('No one has joined this season yet.')).toBeInTheDocument();
+  renderRoster({ members: [] });
+  expect(screen.getByText('No one has joined this season yet.')).toBeVisible();
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-  expect(screen.queryByText('No members match your search')).not.toBeInTheDocument();
 });
 
-it('updates the season, member names, and result count from new API props', () => {
-  const { rerender } = render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
-  );
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 2 of 2 members');
+it('updates displayed roster records after refreshed props arrive', () => {
+  const { rerender } = renderRoster();
   rerender(
     <RosterTable
-      season={{ id: 9, name: 'Updated season', startsOn: '2029-01-01', endsOn: '2029-12-31' }}
-      members={[{ ...searchableMembers[0]!, name: 'New database name' }]}
+      season={{ ...season, id: 9, name: 'Updated season' }}
+      members={[{ ...alex, name: 'New database name' }]}
       ownMember={null}
-      canManage={false}
+      canManage
     />,
   );
-  expect(screen.getByRole('heading', { name: 'Updated season' })).toBeVisible();
-  expect(screen.getByText('New database name')).toBeVisible();
-  expect(screen.queryByText('Morgan Mentor')).not.toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 1 members');
-  expect(screen.getByText('Jan 1, 2029')).toHaveAttribute('datetime', '2029-01-01');
+  expect(screen.getByText('Updated season')).toBeVisible();
+  expect(rowFor('New database name')).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Morgan Mentor/ })).not.toBeInTheDocument();
+  expect(screen.getByText('Showing 1 of 1 members')).toBeVisible();
 });
 
-it('clears search without losing an open member editor or its draft', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  const edit = screen.getByRole('button', { name: 'Edit member Alex Member' });
-  expect(edit).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByRole('combobox', { name: 'Role for Alex Member' })).not.toBeInTheDocument();
-  fireEvent.click(edit);
-  fireEvent.change(screen.getByLabelText('Role for Alex Member'), {
-    target: { value: 'student_leader' },
-  });
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Morgan' } });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2 members');
-  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-  expect(screen.getByLabelText('Role for Alex Member')).toBeVisible();
-  expect(screen.getByLabelText('Role for Alex Member')).toHaveValue('student_leader');
-  expect(edit).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 2 of 2 members');
+it('opens the editor by preferred name and confirms before discarding a changed assignment', async () => {
+  renderRoster({ members: [{ ...alex, preferredName: 'Sam Rivers' }, morgan] });
+  const opener = screen.getByRole('button', { name: 'Sam Rivers' });
+  fireEvent.click(opener);
+  const dialog = await screen.findByRole('dialog', { name: 'Edit member' });
+  expect(within(dialog).getByText('Sam Rivers')).toBeVisible();
+  expect(within(dialog).getByText(/Alex Member/)).toBeVisible();
+  expect(within(dialog).getByText(/2027–28/)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Save assignment' })).toBeDisabled();
+  await chooseSelect('Role', 'Mentor', dialog);
+  expect(within(dialog).queryByRole('combobox', { name: 'Experience' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  let confirmation = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Keep editing' }));
+  expect(within(dialog).getByRole('combobox', { name: 'Role' })).toHaveTextContent('Mentor');
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  confirmation = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Discard changes' }));
+  await waitFor(() => expect(opener).toHaveFocus());
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(opener);
+  expect(
+    within(await screen.findByRole('dialog')).getByRole('combobox', { name: 'Role' }),
+  ).toHaveTextContent('Student');
+  expect(request).not.toHaveBeenCalled();
 });
 
-it('shows a recoverable error when saving cannot reach the API', async () => {
-  global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
+it('keeps a failed assignment draft and retries it without changing the saved roster role early', async () => {
+  request.mockRejectedValueOnce(new TypeError('fetch failed'));
+  renderWithRefresh(
+    [alex, morgan],
+    [{ ...alex, role: 'student_leader', studentExperience: 'veteran' }, morgan],
+  );
+  const savedRow = rowFor(alex.name);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  const dialog = await screen.findByRole('dialog');
+  const editor = within(dialog);
+  await chooseSelect('Role', 'Student Leader', dialog);
+  expect(editor.getByRole('checkbox', { name: 'Leader at season start' })).not.toBeChecked();
+  await chooseSelect('Experience', 'Veteran', dialog);
+  expect(editor.getByText('Student → Student Leader')).toBeVisible();
+  expect(editor.getByText('Rookie → Veteran')).toBeVisible();
+  const save = editor.getByRole('button', { name: 'Save assignment' });
+  fireEvent.click(save);
+  expect(await editor.findByRole('alert')).toHaveTextContent(
     'Check your connection and try again.',
   );
-  expect(screen.getByRole('button', { name: 'Save assignment' })).toBeEnabled();
+  expect(savedRow).toHaveTextContent('Rookie');
+  expect(savedRow).not.toHaveTextContent('Student Leader');
+  expect(editor.getByRole('combobox', { name: 'Role' })).toHaveTextContent('Student Leader');
+  expect(editor.getByRole('combobox', { name: 'Experience' })).toHaveTextContent('Veteran');
   expect(mockRefresh).not.toHaveBeenCalled();
-});
 
-it('filters by partial member name ignoring capitalization and surrounding whitespace', () => {
-  render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
-  );
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), {
-    target: { value: '  oRgAn  ' },
+  await act(async () => {
+    fireEvent.click(save);
   });
-  expect(screen.getByText('Morgan Mentor')).toBeInTheDocument();
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Save assignment' })).not.toBeInTheDocument();
-  expect(global.fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/roster/members/1',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ role: 'student_leader', studentExperience: 'veteran' }),
+    }),
+  );
+  expect(rowFor(alex.name)).toHaveTextContent('Student Leader');
+  expect(rowFor(alex.name)).toHaveTextContent('Veteran');
+  expect(mockRefresh).toHaveBeenCalled();
 });
 
-it.each(['Mentor Morgan', '  mEnToR   Morgan  ', 'Morgan\tMentor'])(
-  'matches all search words regardless of order and whitespace (%j)',
-  (value) => {
-    render(
-      <RosterTable
-        season={season}
-        members={searchableMembers}
-        ownMember={null}
-        canManage={false}
-      />,
-    );
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), {
-      target: { value },
-    });
-    expect(screen.getByText('Morgan Mentor')).toBeVisible();
-    expect(screen.queryByRole('cell', { name: 'Alex Member' })).not.toBeInTheDocument();
-  },
-);
-
-it('requires every search word to match the member name', () => {
-  render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
+it('focuses the next result after a saved role no longer matches the filter', async () => {
+  const riley = { ...alex, id: 5, userId: 'member-5', name: 'Riley Student' };
+  renderWithRefresh(
+    [alex, riley, morgan],
+    [{ ...alex, role: 'mentor', studentExperience: null }, riley, morgan],
   );
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), {
-    target: { value: 'Morgan Alex' },
-  });
-  expect(screen.getByText('No members match your search')).toBeVisible();
-});
-
-it.each(['', '   '])('shows all members for an empty or whitespace-only search (%j)', (value) => {
-  render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
-  );
-  const input = screen.getByRole('searchbox', { name: 'Search members' });
-  fireEvent.change(input, { target: { value: 'Alex' } });
-  expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
-  fireEvent.change(input, { target: { value } });
-  expect(screen.getByText('Alex Member')).toBeInTheDocument();
-  expect(screen.getByText('Morgan Mentor')).toBeInTheDocument();
-});
-
-it.each([false, true])('shows no matches and recovers when cleared (canManage=%s)', (canManage) => {
-  render(
-    <RosterTable
-      season={season}
-      members={searchableMembers}
-      ownMember={null}
-      canManage={canManage}
-    />,
-  );
-  const input = screen.getByRole('searchbox', { name: 'Search members' });
-  fireEvent.change(input, { target: { value: 'Nobody' } });
-  expect(screen.getByRole('cell', { name: 'No members match your search' })).toHaveAttribute(
-    'colspan',
-    canManage ? '5' : '4',
-  );
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-  expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
-  expect(screen.queryByText('No one has joined this season yet.')).not.toBeInTheDocument();
-  fireEvent.change(input, { target: { value: '' } });
-  expect(screen.getByText('Alex Member')).toBeInTheDocument();
-  expect(screen.getByText('Morgan Mentor')).toBeInTheDocument();
-  expect(screen.queryByText('No members match your search')).not.toBeInTheDocument();
-});
-
-it('preserves administrator member actions after filtering', async () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search members' }), {
-    target: { value: 'Morgan' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Morgan Mentor' }));
-  fireEvent.click(
-    within(screen.getByText('Morgan Mentor').closest('tr')!).getByText('Access actions'),
-  );
-  expect(screen.getByRole('button', { name: 'Remove from season' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Suspend account access' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/members/2',
-      expect.objectContaining({ method: 'PATCH' }),
-    ),
-  );
-});
-
-it('keeps unsaved role, experience, and reason when search hides a member', async () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Alex Member'), {
-    target: { value: 'student_leader' },
-  });
-  fireEvent.change(screen.getByLabelText('Experience for Alex Member'), {
-    target: { value: 'veteran' },
-  });
-  fireEvent.click(screen.getAllByText('Access actions')[0]!);
-  fireEvent.change(screen.getByLabelText('Reason for Alex Member'), {
-    target: { value: 'Left the team' },
+  await chooseSelect('Role', 'Student');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  const dialog = await screen.findByRole('dialog');
+  await chooseSelect('Role', 'Mentor', dialog);
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save assignment' }));
   });
 
-  const search = screen.getByRole('searchbox', { name: 'Search members' });
-  fireEvent.change(search, { target: { value: 'Morgan' } });
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-  expect(screen.queryByRole('combobox', { name: 'Role for Alex Member' })).not.toBeInTheDocument();
-  fireEvent.change(search, { target: { value: 'Nobody' } });
-  expect(screen.getByText('No members match your search')).toBeVisible();
-  expect(global.fetch).not.toHaveBeenCalled();
-  fireEvent.change(search, { target: { value: 'Alex' } });
-
-  expect(screen.getByLabelText('Role for Alex Member')).toHaveValue('student_leader');
-  expect(screen.getByLabelText('Experience for Alex Member')).toHaveValue('veteran');
-  expect(screen.getByLabelText('Reason for Alex Member')).toHaveValue('Left the team');
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/members/1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ role: 'student_leader', studentExperience: 'veteran' }),
-      }),
-    ),
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Remove from season' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/members/1/remove',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ reason: 'Left the team' }),
-      }),
-    ),
-  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByRole('row', { name: /Alex Member/ })).not.toBeInTheDocument();
+  expect(within(rowFor(riley.name)).getByRole('button', { name: riley.name })).toHaveFocus();
 });
 
-it('shows a member their own assignment without exposing the roster', () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[]}
-      ownMember={{
-        id: 1,
-        userId: 'member-1',
-        name: 'Alex Member',
-        image: null,
-        role: 'student',
-        studentExperience: 'rookie',
-        state: 'active',
-      }}
-      seasons={[]}
-      canManage={false}
-    />,
-  );
-  expect(screen.getByText('Your current membership')).toBeInTheDocument();
-  expect(screen.getByText('Rookie')).toBeInTheDocument();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+it('navigates to the selected historical season', async () => {
+  renderRoster({ seasons: [{ ...season, id: 3, name: '2026–27', readOnly: true }] });
+  await chooseSelect('Season', '2026–27');
+  expect(mockPush).toHaveBeenCalledExactlyOnceWith('/roster?seasonId=3');
 });
 
-it('does not offer search when there is no season', () => {
-  render(<RosterTable season={null} members={[]} ownMember={null} canManage={false} />);
-  expect(screen.getByText('No active season is configured yet.')).toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-});
-
-it('links administrators to prior seasons and explains historical correction access', () => {
-  render(
-    <RosterTable
-      season={{ ...season, readOnly: true }}
-      members={[]}
-      ownMember={null}
-      seasons={[
-        { id: 3, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14', readOnly: true },
-      ]}
-      selectedSeasonId={4}
-      canManage
-    />,
-  );
+it('saves historical corrections through the selected season route', async () => {
+  renderRoster({
+    season: { ...season, id: 3, readOnly: true },
+    selectedSeasonId: 3,
+  });
+  expect(screen.getByText(/admins can correct historical assignments/)).toBeVisible();
   expect(
-    screen.getByText('Past season · admins can correct historical assignments'),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '2026–27' })).toHaveAttribute(
-    'href',
-    '/roster?seasonId=3',
-  );
-  expect(screen.queryByRole('button', { name: 'Save assignment' })).not.toBeInTheDocument();
-});
-
-it('sends explicit historical assignment corrections to the selected season route', async () => {
-  render(
-    <RosterTable
-      season={{ ...season, id: 3, readOnly: true }}
-      members={[
-        {
-          id: 11,
-          userId: 'member-11',
-          name: 'Jordan Member',
-          image: null,
-          role: 'student',
-          studentExperience: 'rookie',
-          state: 'active',
-        },
-      ]}
-      ownMember={null}
-      seasons={[]}
-      selectedSeasonId={3}
-      canManage
-    />,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Jordan Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Jordan Member'), {
-    target: { value: 'student_leader' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+    screen.queryByRole('button', { name: 'Actions for Morgan Mentor' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Morgan Mentor' }));
+  const dialog = await screen.findByRole('dialog');
+  await chooseSelect('Role', 'Student Leader', dialog);
+  expect(
+    within(dialog).queryByRole('checkbox', { name: 'Leader at season start' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/seasons/3/members/11',
+    expect(request).toHaveBeenCalledWith(
+      '/api/roster/seasons/3/members/2',
       expect.objectContaining({
         method: 'PATCH',
         body: JSON.stringify({ role: 'student_leader', studentExperience: 'rookie' }),
       }),
     ),
   );
-  expect(screen.queryByRole('button', { name: 'Remove from season' })).not.toBeInTheDocument();
 });
 
-it('saves role corrections with student experience for student roles', async () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[
-        {
-          id: 8,
-          userId: 'member-8',
-          name: 'Riley Member',
-          image: null,
-          role: 'mentor',
-          studentExperience: null,
-          state: 'active',
-        },
-      ]}
-      ownMember={null}
-      seasons={[]}
-      canManage
-    />,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Riley Member' }));
-  fireEvent.change(screen.getByLabelText('Role for Riley Member'), {
-    target: { value: 'student' },
+it('retries only failed bulk assignments and preserves each member’s experience', async () => {
+  request.mockResolvedValueOnce(successfulResponse()).mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ message: 'Try again later.' }),
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/members/8',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ role: 'student', studentExperience: 'rookie' }),
-      }),
-    ),
-  );
-  expect(mockRefresh).toHaveBeenCalled();
+  renderRoster({
+    members: [
+      { ...alex, studentExperience: 'veteran', linkedProviders: ['discord'] },
+      morgan,
+      removed,
+    ],
+  });
+  await chooseSelect('Membership status', 'All members');
+  expect(rowFor(removed.name)).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: 'Select Taylor Former' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all active matches' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit roles' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Assign role' });
+  const editor = within(dialog);
+  expect(editor.getByText('2 members selected')).toBeVisible();
+  expect(dialog).not.toHaveTextContent(/Connected accounts|Discord/);
+  await chooseSelect('Role', 'Student Leader', dialog);
+  fireEvent.click(editor.getByRole('button', { name: 'Save assignments' }));
+
+  const alexAssignment = [
+    '/api/roster/members/1',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ role: 'student_leader', studentExperience: 'veteran' }),
+    }),
+  ] as const;
+  const morganAssignment = [
+    '/api/roster/members/2',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ role: 'student_leader', studentExperience: 'rookie' }),
+    }),
+  ] as const;
+  const error = await editor.findByRole('alert');
+  expect(error).toHaveTextContent('Morgan Mentor');
+  expect(error).toHaveTextContent('Try again later.');
+  expect(error).not.toHaveTextContent('Alex Member');
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenNthCalledWith(1, ...alexAssignment);
+  expect(request).toHaveBeenNthCalledWith(2, ...morganAssignment);
+
+  fireEvent.click(editor.getByRole('button', { name: 'Save assignments' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenLastCalledWith(...morganAssignment);
 });
 
-it('keeps season removal and account suspension as distinct actions', async () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[
-        {
-          id: 9,
-          userId: 'member-9',
-          name: 'Casey Member',
-          image: null,
-          role: 'student',
-          studentExperience: 'rookie',
-          state: 'active',
-        },
-      ]}
-      ownMember={null}
-      seasons={[]}
-      canManage
-    />,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Casey Member' }));
-  fireEvent.click(screen.getByText('Access actions'));
-  fireEvent.change(screen.getByLabelText('Reason for Casey Member'), {
-    target: { value: 'Left the team' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Remove from season' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/roster/members/9/remove',
+it('shows a member their own assignment without exposing the roster', () => {
+  renderRoster({ ownMember: alex, members: [], canManage: false });
+  expect(screen.getByText('Your current membership')).toBeVisible();
+  expect(screen.getByText('Rookie')).toBeVisible();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+});
+
+it('does not offer search when there is no season', () => {
+  renderRoster({ season: null, members: [], canManage: false });
+  expect(screen.getByText('No active season is configured yet.')).toBeVisible();
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+});
+
+it.each([
+  {
+    action: 'Remove from season',
+    member: alex,
+    path: '/api/roster/members/1/remove',
+    reason: 'Left the team',
+  },
+  {
+    action: 'Suspend account access',
+    member: alex,
+    path: '/api/access/users/member-1/suspend',
+    reason: 'Account misuse',
+  },
+  {
+    action: 'Restore account access',
+    member: { ...alex, suspended: true },
+    path: '/api/access/users/member-1/restore',
+  },
+])(
+  'requires confirmation for $action and sends the corresponding request',
+  async ({ action, member, path, reason }) => {
+    renderRoster({ members: [member] });
+    const dialog = await openAccessAction(member.name, action);
+    expect(request).not.toHaveBeenCalled();
+    if (reason) {
+      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Optional reason' }), {
+        target: { value: reason },
+      });
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: action }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      path,
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ reason: 'Left the team' }),
+        ...(reason && { body: JSON.stringify({ reason }) }),
       }),
-    ),
+    );
+  },
+);
+
+it('preserves an access reason after a rejected request and lets the administrator cancel', async () => {
+  request.mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ message: 'This account cannot currently be suspended.' }),
+  });
+  renderRoster();
+  const dialog = await openAccessAction(alex.name, 'Suspend account access');
+  const confirmation = within(dialog);
+  const reason = confirmation.getByRole('textbox', { name: 'Optional reason' });
+  fireEvent.change(reason, { target: { value: 'Account misuse' } });
+  fireEvent.click(confirmation.getByRole('button', { name: 'Suspend account access' }));
+  expect(await confirmation.findByRole('alert')).toHaveTextContent(
+    'This account cannot currently be suspended.',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Suspend account access' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/access/users/member-9/suspend',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ reason: 'Left the team' }),
-      }),
-    ),
-  );
+  expect(reason).toHaveValue('Account misuse');
+  expect(confirmation.getByRole('button', { name: 'Suspend account access' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+
+  fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('offers account restoration for a suspended member', async () => {
-  render(
-    <RosterTable
-      season={season}
-      members={[
-        {
-          id: 10,
-          userId: 'member-10',
-          name: 'Taylor Member',
-          image: null,
-          role: 'student',
-          studentExperience: 'veteran',
-          state: 'active',
-          suspended: true,
-        },
-      ]}
-      ownMember={null}
-      seasons={[]}
-      canManage
-    />,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Taylor Member' }));
-  fireEvent.click(screen.getByText('Access actions'));
-  fireEvent.click(screen.getByRole('button', { name: 'Restore account access' }));
-  await waitFor(() =>
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/access/users/member-10/restore',
-      expect.objectContaining({ method: 'POST' }),
-    ),
-  );
-});
-
-// The filter controls must work together and preserve the existing member editor.
-it('combines experience, role, status, and name filters', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-
-  fireEvent.change(screen.getByRole('combobox', { name: 'Experience', exact: true }), {
-    target: { value: 'rookie' },
-  });
-  expect(screen.getByText('Alex Member')).toBeVisible();
-  expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
-
-  fireEvent.change(screen.getByRole('combobox', { name: 'Role', exact: true }), {
-    target: { value: 'mentor' },
-  });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 0 of 2 members');
-  expect(screen.getByText('No members match your search')).toBeVisible();
-
-  fireEvent.change(screen.getByRole('combobox', { name: 'Role', exact: true }), {
-    target: { value: 'student' },
-  });
-  fireEvent.change(screen.getByLabelText('Membership or account status'), {
-    target: { value: 'active' },
-  });
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex' } });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2 members');
-  expect(screen.getByText('Alex Member')).toBeVisible();
-});
-
-it('filters members without student experience', () => {
-  render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
-  );
-  fireEvent.change(screen.getByLabelText('Experience', { selector: '#roster-experience' }), {
-    target: { value: 'none' },
-  });
-  expect(screen.getByText('Morgan Mentor')).toBeVisible();
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-});
-
-it('filters removed memberships separately from suspended accounts', () => {
-  const members: RosterMember[] = [
-    { ...searchableMembers[0]!, state: 'removed' },
-    { ...searchableMembers[1]!, suspended: true },
-  ];
-  render(<RosterTable season={season} members={members} ownMember={null} canManage />);
-  const status = screen.getByLabelText('Membership or account status');
-  fireEvent.change(status, { target: { value: 'removed' } });
-  expect(screen.getByText('Alex Member')).toBeVisible();
-  expect(screen.getByText('Morgan Mentor')).not.toBeVisible();
-  fireEvent.change(status, { target: { value: 'suspended' } });
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-  expect(screen.getByText('Morgan Mentor')).toBeVisible();
-});
-
-it('resets every filter and restores all members', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  const search = screen.getByRole('searchbox');
-  const role = screen.getByRole('combobox', { name: 'Role', exact: true });
-  const experience = screen.getByRole('combobox', { name: 'Experience', exact: true });
-  const status = screen.getByLabelText('Membership or account status');
-  fireEvent.change(search, { target: { value: 'Alex' } });
-  fireEvent.change(role, { target: { value: 'student' } });
-  fireEvent.change(experience, { target: { value: 'rookie' } });
-  fireEvent.change(status, { target: { value: 'active' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-  expect(search).toHaveValue('');
-  expect(role).toHaveValue('all');
-  expect(experience).toHaveValue('all');
-  expect(status).toHaveValue('all');
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 2 of 2 members');
-  expect(screen.getByText('Alex Member')).toBeVisible();
-  expect(screen.getByText('Morgan Mentor')).toBeVisible();
-});
-
-it('preserves unsaved editor values when an experience filter hides a member', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit member Alex Member' }));
-  fireEvent.change(screen.getByLabelText('Experience for Alex Member'), {
-    target: { value: 'veteran' },
-  });
-  const experience = screen.getByRole('combobox', { name: 'Experience', exact: true });
-  fireEvent.change(experience, { target: { value: 'none' } });
-  expect(screen.getByText('Alex Member')).not.toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-  expect(screen.getByLabelText('Experience for Alex Member')).toHaveValue('veteran');
-  expect(screen.getByLabelText('Experience for Alex Member')).toBeVisible();
-});
-
-it('keeps season-wide statistics unchanged when filtering', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  const total = screen.getByText('Total members').parentElement?.parentElement;
-  if (!total) throw new Error('Missing total members card');
-  expect(within(total).getByText('2')).toBeVisible();
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex' } });
-  expect(screen.getByRole('status')).toHaveTextContent('Showing 1 of 2 members');
-  expect(within(total).getByText('2')).toBeVisible();
-});
-
-it('exports only the matching members in the selected season', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Export filtered CSV' }));
-  expect(downloadCsv).toHaveBeenCalledTimes(1);
-  expect(downloadCsv).toHaveBeenCalledWith(
-    'roster-season-4.csv',
+it('exports only matching members using the historical season ID', async () => {
+  renderRoster({ season: { ...season, id: 3, readOnly: true }, members: [alex, morgan, removed] });
+  search('Member');
+  await chooseSelect('Role', 'Student');
+  fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+  expect(downloadCsv).toHaveBeenCalledExactlyOnceWith(
+    'roster-season-3.csv',
     expect.stringContaining(
       '"Alex Member","Alex Member","student","rookie","active","No","2027–28"',
     ),
   );
-  expect(downloadCsv).toHaveBeenCalledWith(
-    expect.any(String),
-    expect.not.stringContaining('Morgan Mentor'),
-  );
-  expect(global.fetch).not.toHaveBeenCalled();
-});
+  const csv = vi.mocked(downloadCsv).mock.calls[0]?.[1];
+  expect(csv).not.toMatch(/Morgan Mentor|Taylor Former/);
+  expect(request).not.toHaveBeenCalled();
 
-it('disables export when no members match', () => {
-  render(<RosterTable season={season} members={searchableMembers} ownMember={null} canManage />);
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Nobody' } });
-  const button = screen.getByRole('button', { name: 'Export filtered CSV' });
+  search('Nobody');
+  const button = screen.getByRole('button', { name: 'Export CSV' });
   expect(button).toBeDisabled();
   fireEvent.click(button);
-  expect(downloadCsv).not.toHaveBeenCalled();
+  expect(downloadCsv).toHaveBeenCalledTimes(1);
 });
 
-it('does not expose administrator-only roster export or removed membership options to viewers', () => {
-  render(
-    <RosterTable season={season} members={searchableMembers} ownMember={null} canManage={false} />,
-  );
-  expect(screen.queryByRole('button', { name: 'Export filtered CSV' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: 'Removed membership' })).not.toBeInTheDocument();
-  expect(screen.queryByText('Removed memberships')).not.toBeInTheDocument();
+it('hides management actions and removed records from roster viewers', () => {
+  renderRoster({ canManage: false, members: [alex, morgan, removed] });
+  expect(rowFor(alex.name)).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Taylor Former/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit Alex Member' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Actions for Alex Member' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Select Alex Member' })).not.toBeInTheDocument();
 });
 
-it('uses the historical season ID when exporting a past roster', () => {
-  render(
+it('keeps the saved decision and draft reason visible when an override fails', async () => {
+  global.fetch = vi
+    .fn()
+    .mockResolvedValue(Response.json({ message: 'Season changed.' }, { status: 409 }));
+  renderDashboard(
     <RosterTable
-      season={{ ...season, id: 3, readOnly: true }}
-      members={searchableMembers}
+      season={season}
+      members={[alex, morgan]}
+      ownMember={null}
+      canManage
+      eligibilityByUser={
+        new Map([
+          [
+            'member-1',
+            {
+              eligible: true,
+              calculatedEligible: true,
+              override: null,
+              noMeetings: true,
+              results: [
+                {
+                  metric: 'attendance',
+                  audience: 'member',
+                  operator: 'gte',
+                  enabled: true,
+                  threshold: 75,
+                  actual: 100,
+                  met: true,
+                },
+              ],
+            },
+          ],
+        ])
+      }
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Ineligible' }));
+  const save = screen.getByRole('button', { name: 'Save decision' });
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Override reason'), {
+    target: { value: 'Pending review' },
+  });
+  fireEvent.click(save);
+  expect(await screen.findByText('Season changed.')).toBeVisible();
+  expect(within(screen.getByRole('dialog')).getByText('Eligible')).toBeVisible();
+  expect(screen.getByText('Attendance · No hours due yet')).toBeVisible();
+  expect(screen.getByLabelText('Override reason')).toHaveValue('Pending review');
+  expect(save).toBeEnabled();
+});
+
+it('lets an admin correct the attendance classification independently of current leadership', async () => {
+  renderDashboard(
+    <RosterTable
+      season={season}
+      members={[{ ...alex, role: 'student_leader', leadershipAtStart: true }]}
       ownMember={null}
       canManage
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Export filtered CSV' }));
-  expect(downloadCsv).toHaveBeenCalledWith(
-    'roster-season-3.csv',
-    expect.stringContaining('Alex Member'),
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Alex Member' }));
+  const classification = screen.getByRole('checkbox', { name: 'Leader at season start' });
+  expect(classification).toBeChecked();
+  fireEvent.click(classification);
+  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/roster/members/1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          role: 'student_leader',
+          studentExperience: 'rookie',
+          leadershipAtStart: false,
+        }),
+      }),
+    ),
   );
 });

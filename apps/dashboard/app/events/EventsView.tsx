@@ -8,55 +8,63 @@ import type { Season } from '@/lib/seasons';
 import { EventsList } from '../EventsList';
 import { EventCalendar } from './EventCalendar';
 
-// Information passed down from the server component.
 interface EventsViewProps {
   events: TeamEvent[];
   now: string;
+  initialDate?: string;
   canManage: boolean;
   seasons: Season[];
 }
 
-// Restrict the available views to these two values.
-type ViewMode = 'calendar' | 'list';
+const views = [
+  ['month', CalendarDays, 'Month'],
+  ['list', List, 'List'],
+] as const;
 
-export function EventsView({ events, now, canManage, seasons }: EventsViewProps) {
-  // Start with the calendar as the default view.
-  const [view, setView] = useState<ViewMode>('calendar');
+const viewButtonClassName =
+  'rounded-md px-2.5 text-muted-foreground aria-pressed:border-border aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:bg-background';
+
+export function EventsView({ events, now, initialDate, canManage, seasons }: EventsViewProps) {
+  const [view, setView] = useState<(typeof views)[number][0]>('month');
+
+  const viewSwitch = (
+    <fieldset className="inline-flex shrink-0 gap-0.5 rounded-lg border bg-muted/60 p-0.5">
+      <legend className="sr-only">Event view</legend>
+      {views.map(([mode, Icon, label]) => (
+        <Button
+          key={mode}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={viewButtonClassName}
+          aria-pressed={view === mode}
+          onClick={() => setView(mode)}
+        >
+          <Icon aria-hidden="true" />
+          {label}
+        </Button>
+      ))}
+    </fieldset>
+  );
 
   return (
-    <div className="mt-8 space-y-4">
-      {/* Buttons allow the user to switch between views. */}
-      <fieldset className="flex gap-2">
-        <legend className="sr-only">Event view</legend>
-        <Button
-          type="button"
-          variant={view === 'calendar' ? 'default' : 'outline'}
-          aria-pressed={view === 'calendar'}
-          onClick={() => setView('calendar')}
-        >
-          <CalendarDays aria-hidden="true" />
-          Calendar
-        </Button>
-
-        <Button
-          type="button"
-          variant={view === 'list' ? 'default' : 'outline'}
-          aria-pressed={view === 'list'}
-          onClick={() => setView('list')}
-        >
-          <List aria-hidden="true" />
-          Event list
-        </Button>
-      </fieldset>
-
-      {/* Hide inactive views without destroying their state. */}
-      <div hidden={view !== 'calendar'}>
-        <EventCalendar events={events} now={now} />
-      </div>
-
-      <div hidden={view !== 'list'}>
-        <EventsList events={events} now={now} canManage={canManage} seasons={seasons} />
-      </div>
+    <div className="space-y-6">
+      <EventsList
+        events={events}
+        now={now}
+        canManage={canManage}
+        seasons={seasons}
+        listHidden={view !== 'list'}
+        heading={<h1 className="text-3xl font-semibold tracking-tight">Calendar</h1>}
+      >
+        <EventCalendar
+          events={events}
+          now={now}
+          initialDate={initialDate}
+          monthHidden={view !== 'month'}
+          viewSwitch={viewSwitch}
+        />
+      </EventsList>
     </div>
   );
 }
