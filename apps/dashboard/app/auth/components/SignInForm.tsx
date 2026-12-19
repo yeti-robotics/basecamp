@@ -27,7 +27,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
       const { data, error: signInError } = await authClient.signIn.social({
         provider: 'discord',
         callbackURL: safeRedirectUrl(redirectUrl),
-        errorCallbackURL: '/auth?error=oauth',
+        errorCallbackURL: '/auth',
         disableRedirect: true,
       });
 
@@ -42,6 +42,7 @@ export function SignInForm({ redirectUrl }: { redirectUrl?: string }) {
         signInError instanceof Error ? signInError.message : 'Discord sign-in failed.';
       setError(message);
       toast.error('Could not sign in', { description: message });
+      // eslint-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- Sign-in failures clear pending here. Successful redirects keep the button disabled until navigation.
       setIsPending(false);
     }
   }

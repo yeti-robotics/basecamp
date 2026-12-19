@@ -1,81 +1,79 @@
-export type OutreachOpportunity = {
-  attendanceOutcome?: 'present' | 'absent' | 'excused' | null;
-  programId?: number | null;
-  programAllowsSwaps?: boolean | null;
-  scheduleId?: number | null;
-  isScheduleOverride?: boolean;
-  heldAt?: string | null;
-  impactNotes?: string | null;
-  id: number;
-  seasonId: number;
-  seasonName: string;
-  name: string;
-  description: string | null;
-  location: string;
-  startsAt: string;
-  endsAt: string;
-  status: 'scheduled' | 'cancelled';
-  capacity: number;
-  registrationClosesAt: string;
-  supervisorUserId: string | null;
-  supervisor: string | null;
-  registeredAt: string | null;
-  withdrawnAt: string | null;
-  registeredCount: number;
-  creditedHours: number;
-};
+import type { OutreachOpportunity, OutreachSwap } from '@repo/contracts/outreach';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 
-export type OutreachPerson = { id: string; name: string };
-export type OutreachParticipant = {
-  attendanceOutcome?: 'present' | 'absent' | 'excused' | null;
-  userId: string;
-  name: string;
-  registeredAt: string;
-  withdrawnAt: string | null;
-  attendanceId: number | null;
-  checkedInAt: string | null;
-  checkedOutAt: string | null;
-  creditedHours: number;
-};
+export type {
+  OutreachOpportunity,
+  OutreachParticipant,
+  OutreachPerson,
+  OutreachSwap,
+  OutreachView,
+} from '@repo/contracts/outreach';
 
-export type OutreachSwap = {
-  id: number;
-  eventId: number;
-  direction: 'incoming' | 'outgoing';
-  otherName: string;
-  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
-};
+const outreachDateByZone = dateFormatterByZone('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
 
-export type OutreachView = {
-  seasonId: number | null;
-  canManage: boolean;
-  canRegister: boolean;
-  opportunities: OutreachOpportunity[];
-  supervisors: OutreachPerson[];
-  swaps: OutreachSwap[];
-};
-
-export function formatOutreachDate(iso: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'America/New_York',
-  }).format(new Date(iso));
+export function formatOutreachDate(iso: string, timeZone = TEAM_TIME_ZONE) {
+  return outreachDateByZone(timeZone).format(new Date(iso));
 }
 
 export async function outreachRequest<T>(path = '', options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/outreach${path}`, { ...options, cache: 'no-store' });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result === null) {
-    throw new Error(
-      typeof result?.message === 'string' ? result.message : 'Outreach request failed. Try again.',
-    );
+  const fallback = 'Outreach request failed. Try again.';
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(typeof error?.message === 'string' ? error.message : fallback);
   }
+  const result = await response.json().catch(() => null);
+  if (result === null) throw new Error(fallback);
   return result as T;
 }
 
-export function outreachBody(method: string, data?: object): RequestInit {
-  return data
-    ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
-    : { method };
+export function writeOutreach<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'PATCH' = 'POST',
+  data?: object,
+) {
+  return outreachRequest<T>(
+    path,
+    data
+      ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+      : { method },
+  );
+}
+
+export function isRegistered(event: OutreachOpportunity) {
+  return event.registeredAt !== null && event.withdrawnAt === null;
+}
+
+export function hasOpening(event: OutreachOpportunity, now: number) {
+  return event.registeredCount < event.capacity && Date.parse(event.registrationClosesAt) > now;
+}
+
+export function chronologicalEvents(events: OutreachOpportunity[]) {
+  return [...events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+}
+
+export function groupOpportunities(
+  events: OutreachOpportunity[],
+  swaps: OutreachSwap[],
+  now: number,
+) {
+  const upcoming: OutreachOpportunity[] = [];
+  const past: OutreachOpportunity[] = [];
+  const upcomingIds = new Set<number>();
+  for (const event of events) {
+    if (event.status === 'scheduled' && Date.parse(event.startsAt) > now) {
+      upcoming.push(event);
+      upcomingIds.add(event.id);
+    } else past.push(event);
+  }
+  const swapsByEvent = new Map<number, OutreachSwap[]>();
+  for (const swap of swaps) {
+    const group = swapsByEvent.get(swap.eventId);
+    if (group) group.push(swap);
+    else swapsByEvent.set(swap.eventId, [swap]);
+  }
+  return { upcoming, past: past.reverse(), upcomingIds, swapsByEvent };
 }

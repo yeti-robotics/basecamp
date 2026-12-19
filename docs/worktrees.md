@@ -42,7 +42,7 @@ PORT=3001 pnpm exec turbo run dev --filter=web --env-mode=loose
 
 The second command passes `PORT` through Turbo to Next.js. Setting it in the dashboard `.env.local` does not set the server port. The API reads its `PORT` from `apps/api/.env.local`. Keep the dashboard's `API_INTERNAL_URL` aligned with the API port. The same `pnpm dev` command still starts both apps on their default ports when no alternate ports are configured.
 
-The Docker Compose file defines one local Postgres service on port 5432 and one `basecamp` database. Existing worktrees can share it, but schema migrations, resets, and destructive data changes affect every worktree using that database. Do not run `db:nuke` against a shared database. If concurrent schema work requires isolation, create separate databases in the existing Postgres instance and point each worktree's `DATABASE_URL` to its own database. No database or container is created automatically for a worktree.
+The Docker Compose file defines one local Postgres service on port 5432 and one `basecamp` database. Existing worktrees can share it, but schema migrations, resets, and destructive data changes affect every worktree using that database. Do not run `db:nuke` against a shared database. If concurrent schema work requires isolation, create separate databases in the existing Postgres instance and point each worktree's `DATABASE_URL` to its own database. No database or container is created automatically for a worktree. For a new database, repeat [Discord setup](../README.md#start-the-apps-and-seed-a-demo-roster). Shared databases require the same encryption key. Server and OAuth changes affect all attached worktrees.
 
 ## Environment file behavior and troubleshooting
 

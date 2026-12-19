@@ -10,6 +10,7 @@ const admission = { verify: vi.fn() };
 
 function accountQuery(rows: unknown[]) {
   const query = {
+    innerJoin: vi.fn(() => query),
     from: vi.fn(() => query),
     where: vi.fn(() => query),
     limit: vi.fn().mockResolvedValue(rows),
@@ -28,7 +29,9 @@ function makeService() {
 describe('LinkedDiscordAdmissionService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    database.select.mockReturnValue(accountQuery([{ id: 'account-1' }]));
+    database.select.mockReturnValue(
+      accountQuery([{ id: 'account-1', guildId: '100000000000000001' }]),
+    );
     auth.api.getAccessToken.mockResolvedValue({
       accessToken,
       scopes: ['identify', 'guilds.members.read'],
@@ -41,7 +44,7 @@ describe('LinkedDiscordAdmissionService', () => {
     expect(auth.api.getAccessToken).toHaveBeenCalledWith({
       body: { accountId: 'account-1', userId },
     });
-    expect(admission.verify).toHaveBeenCalledWith(accessToken, discordId);
+    expect(admission.verify).toHaveBeenCalledWith(accessToken, discordId, '100000000000000001');
   });
 
   it('does not use an account belonging to a different user', async () => {
@@ -52,12 +55,15 @@ describe('LinkedDiscordAdmissionService', () => {
     expect(admission.verify).not.toHaveBeenCalled();
   });
 
-  it('requires the OAuth membership scope before checking Discord', async () => {
-    auth.api.getAccessToken.mockResolvedValue({ accessToken, scopes: ['identify'] });
-
-    await expect(makeService().verifyLinked(userId, discordId)).resolves.toBe('unavailable');
-    expect(admission.verify).not.toHaveBeenCalled();
-  });
+  it.each(['allowed', 'denied', 'unavailable'] as const)(
+    'uses the live membership result (%s) when stored scopes are stale',
+    async (result) => {
+      auth.api.getAccessToken.mockResolvedValue({ accessToken, scopes: ['identify'] });
+      admission.verify.mockResolvedValue(result);
+      await expect(makeService().verifyLinked(userId, discordId)).resolves.toBe(result);
+      expect(admission.verify).toHaveBeenCalledWith(accessToken, discordId, '100000000000000001');
+    },
+  );
 
   it.each([
     ['a missing access token', { scopes: ['guilds.members.read'] }],

@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { ArrowUp, CalendarDays, Pencil, Search, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +29,7 @@ import { downloadCsv } from '@/lib/csv';
 import { formatDateOnly } from '@/lib/dates';
 import type { RosterEligibility } from '@/lib/eligibility';
 import { displayName, secondaryName } from '@/lib/member-name';
-import type { RosterMember, RosterSeason } from '@/lib/roster';
+import type { RosterMember, RosterSeason, RosterView } from '@/lib/roster';
 import { AssignmentEditor } from './AssignmentEditor';
 import { MemberActions } from './MemberActions';
 import { MemberAvatar } from './MemberAvatar';
@@ -37,26 +37,21 @@ import { RosterToolbar } from './RosterToolbar';
 import {
   createRosterCsv,
   defaultRosterFilters,
+  experienceLabels,
   filterRosterMembers,
   memberDescription,
   roleLabels,
 } from './roster-utils';
 
-type RosterTableProps = {
+type RosterTableProps = Omit<RosterView, 'ownMember' | 'seasons'> & {
   eligibilityByUser?: Map<string, RosterEligibility> | null;
-  season: RosterSeason | null;
-  members: RosterMember[];
   ownMember: RosterMember | null;
   seasons?: RosterSeason[];
-  selectedSeasonId?: number;
   impersonatorId?: string;
   viewerId?: string;
-  canManage: boolean;
 };
 
-function experienceLabel(experience: RosterMember['studentExperience']) {
-  return experience === 'rookie' ? 'Rookie' : experience === 'veteran' ? 'Veteran' : null;
-}
+const names = new Intl.Collator('en', { sensitivity: 'base' });
 
 function MembershipSummary({ member }: { member: RosterMember }) {
   return (
@@ -67,8 +62,8 @@ function MembershipSummary({ member }: { member: RosterMember }) {
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{roleLabels[member.role]}</Badge>
-        {experienceLabel(member.studentExperience) && (
-          <Badge variant="outline">{experienceLabel(member.studentExperience)}</Badge>
+        {member.studentExperience && (
+          <Badge variant="outline">{experienceLabels[member.studentExperience]}</Badge>
         )}
         {member.state === 'removed' && <Badge variant="outline">Removed from this season</Badge>}
       </CardContent>
@@ -175,7 +170,7 @@ function MemberRow({
           <button
             type="button"
             id={`member-${member.id}`}
-            className={cn(identityClass, 'cursor-pointer hover:text-yeti-blue')}
+            className={cn(identityClass, 'cursor-pointer hover:text-brand')}
             aria-describedby={description}
             disabled={refreshing}
             aria-label={name}
@@ -199,7 +194,7 @@ function MemberRow({
         </span>
       </td>
       <td className="hidden text-sm text-muted-foreground @2xl:table-cell">
-        {experienceLabel(member.studentExperience) ?? '—'}
+        {member.studentExperience ? experienceLabels[member.studentExperience] : '—'}
       </td>
       <td
         id={`account-${member.id}`}
@@ -323,8 +318,12 @@ function SeasonRoster({
   const [refreshing, startTransition] = useTransition();
   const returnTo = useRef<{ trigger: HTMLElement | null; index: number } | null>(null);
 
-  const matches = filterRosterMembers(members, filters).sort((a, b) =>
-    displayName(a).localeCompare(displayName(b), 'en', { sensitivity: 'base' }),
+  const matches = useMemo(
+    () =>
+      filterRosterMembers(members, filters).sort((a, b) =>
+        names.compare(displayName(a), displayName(b)),
+      ),
+    [members, filters],
   );
   const active = matches.filter((member) => member.state === 'active');
   const selected = active.filter((member) => checked.has(member.id));
@@ -562,20 +561,27 @@ function RosterContent({
   viewerId,
 }: RosterTableProps) {
   if (ownMember) return <MembershipSummary member={ownMember} />;
-  if (!season)
+  if (!season || !members.length) {
+    const Icon = season ? Users : CalendarDays;
     return (
       <Card className="mt-8">
-        <Empty>
+        <Empty className={season ? 'py-16' : undefined}>
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <CalendarDays aria-hidden="true" />
+              <Icon aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>No active season is configured yet.</EmptyTitle>
+            <EmptyTitle>
+              {season
+                ? 'No one has joined this season yet.'
+                : 'No active season is configured yet.'}
+            </EmptyTitle>
             <EmptyDescription>
-              A roster will be available once a current season is set up.
+              {season
+                ? 'Members will appear here when they join the current season.'
+                : 'A roster will be available once a current season is set up.'}
             </EmptyDescription>
           </EmptyHeader>
-          {canManage && (
+          {!season && canManage && (
             <Button asChild variant="outline">
               <Link href="/seasons">Manage seasons</Link>
             </Button>
@@ -583,22 +589,7 @@ function RosterContent({
         </Empty>
       </Card>
     );
-  if (members.length === 0)
-    return (
-      <Card className="mt-8">
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Users aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>No one has joined this season yet.</EmptyTitle>
-            <EmptyDescription>
-              Members will appear here when they join the current season.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </Card>
-    );
+  }
   return (
     <SeasonRoster
       key={season.id}

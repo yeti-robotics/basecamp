@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import type { OpportunityInput, OpportunityPanels, OutreachView } from '@repo/contracts/outreach';
 import {
   and,
   asc,
@@ -20,6 +20,7 @@ import {
   ne,
   notExists,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -35,35 +36,31 @@ import {
   seasons,
   user,
 } from '../database/schema/index.js';
-import { type EventInput, EventsService } from '../events/events.service.js';
+import { TeamTimeZone } from '../database/team-time-zone.js';
+import { EventsService } from '../events/events.service.js';
+import { instant } from '../instant.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type CreditInput, writeOutreachCredit } from './outreach-credit.js';
 
-const creditedHours = sql<number>`coalesce(round(extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at})) / 3600, 2), 0)::float8`;
+const creditedHours = sql<number>`coalesce(round(coalesce(${attendance.credited_seconds}, extract(epoch from (${attendance.checked_out_at} - ${attendance.checked_in_at}))) / 3600, 2), 0)::float8`;
 
-export type OpportunityInput = Omit<EventInput, 'eventType' | 'hourCategory' | 'seasonId'> & {
-  capacity: number;
-  registrationClosesAt: string;
-  supervisorUserId?: string | null;
-};
-
-type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
+export type Transaction = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'execute'>;
 
 const outgoingUser = alias(user, 'outgoing_user');
 const incomingUser = alias(user, 'incoming_user');
 
-const isStaff = (role?: string) => role === 'mentor' || role === 'team_admin';
-const isStudent = (role?: string) => role === 'student' || role === 'student_leader';
+export const isStaff = (role?: string) => role === 'mentor' || role === 'team_admin';
+export const isStudent = (role?: string) => role === 'student' || role === 'student_leader';
 
 @Injectable()
 export class OutreachService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: ConfigService,
+    private readonly zones: TeamTimeZone,
     private readonly eventService: EventsService,
   ) {}
 
-  async list(actorId: string) {
+  async list(actorId: string): Promise<OutreachView<Date>> {
     const db = this.database.db;
     const now = new Date();
     const current = await this.currentSeason(db, now);
@@ -83,11 +80,15 @@ export class OutreachService {
         name: events.name,
         description: events.description,
         location: events.location,
+        timeZone: events.time_zone,
         startsAt: events.starts_at,
         endsAt: events.ends_at,
         status: events.status,
-        capacity: events.outreach_capacity,
-        registrationClosesAt: events.registration_closes_at,
+        // events_outreach_settings requires a deadline whenever capacity is present.
+        capacity: sql<number>`${events.outreach_capacity}`,
+        registrationClosesAt: sql`${events.registration_closes_at}`.mapWith(
+          events.registration_closes_at,
+        ),
         supervisorUserId: events.supervisor_user_id,
         supervisor: sql<string | null>`coalesce(${user.preferredName}, ${user.name})`,
         registeredAt: outreachRegistrations.registered_at,
@@ -179,10 +180,11 @@ export class OutreachService {
         eventType: 'outreach',
         hourCategory: 'outreach',
       });
+      const zone = await this.timeZone(tx);
       if (
         event.startsAt <= now ||
-        localDateInTimeZone(event.startsAt, this.timeZone()) < season.starts_on ||
-        localDateInTimeZone(event.endsAt, this.timeZone()) > season.ends_on
+        localDateInTimeZone(event.startsAt, zone) < season.starts_on ||
+        localDateInTimeZone(event.endsAt, zone) > season.ends_on
       ) {
         throw new BadRequestException(
           'Schedule the opportunity within the current season and in the future',
@@ -193,7 +195,7 @@ export class OutreachService {
       }
       const deadline = new Date(input.registrationClosesAt);
       if (
-        typeof input.registrationClosesAt !== 'string' ||
+        !instant.safeParse(input.registrationClosesAt).success ||
         !Number.isFinite(+deadline) ||
         deadline > event.startsAt
       ) {
@@ -210,6 +212,7 @@ export class OutreachService {
         name: event.name,
         description: event.description,
         location: event.location,
+        time_zone: input.timeZone === undefined ? undefined : event.timeZone,
         starts_at: event.startsAt,
         ends_at: event.endsAt,
         outreach_capacity: input.capacity,
@@ -330,39 +333,37 @@ export class OutreachService {
     });
   }
 
-  async swapCandidates(actorId: string, id: number) {
+  async swapCandidates(
+    actorId: string,
+    id: number,
+  ): Promise<OpportunityPanels<Date>['swap-candidates']> {
     const db = this.database.db;
     const now = new Date();
     const event = await this.requireOpenSwapEvent(db, id, now);
     await this.requireSwapRequester(db, actorId, event, now);
-    return db
-      .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
-      .from(season_memberships)
-      .innerJoin(user, eq(season_memberships.user_id, user.id))
-      .where(
-        and(
-          this.activeMembership(event.season_id, now),
-          sql`${user.banned} IS NOT TRUE`,
-          or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
-          ne(user.id, actorId),
-          notExists(
-            db
-              .select({ userId: outreachRegistrations.user_id })
-              .from(outreachRegistrations)
-              .where(
-                and(
-                  eq(outreachRegistrations.event_id, id),
-                  eq(outreachRegistrations.user_id, user.id),
-                  or(
-                    isNull(outreachRegistrations.withdrawn_at),
-                    isNotNull(outreachRegistrations.attendance_id),
-                  ),
+    return this.eligibleStudents(
+      db,
+      event.season_id,
+      now,
+      and(
+        ne(user.id, actorId),
+        notExists(
+          db
+            .select({ userId: outreachRegistrations.user_id })
+            .from(outreachRegistrations)
+            .where(
+              and(
+                eq(outreachRegistrations.event_id, id),
+                eq(outreachRegistrations.user_id, user.id),
+                or(
+                  isNull(outreachRegistrations.withdrawn_at),
+                  isNotNull(outreachRegistrations.attendance_id),
                 ),
               ),
-          ),
+            ),
         ),
-      )
-      .orderBy(asc(user.name), asc(user.id));
+      ),
+    );
   }
 
   requestSwap(actorId: string, id: number, incomingId: unknown) {
@@ -492,7 +493,10 @@ export class OutreachService {
     });
   }
 
-  async eligibleParticipants(actorId: string, id: number) {
+  async eligibleParticipants(
+    actorId: string,
+    id: number,
+  ): Promise<OpportunityPanels<Date>['eligible-participants']> {
     const db = this.database.db;
     const now = new Date();
     const season = await this.requireStaff(db, actorId, now);
@@ -502,7 +506,7 @@ export class OutreachService {
     return this.eligibleStudents(db, season.id, now);
   }
 
-  eligibleStudents(db: Transaction, seasonId: number, now: Date) {
+  eligibleStudents(db: Transaction, seasonId: number, now: Date, filter?: SQL) {
     return db
       .select({ id: user.id, name: sql<string>`coalesce(${user.preferredName}, ${user.name})` })
       .from(season_memberships)
@@ -510,6 +514,7 @@ export class OutreachService {
       .where(
         and(
           this.activeMembership(seasonId, now),
+          filter,
           sql`${user.banned} IS NOT TRUE`,
           or(eq(season_memberships.role, 'student'), eq(season_memberships.role, 'student_leader')),
         ),
@@ -517,7 +522,10 @@ export class OutreachService {
       .orderBy(asc(user.name), asc(user.id));
   }
 
-  async participants(actorId: string, id: number) {
+  async participants(
+    actorId: string,
+    id: number,
+  ): Promise<OpportunityPanels<Date>['participants']> {
     const db = this.database.db;
     await this.requireStaff(db, actorId, new Date());
     await this.opportunity(db, id);
@@ -670,7 +678,7 @@ export class OutreachService {
   }
 
   async currentSeason(tx: Transaction, now: Date) {
-    const date = localDateInTimeZone(now, this.timeZone());
+    const date = localDateInTimeZone(now, await this.timeZone(tx));
     const [season] = await tx
       .select()
       .from(seasons)
@@ -705,7 +713,7 @@ export class OutreachService {
     );
   }
 
-  timeZone() {
-    return this.config.get<string>('BASECAMP_TIME_ZONE') ?? 'UTC';
+  timeZone(db: Transaction) {
+    return this.zones.get(db);
   }
 }

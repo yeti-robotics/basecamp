@@ -20,7 +20,9 @@ describe('season schema', () => {
     expect(season_memberships.legacy_status.name).toBe('legacy_status');
     const uniqueColumns = getTableConfig(season_memberships)
       .indexes.filter((index) => index.config.unique)
-      .map((index) => index.config.columns.map((column) => column.name));
+      .map((index) =>
+        index.config.columns.map((column) => ('name' in column ? column.name : undefined)),
+      );
     expect(uniqueColumns).toContainEqual(['season_id', 'user_id']);
   });
 });

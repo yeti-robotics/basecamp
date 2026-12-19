@@ -1,5 +1,6 @@
 'use client';
 
+import { useForm } from '@tanstack/react-form';
 import { useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -7,8 +8,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { typographyVariants } from '@/components/ui/typography';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
-import { useHydrated } from '@/lib/use-hydrated';
+import { stringField, submitForm } from '@/lib/submit-form';
 import { useServerMutation } from '@/lib/use-server-mutation';
 
 type NameProps = { firstName: string; lastName: string; editing?: boolean };
@@ -44,16 +46,12 @@ function NameActions({
 }
 
 function NameForm({ firstName, lastName, editing }: NameProps) {
-  const [dirty, setDirty] = useState(false);
   const ready = useHydrated();
   const [error, setError] = useState('');
   const { mutate, isPending: pending } = useServerMutation({
     mutationFn: persist,
     onError: (error) => setError(error.message),
     onSuccess: () => {
-      if (!editing) {
-        document.cookie = 'basecamp-welcome=1; Path=/; Max-Age=60; SameSite=Lax';
-      }
       // Re-run the member gate with the saved profile in a fresh document.
       navigateAfterAuth('/', 'replace');
     },
@@ -62,26 +60,28 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   const inputHeight = editing ? 'h-10' : 'h-11';
   const readOnly = !ready || pending;
 
-  // The server-rendered form can appear before React attaches its submit handler.
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    const firstName = String(data.get('firstName') ?? '').trim();
-    const lastName = String(data.get('lastName') ?? '').trim();
-    if (!firstName || !lastName) {
-      setError('Enter both your first and last name.');
-      return;
-    }
-    setError('');
-    mutate({ firstName, lastName });
-  }
+  const form = useForm({
+    defaultValues: { firstName, lastName },
+    onSubmit: ({ value }) => {
+      if (pending) return;
+      const firstName = value.firstName.trim();
+      const lastName = value.lastName.trim();
+      if (!firstName || !lastName) {
+        setError('Enter both your first and last name.');
+        return;
+      }
+      setError('');
+      mutate({ firstName, lastName });
+    },
+  });
 
   async function persist({ firstName, lastName }: { firstName: string; lastName: string }) {
     const response = await fetch('/api/roster/profile', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(!editing && { 'X-Basecamp-Onboarding': '1' }),
+      },
       body: JSON.stringify({ firstName, lastName }),
     }).catch(() => {
       throw new Error('Could not save your name. Check your connection and try again.');
@@ -101,53 +101,57 @@ function NameForm({ firstName, lastName, editing }: NameProps) {
   return (
     <form
       className="grid gap-4"
-      onSubmit={submit}
-      onReset={() => {
-        setDirty(false);
+      onSubmitCapture={(event) => {
+        // Browser autofill can update the visible name without firing a change event.
+        const data = new FormData(event.currentTarget);
+        for (const name of ['firstName', 'lastName'] as const) {
+          const value = data.get(name);
+          if (typeof value === 'string' && value !== form.getFieldValue(name)) {
+            form.setFieldValue(name, value);
+          }
+        }
+      }}
+      onSubmit={submitForm(form)}
+      onReset={(event) => {
+        event.preventDefault();
+        form.reset();
         setError('');
       }}
-      onInput={(event) => {
-        if (!editing) return;
-        const data = new FormData(event.currentTarget);
-        setDirty(
-          String(data.get('firstName')).trim() !== firstName ||
-            String(data.get('lastName')).trim() !== lastName,
-        );
-        setError('');
+      onInput={() => {
+        if (editing) setError('');
       }}
     >
       <div className={editing ? 'grid gap-4 sm:grid-cols-2' : 'contents'}>
-        <Label className="grid gap-2">
-          First name
-          <Input
-            className={inputHeight}
-            autoComplete="given-name"
-            name="firstName"
-            maxLength={78}
-            required
-            defaultValue={firstName}
-            readOnly={readOnly}
-          />
-        </Label>
-        <Label className="grid gap-2">
-          Last name
-          <Input
-            className={inputHeight}
-            autoComplete="family-name"
-            name="lastName"
-            maxLength={78}
-            required
-            defaultValue={lastName}
-            readOnly={readOnly}
-          />
-        </Label>
+        {(['firstName', 'lastName'] as const).map((name) => (
+          <form.Field key={name} name={name}>
+            {(field) => (
+              <Label className="grid gap-2">
+                {name === 'firstName' ? 'First name' : 'Last name'}
+                <Input
+                  {...stringField(field)}
+                  className={inputHeight}
+                  autoComplete={name === 'firstName' ? 'given-name' : 'family-name'}
+                  maxLength={78}
+                  required
+                  readOnly={readOnly}
+                />
+              </Label>
+            )}
+          </form.Field>
+        ))}
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />
+      <form.Subscribe
+        selector={({ values }) =>
+          values.firstName.trim() !== firstName || values.lastName.trim() !== lastName
+        }
+      >
+        {(dirty) => <NameActions editing={editing} dirty={dirty} ready={ready} pending={pending} />}
+      </form.Subscribe>
     </form>
   );
 }
@@ -160,7 +164,7 @@ export function ProfileSetup(props: NameProps) {
         <Card className="mt-6 max-w-4xl">
           <CardHeader className="flex items-center gap-4">
             <Avatar size="lg" aria-hidden="true">
-              <AvatarFallback className="bg-yeti-blue/15 font-semibold text-yeti-blue uppercase">
+              <AvatarFallback className="bg-brand/15 font-semibold text-brand uppercase">
                 {Array.from(props.firstName)[0]}
                 {Array.from(props.lastName)[0]}
               </AvatarFallback>

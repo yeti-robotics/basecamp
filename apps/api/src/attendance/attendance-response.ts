@@ -35,7 +35,10 @@ export function formatAttendanceReadError(error: Error): string {
 }
 
 export function formatAttendanceOverview(
-  overview: Omit<AttendanceOverview, 'eligibility'>,
+  overview: Pick<
+    AttendanceOverview,
+    'season' | 'hours' | 'requirements' | 'progress' | 'eligibility' | 'recentActivity'
+  >,
 ): string {
   if (!overview.season) {
     return 'There is no active season. Contact a Team Admin for assistance.';
@@ -63,23 +66,32 @@ export function formatAttendanceOverview(
       lines.push('No meeting hours are required yet.');
     } else {
       const remaining = progress.remainingSeconds;
-      const percentage = expected ? (hours.meeting / expected) * 100 : 100;
-      const displayPercentage = remaining && percentage >= 99.95 ? '<100' : percentage.toFixed(1);
-
+      const rule = overview.eligibility?.results.find((result) => result.metric === 'attendance');
       const goalName = requirements.track === 'leadership' ? 'Student Leader' : 'Student';
 
-      lines.push(
-        `**Expected hours to date:** ${formatHours(expected)}`,
-        `**Requirement:** ${goalName}`,
-        `**Progress:** ${displayPercentage}%`,
-      );
-
-      if (remaining === 0) {
-        lines.push('✅ You have met your attendance goal to date.');
-      } else if (remaining < 60) {
-        lines.push(`${remaining} ${remaining === 1 ? 'second' : 'seconds'} remaining`);
+      if (rule) {
+        const rounded = Number(rule.actual.toFixed(2));
+        const rate = !rule.met && rounded >= rule.threshold ? `<${rule.threshold}` : rounded;
+        lines.push(
+          `**Attendance rate:** ${rate}%`,
+          `**${goalName} target:** ${rule.threshold}% (${formatHours(expected)} to date)`,
+        );
       } else {
-        lines.push(`**Hours remaining:** ${formatHours(remaining / 3600)}`);
+        lines.push(`**${goalName} target to date:** ${formatHours(expected)}`);
+      }
+
+      if (remaining > 0) {
+        const gap =
+          remaining < 60
+            ? `${remaining} ${remaining === 1 ? 'second' : 'seconds'}`
+            : formatHours(remaining / 3600);
+        lines.push(`**Standing:** ${gap} behind`);
+      } else if (hours.meeting > expected) {
+        lines.push(`**Standing:** ${formatHours(hours.meeting - expected)} ahead`);
+      } else if (rule && rule.actual > rule.threshold) {
+        lines.push('**Standing:** <0.01h ahead');
+      } else {
+        lines.push('**Standing:** On target');
       }
     }
 

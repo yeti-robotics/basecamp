@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { displayActual, type Eligibility, type RosterEligibility } from '@/lib/eligibility';
+import { submitForm } from '@/lib/submit-form';
 
 export function EligibilitySummary({ eligibility }: { eligibility: RosterEligibility }) {
   return (
@@ -45,16 +46,13 @@ export function OverrideEditor({
   saving: boolean;
   onSave: (eligible: boolean | null, reason: string) => void;
 }) {
-  const [decision, setDecision] = useState(eligibility.override);
-  const [reason, setReason] = useState('');
+  const form = useForm({
+    defaultValues: { decision: eligibility.override, reason: '' },
+    onSubmit: ({ value }) => onSave(value.decision, value.reason.trim()),
+  });
+  const { decision, reason } = useStore(form.store, (state) => state.values);
   return (
-    <form
-      className="grid gap-3 border-t pt-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSave(decision, reason.trim());
-      }}
-    >
+    <form className="grid gap-3 border-t pt-3" onSubmit={submitForm(form)}>
       <fieldset disabled={saving} className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Admin decision</legend>
         {choices.map(({ value, label }) => (
@@ -65,7 +63,7 @@ export function OverrideEditor({
               aria-label={label}
               checked={decision === value}
               onChange={() => {
-                setDecision(value);
+                form.setFieldValue('decision', value);
                 onDirty(value !== eligibility.override || !!reason);
               }}
               className="accent-primary"
@@ -84,7 +82,7 @@ export function OverrideEditor({
           maxLength={500}
           value={reason}
           onChange={(event) => {
-            setReason(event.target.value);
+            form.setFieldValue('reason', event.target.value);
             onDirty(decision !== eligibility.override || !!event.target.value);
           }}
         />

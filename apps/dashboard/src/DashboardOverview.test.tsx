@@ -286,3 +286,17 @@ it('shows one second behind when 44:59 and the 45-minute target both display as 
   expect(screen.getByText('1 second behind')).toBeVisible();
   expect(screen.queryByText(/hrs ahead/)).not.toBeInTheDocument();
 });
+
+it('labels stale activity as a missing sign-out', () => {
+  render(
+    <DashboardOverview
+      firstName="Alex"
+      attendance={{
+        ...attendance,
+        recentActivity: attendance.recentActivity.map((row) => ({ ...row, session: 'missing' })),
+      }}
+    />,
+  );
+  expect(screen.getByText('Missing sign-out')).toBeInTheDocument();
+  expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+});

@@ -18,7 +18,7 @@ function makeContext() {
 }
 
 describe('BotRuntimeService', () => {
-  let settings: { enabled: boolean; tokenCiphertext: string | null; statusMessage: string };
+  let settings: Awaited<ReturnType<BotSettingsStore['load']>>;
   let store: {
     load: ReturnType<typeof vi.fn>;
     setEnabled: ReturnType<typeof vi.fn>;
@@ -28,12 +28,14 @@ describe('BotRuntimeService', () => {
   let cipher: { encrypt: ReturnType<typeof vi.fn>; decrypt: ReturnType<typeof vi.fn> };
   let factory: { start: ReturnType<typeof vi.fn> };
 
-  function makeService() {
+  function makeService(
+    config: Record<string, string> = { DISCORD_DEVELOPMENT_GUILD_ID: 'dev-guild' },
+  ) {
     return new BotRuntimeService(
       store as unknown as BotSettingsStore,
       cipher as unknown as BotTokenCipher,
       factory as unknown as BotContextFactory,
-      new ConfigService({ DISCORD_DEVELOPMENT_GUILD_ID: 'dev-guild' }, { skipProcessEnv: true }),
+      new ConfigService(config),
     );
   }
 
@@ -68,6 +70,7 @@ describe('BotRuntimeService', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('reports gateway readiness changes while the bot remains enabled', async () => {
@@ -148,7 +151,7 @@ describe('BotRuntimeService', () => {
   });
 
   it('keeps a saved disabled state off after restart even with a token configured', async () => {
-    settings = { enabled: false, tokenCiphertext: ciphertext };
+    settings.tokenCiphertext = ciphertext;
     const service = makeService();
     await service.onApplicationBootstrap();
     await flushStartup();
@@ -162,7 +165,7 @@ describe('BotRuntimeService', () => {
   });
 
   it('starts once after restart when the saved state is enabled', async () => {
-    settings = { enabled: true, tokenCiphertext: ciphertext };
+    settings = { ...settings, enabled: true, tokenCiphertext: ciphertext };
     const service = makeService();
     await service.onApplicationBootstrap();
     await flushStartup();
@@ -282,7 +285,7 @@ describe('BotRuntimeService', () => {
   it('leaves desired enabled after a failed connection and retries on enable', async () => {
     factory.start.mockRejectedValueOnce(new Error('invalid Discord token'));
     const service = makeService();
-    settings = { enabled: true, tokenCiphertext: ciphertext };
+    settings = { ...settings, enabled: true, tokenCiphertext: ciphertext };
     await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
     await flushStartup();
     await expect(service.status()).resolves.toMatchObject({
@@ -298,9 +301,14 @@ describe('BotRuntimeService', () => {
 
   it('stops and reports a failed runtime after an async Discord client error', async () => {
     const context = makeContext();
-    let reportClientError!: () => void;
+    let reportClientError!: (error: unknown) => void;
     factory.start.mockImplementationOnce(
-      (_token: string, _guildId: string | undefined, _signal: AbortSignal, onError: () => void) => {
+      (
+        _token: string,
+        _guildId: string | undefined,
+        _signal: AbortSignal,
+        onError: (error: unknown) => void,
+      ) => {
         reportClientError = onError;
         return Promise.resolve(context);
       },
@@ -309,25 +317,67 @@ describe('BotRuntimeService', () => {
     await service.replaceToken(token);
     await service.setEnabled(true);
 
-    reportClientError();
+    reportClientError({ code: 50001, status: 403 });
     await vi.waitFor(async () => {
       await expect(service.status()).resolves.toMatchObject({
         desiredEnabled: true,
         connection: 'failed',
-        message: 'Discord bot encountered an error and was stopped',
+        message: expect.stringContaining('development guild'),
       });
       expect(context.close).toHaveBeenCalledOnce();
     });
   });
 
-  it('supports production configuration without a development guild ID', async () => {
-    settings = { enabled: true, tokenCiphertext: ciphertext };
-    const service = new BotRuntimeService(
-      store as unknown as BotSettingsStore,
-      cipher as unknown as BotTokenCipher,
-      factory as unknown as BotContextFactory,
-      new ConfigService({}, { skipProcessEnv: true }),
+  it('reports a development guild registration failure without exposing Discord details', async () => {
+    factory.start.mockRejectedValueOnce(
+      Object.assign(new Error('Missing Access token=secret'), { code: 50001, status: 403 }),
     );
+    const service = makeService();
+    await service.replaceToken(token);
+    await service.setEnabled(true);
+
+    const status = await service.status();
+    expect(status.connection).toBe('failed');
+    expect(status.message).toContain('DISCORD_DEVELOPMENT_GUILD_ID');
+    expect(status.message).not.toContain('secret');
+  });
+
+  it('distinguishes rejected tokens from transient network failures', async () => {
+    factory.start
+      .mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'TokenInvalid' }))
+      .mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'ETIMEDOUT' }));
+    const service = makeService();
+    await service.replaceToken(token);
+
+    await service.setEnabled(true);
+    await expect(service.status()).resolves.toMatchObject({
+      message: expect.stringContaining('rejected the saved bot token'),
+    });
+
+    await service.setEnabled(true);
+    await expect(service.status()).resolves.toMatchObject({
+      message: expect.stringContaining('could not be reached'),
+    });
+  });
+
+  it.each([
+    [{ status: 429 }, 'rate limiting'],
+    [{ status: 401 }, 'rejected the saved bot token'],
+    [{ code: 50013 }, 'installation permissions'],
+    [new Error('unknown failure'), 'Check the token and configuration'],
+  ])('reports actionable startup guidance for %j', async (error, expected) => {
+    vi.stubEnv('DISCORD_DEVELOPMENT_GUILD_ID', undefined);
+    factory.start.mockRejectedValueOnce(error);
+    const service = makeService();
+    await service.replaceToken(token);
+    await service.setEnabled(true);
+    expect((await service.status()).message).toContain(expected);
+  });
+
+  it('supports production configuration without a development guild ID', async () => {
+    settings = { ...settings, enabled: true, tokenCiphertext: ciphertext };
+    vi.stubEnv('DISCORD_DEVELOPMENT_GUILD_ID', undefined);
+    const service = makeService({});
     await service.onApplicationBootstrap();
     await flushStartup();
 

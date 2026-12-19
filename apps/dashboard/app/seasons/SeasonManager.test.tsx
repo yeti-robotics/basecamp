@@ -1,10 +1,12 @@
+import { defaultRules } from '@repo/contracts/forms';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
 import { SeasonManager } from './SeasonManager';
 
-const mockRefresh = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+vi.mock('next/headers', () => ({ headers: () => new Headers({ cookie: 'session=fixture' }) }));
+const mockRefresh = vi.hoisted(() => vi.fn());
+vi.mock('next/cache', () => ({ refresh: mockRefresh }));
 
 const suggestedDates = { startsOn: '2027-05-15', endsOn: '2028-05-14' };
 
@@ -78,7 +80,7 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
 
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
-      '/api/seasons',
+      expect.stringMatching(/\/api\/seasons$/),
       expect.objectContaining({
         body: JSON.stringify({
           startsOn: '2027-05-20',
@@ -89,8 +91,8 @@ it('selects a season date from the calendar and keeps the date-only value', asyn
   );
 });
 
-it('creates a season through the same-origin API and refreshes the page', async () => {
-  const refresh = vi.fn();
+it('creates a season through the authenticated action and refreshes the page', async () => {
+  mockRefresh.mockClear();
   renderDashboard(
     <SeasonManager
       seasons={[]}
@@ -98,7 +100,6 @@ it('creates a season through the same-origin API and refreshes the page', async 
       canManage
       canBootstrap={false}
       suggestedDates={suggestedDates}
-      refresh={refresh}
     />,
   );
 
@@ -106,15 +107,16 @@ it('creates a season through the same-origin API and refreshes the page', async 
 
   await waitFor(() =>
     expect(global.fetch).toHaveBeenCalledWith(
-      '/api/seasons',
+      expect.stringMatching(/\/api\/seasons$/),
       expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: new Headers({ 'Content-Type': 'application/json', cookie: 'session=fixture' }),
+        cache: 'no-store',
         body: JSON.stringify(suggestedDates),
       }),
     ),
   );
-  expect(refresh).toHaveBeenCalled();
+  await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
 });
 
 it('opens the selected season inline and discards edits before adding a season', () => {
@@ -156,13 +158,8 @@ it('updates the preview when a season crosses into the next year', () => {
 });
 
 it('preserves the rules being edited across refreshes and reports a concurrent change', async () => {
-  const original = {
-    metric: 'outreach',
-    audience: 'rookie',
-    threshold: 50,
-    operator: 'gte',
-    enabled: true,
-  } as const;
+  const rules = (threshold: number) =>
+    defaultRules.map((rule) => (rule.audience === 'rookie' ? { ...rule, threshold } : rule));
   const manager = (threshold: number) => (
     <SeasonManager
       seasons={[
@@ -172,7 +169,7 @@ it('preserves the rules being edited across refreshes and reports a concurrent c
       canManage
       canBootstrap={false}
       suggestedDates={suggestedDates}
-      requirements={{ seasonId: 1, rules: [{ ...original, threshold }] }}
+      requirements={{ seasonId: 1, rules: rules(threshold) }}
     />
   );
   const { rerender } = renderDashboard(manager(50));
@@ -189,8 +186,8 @@ it('preserves the rules being edited across refreshes and reports a concurrent c
   save();
   expect(await screen.findByRole('alert')).toHaveTextContent('Reload to review changes.');
   const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls.at(-1)?.[1]?.body));
-  expect(body.originalRules).toEqual([{ ...original, threshold: 55 }]);
-  expect(body.rules).toEqual([{ ...original, threshold: 60 }]);
+  expect(body.originalRules).toEqual(rules(55));
+  expect(body.rules).toEqual(rules(60));
   expect(target()).toHaveValue(60);
 });
 
@@ -219,4 +216,58 @@ it('guards a pending save and permits retry after a network failure', async () =
   fail();
   expect(await screen.findByText(/Check your connection/)).toBeVisible();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create season' })).toBeEnabled());
+});
+
+it.each([
+  [
+    'the API validation message',
+    Response.json({ message: 'Season dates overlap 2026–27' }, { status: 409 }),
+    'Season dates overlap 2026–27',
+  ],
+  [
+    'the fallback for a non-JSON failure',
+    new Response('<h1>Bad request</h1>', { status: 400 }),
+    'Could not save the season. Check your connection and try again.',
+  ],
+  [
+    'that season creation is temporarily unavailable',
+    new Response(null, { status: 503 }),
+    'Season creation is temporarily unavailable. Wait a minute and try again.',
+  ],
+])('shows %s when a season cannot be created', async (_, response, message) => {
+  mockRefresh.mockClear();
+  vi.mocked(global.fetch).mockResolvedValueOnce(response);
+  renderDashboard(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={suggestedDates}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.getByRole('button', { name: 'Create season' })).toBeEnabled();
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it('rejects an inverted season before writing and keeps the chosen dates', async () => {
+  renderDashboard(
+    <SeasonManager
+      seasons={[]}
+      currentSeasonId={null}
+      canManage
+      canBootstrap={false}
+      suggestedDates={{ startsOn: '2027-05-15', endsOn: '2027-05-14' }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Create season' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'End date must be on or after start date',
+  );
+  expect(screen.getByRole('button', { name: 'End date' })).toHaveTextContent('May 14');
+  expect(global.fetch).not.toHaveBeenCalled();
 });

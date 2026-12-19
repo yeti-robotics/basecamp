@@ -1,7 +1,10 @@
 'use client';
 
 import { generateAttendanceCode } from '@repo/attendance-code';
+import { CircleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
+
+import { Countdown } from './Countdown';
 
 type CodeDisplayProps = {
   secret: string;
@@ -56,33 +59,33 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
   }, [secret, expiresAt, onExpired]);
 
   return (
-    <div className="space-y-8 text-center">
-      <div className="rounded-[2rem] border border-white/15 bg-white/[0.06] px-6 py-10 shadow-2xl shadow-black/30 sm:px-12 sm:py-14">
-        <p className="font-mono text-xs font-semibold uppercase tracking-[0.32em] text-yeti-blue">
-          Attendance code
+    <div className="grid w-full max-w-[min(56rem,105dvh)] gap-[clamp(1rem,3dvh,2rem)] text-center">
+      <h1 className="text-xl font-medium tracking-tight sm:text-3xl [@media(max-height:420px)]:sr-only">
+        Facility code
+      </h1>
+      <div>
+        <p aria-live="polite" aria-atomic="true" className="sr-only">
+          {code}
         </p>
-        <p
-          aria-live="polite"
-          className="mt-4 font-mono text-[clamp(5rem,19vw,11rem)] font-bold leading-none tracking-[0.08em] tabular-nums text-white"
-        >
-          {code ?? '····'}
-        </p>
+        <div aria-hidden="true" className="grid grid-cols-4 gap-[clamp(0.5rem,1vw,1.25rem)]">
+          {[0, 1, 2, 3].map((slot) => (
+            <span
+              key={slot}
+              className="grid aspect-[4/5] place-items-center rounded-xl bg-card font-mono text-[min(18vw,21dvh,11rem)] leading-none font-semibold ring-1 ring-foreground/10 sm:rounded-2xl"
+            >
+              {code?.[slot] ?? '·'}
+            </span>
+          ))}
+        </div>
       </div>
-      {failed && (
-        <p role="alert" className="text-amber-200">
-          Could not load the display. Try reloading the page.
+      {failed ? (
+        <p role="alert" className="flex items-center justify-center gap-2 text-destructive">
+          <CircleAlert aria-hidden="true" className="size-5" />
+          Could not load the code. Try reloading the page.
         </p>
+      ) : (
+        <Countdown secondsLeft={secondsLeft} />
       )}
-      <div className="mx-auto max-w-xl space-y-3">
-        <p className="text-lg text-white/85 sm:text-2xl">
-          Enter this code under{' '}
-          <span className="font-semibold text-yeti-blue">Facility attendance</span> on the Basecamp
-          dashboard.
-        </p>
-        <p className="font-mono text-sm uppercase tracking-widest text-white/50">
-          New code in {secondsLeft}s
-        </p>
-      </div>
     </div>
   );
 }

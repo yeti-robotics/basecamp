@@ -123,10 +123,11 @@ it('shows a one-second attendance shortfall in Discord even when hours round up 
     season: { id: 1, name: 'Season' },
     hours,
     progress,
+    eligibility,
     requirements: { meeting: null, outreach: 100, track },
     recentActivity: [],
   });
-  expect(message).toContain('1 second remaining');
-  expect(message).not.toContain('100.0%');
-  expect(message).not.toContain('met your attendance goal');
+  expect(message).toContain('**Standing:** 1 second behind');
+  expect(message).toContain('**Attendance rate:** 74.97%');
+  expect(message).not.toContain('On target');
 });

@@ -85,8 +85,21 @@ it('does not offer current roster edits when the requested past season failed to
   render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
 
   expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Reload roster' })).toHaveAttribute(
     'href',
     '/roster?seasonId=3',
   );
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+});
+
+it('explains a failed past season without offering current roster edits', async () => {
+  (getRosterView as Mock).mockResolvedValue(null);
+
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
+
+  expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+  expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
 });

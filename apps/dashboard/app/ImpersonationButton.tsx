@@ -1,15 +1,14 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-
 import { Eye } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { switchAuthUser } from '@/lib/auth-client';
 import { navigateAfterAuth } from '@/lib/auth-navigation';
-import { useHydrated } from '@/lib/use-hydrated';
 
 export function ImpersonationButton({
   target,
