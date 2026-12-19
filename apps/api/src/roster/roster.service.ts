@@ -1,10 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-  MemberProfile,
-  MembershipCorrection,
-  RosterMember,
-  RosterSeason,
-} from '@repo/contracts/roster';
+import type { MembershipCorrection, RosterMember, RosterSeason } from '@repo/contracts/roster';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { AccessService } from '../access/access.service.js';
 import { authorizationLock } from '../access/authorization-lock.js';
@@ -25,13 +20,6 @@ const seasonColumns = {
   name: seasons.name,
   startsOn: seasons.starts_on,
   endsOn: seasons.ends_on,
-};
-
-const profileColumns = {
-  name: user.name,
-  preferredName: user.preferredName,
-  firstName: user.firstName,
-  lastName: user.lastName,
 };
 
 function currentSeason(today: string) {
@@ -56,39 +44,6 @@ export class RosterService {
     private readonly admission: LinkedDiscordAdmissionService,
     private readonly access: AccessService,
   ) {}
-
-  async profile(userId: string): Promise<MemberProfile | null> {
-    const [profile] = await this.database.db
-      .select(profileColumns)
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
-    return profile ?? null;
-  }
-
-  async setPreferredName(
-    userId: string,
-    first: unknown,
-    last: unknown,
-  ): Promise<MemberProfile | null> {
-    const clean = (value: unknown) =>
-      typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-    const firstName = clean(first);
-    const lastName = clean(last);
-    if (!firstName || !lastName) {
-      throw new BadRequestException('Enter both your first and last name.');
-    }
-    const preferredName = `${firstName} ${lastName}`;
-    if (preferredName.length > 80) {
-      throw new BadRequestException('Use 80 characters or fewer for your full name.');
-    }
-    const [updated] = await this.database.db
-      .update(user)
-      .set({ firstName, lastName, preferredName })
-      .where(eq(user.id, userId))
-      .returning(profileColumns);
-    return updated ?? null;
-  }
 
   async ensureCurrentMembership(
     userId: string,

@@ -182,6 +182,7 @@ export function BotSettings(props: { initialStatus: BotStatus; updatedAt?: numbe
         isOn={isOn}
         connection={connection}
         tokenConfigured={status.tokenConfigured}
+        message={status.message}
         pending={pending}
         updateEnabled={updateEnabled}
       />
@@ -288,12 +289,14 @@ function ConnectionCard({
   isOn,
   connection,
   tokenConfigured,
+  message,
   pending,
   updateEnabled,
 }: {
   isOn: boolean;
   connection: BotStatus['connection'];
   tokenConfigured: boolean;
+  message?: string;
   pending: boolean;
   updateEnabled: (enabled: boolean) => void;
 }) {
@@ -336,7 +339,7 @@ function ConnectionCard({
           <Alert variant="destructive">
             <AlertTitle>Discord could not connect</AlertTitle>
             <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              Check the saved bot token, then retry the connection.
+              {message ?? 'Check the saved bot token and configuration, then retry.'}
               <Button
                 size="sm"
                 variant="outline"

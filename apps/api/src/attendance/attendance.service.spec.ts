@@ -422,6 +422,20 @@ describe('AttendanceService', () => {
       );
     });
 
+    it('returns an error when the mentor sign-out audit fails inside the transaction', async () => {
+      const checkedIn = makeAttendance(new Date());
+      repository.getLast.mockReturnValue(okAsync(checkedIn));
+      repository.updateRecordInTransaction.mockResolvedValue({
+        ...checkedIn,
+        checkedOutAt: new Date().toISOString(),
+      });
+      insertAudit.mockRejectedValueOnce(new Error('Audit write failed'));
+
+      const result = await service.signOutForMember(discordId, targetDiscordId);
+
+      expect(result._unsafeUnwrapErr().message).toBe('Audit write failed');
+    });
+
     it('returns an error when the audit write fails inside the attendance transaction', async () => {
       repository.getLast.mockReturnValue(okAsync(null));
       repository.createRecordInTransaction.mockResolvedValue(makeAttendance(new Date()));

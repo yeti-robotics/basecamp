@@ -870,6 +870,10 @@ test('a student completes onboarding and facility attendance on a phone', async 
   });
   try {
     await signIn(student, 'mobile-student', { landingPage: '/onboarding' });
+    const before = await student.request.get('/api/roster/me');
+    expect(before.ok()).toBe(true);
+    const assignment = await before.json();
+    expect(assignment).toMatchObject({ role: 'student', studentExperience: 'rookie' });
     await expect(student.getByRole('button', { name: 'Toggle navigation' })).toHaveCount(0);
     const first = student.getByLabel('First name');
     const last = student.getByLabel('Last name');
@@ -878,6 +882,13 @@ test('a student completes onboarding and facility attendance on a phone', async 
     await expect(last).toBeFocused();
     await last.fill('Rookie');
     await student.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(student).toHaveURL('/');
+    const savedProfile = await student.request.get('/api/roster/profile');
+    expect(savedProfile.ok()).toBe(true);
+    expect(await savedProfile.json()).toMatchObject({ preferredName: 'Mobile Rookie' });
+    const after = await student.request.get('/api/roster/me');
+    expect(after.ok()).toBe(true);
+    expect(await after.json()).toEqual(assignment);
     const navigation = await openMobileNavigation(student);
     await navigation.getByRole('link', { name: 'My attendance' }).click();
     await expect(student.getByRole('heading', { name: 'My attendance' })).toBeVisible();
@@ -1516,7 +1527,7 @@ test('students use the Outreach page on mobile and staff export an approved part
 });
 
 test('Discord bot settings show a disconnect and recovery without reloading', async ({ page }) => {
-  let connection: 'connected' | 'connecting' = 'connected';
+  let connection: 'connected' | 'connecting' | 'failed' = 'connected';
   await signIn(page, 'admin', { returnTo: '/settings/bot', landingPage: '/settings/discord' });
   await page.route('**/api/settings/bot', (route) =>
     route.fulfill({
@@ -1525,6 +1536,9 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
         tokenConfigured: true,
         connection,
         statusMessage: 'Fixture bot',
+        ...(connection === 'failed'
+          ? { message: 'Discord rejected the saved bot token. Replace it in Settings and retry.' }
+          : {}),
       },
     }),
   );
@@ -1532,6 +1546,10 @@ test('Discord bot settings show a disconnect and recovery without reloading', as
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   connection = 'connecting';
   await expect(page.getByText('Connecting', { exact: true })).toBeVisible();
+  connection = 'failed';
+  await expect(
+    page.getByText('Discord rejected the saved bot token. Replace it in Settings and retry.'),
+  ).toBeVisible();
   connection = 'connected';
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });
@@ -2367,6 +2385,24 @@ test('Team Admin changes the team time zone without rebuilding', async ({ page }
     await expect(zone).toHaveValue('America/Chicago');
     await page.goto('/events/schedule');
     await expect(page.getByText(/All times use America\/Chicago/)).toBeVisible();
+
+    await page.goto('/attendance?q=Timezone+Student&from=2026-03-08&to=2026-03-08');
+    const records = page.getByRole('row', { name: /Timezone Student/ });
+    await expect(records).toHaveCount(2);
+    await expect(records.nth(0)).toContainText('Mar 8, 2026');
+    await expect(records.nth(0)).toContainText('11:59 PM');
+    await expect(records.nth(1)).toContainText('Mar 8, 2026');
+    await expect(records.nth(1)).toContainText('12:00 AM');
+
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export attendance CSV' }).click();
+    const csv = await readFile(await (await downloading).path(), 'utf8');
+    const checkIns = csv
+      .trim()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((row) => row.split(',')[4]?.replace(/^"|"$/g, ''));
+    expect(checkIns).toEqual(['2026-03-09T04:59:00.000Z', '2026-03-08T06:00:00.000Z']);
   } finally {
     await page.goto('/settings/time-zone');
     await zone.selectOption('America/New_York');
