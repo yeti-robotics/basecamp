@@ -15,6 +15,9 @@ import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import {
   type AttendanceRecordFilter,
+  AttendanceRecordReadsService,
+} from './attendance-record-reads.service.js';
+import {
   type AttendanceRecordInput,
   AttendanceRecordsService,
   type AttendanceRecordUpdate,
@@ -23,12 +26,15 @@ import {
 @Controller('api/attendance/records')
 @UseGuards(ActiveAccountGuard)
 export class AttendanceRecordsController {
-  constructor(private readonly records: AttendanceRecordsService) {}
+  constructor(
+    private readonly records: AttendanceRecordsService,
+    private readonly reads: AttendanceRecordReadsService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list(@Session() session: UserSession, @Query() filter: AttendanceRecordFilter) {
-    return this.records.list(session.user.id, filter);
+    return this.reads.list(session.user.id, filter);
   }
 
   // Export matching attendance records beyond the normal page limit.
@@ -36,7 +42,7 @@ export class AttendanceRecordsController {
   @Get('export')
   @Header('Cache-Control', 'private, no-store')
   async exportRecords(@Session() session: UserSession, @Query() filter: AttendanceRecordFilter) {
-    return this.records.exportRecords(session.user.id, filter);
+    return this.reads.exportRecords(session.user.id, filter);
   }
 
   @Get('present')
