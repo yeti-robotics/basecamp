@@ -139,6 +139,9 @@ createServer(async (request, response) => {
         selectedSeasonId: 1,
       });
     }
+    if (path === '/api/auth/get-session' && cookies.includes('impersonating=true')) {
+      return json(200, { user, session: { id: 'stream-test', impersonatedBy: 'staff' } });
+    }
     if (path in streamingData) return json(200, streamingData[path]);
     return json(403, null);
   }
