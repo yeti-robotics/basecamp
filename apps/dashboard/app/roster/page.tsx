@@ -33,7 +33,6 @@ export default async function RosterPage({
     parsedSeasonId && Number.isSafeInteger(parsedSeasonId) ? parsedSeasonId : undefined;
   const view = await getRosterView(seasonId);
 
-  // A failed historical lookup can leave the current roster in the response.
   if (!view || (seasonId && view.canManage && view.selectedSeasonId !== seasonId)) {
     return (
       <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
@@ -51,9 +50,10 @@ export default async function RosterPage({
           </AlertDescription>
         </Alert>
         <div className="mt-4 flex gap-3">
-          <Button asChild>
-            <Link href={seasonId ? `/roster?seasonId=${seasonId}` : '/roster'}>Reload roster</Link>
-          </Button>
+          <form action="/roster" method="get">
+            {seasonId && <input type="hidden" name="seasonId" value={seasonId} />}
+            <Button type="submit">Reload roster</Button>
+          </form>
           <Button asChild variant="outline">
             {seasonId ? (
               <Link href="/roster">Current season</Link>
