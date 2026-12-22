@@ -49,6 +49,7 @@ import { ModeSwitch, TeamBrand } from './TeamBrand';
 
 type SeasonAccess = Pick<SeasonView, 'canView' | 'canManage' | 'canManageAttendance'> & {
   canManageTeamSettings: boolean;
+  canViewAttendance: boolean;
 };
 type Permission = keyof SeasonAccess | 'canViewRoster';
 
@@ -92,7 +93,7 @@ const sections: readonly NavSection[] = [
         href: '/attendance',
         label: 'Attendance',
         icon: ClipboardCheck,
-        permission: 'canManageAttendance',
+        permission: 'canViewAttendance',
       },
       {
         label: 'Membership',

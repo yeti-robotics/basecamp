@@ -108,8 +108,20 @@ createServer(async (request, response) => {
         currentSeasonId: null,
       });
     }
+    if (cookies.includes('attendance-reader=true')) {
+      if (path === '/api/attendance/records') return json(403, null);
+      if (path === '/api/attendance/records/current-meeting')
+        return json(200, {
+          activeMeeting: true,
+          members: [{ name: 'Test Member', signedIn: true }],
+        });
+    }
     if (cookies.includes('denied=true')) {
-      if (path === '/api/attendance/member-progress' || path === '/api/attendance/records')
+      if (
+        path === '/api/attendance/member-progress' ||
+        path === '/api/attendance/records' ||
+        path === '/api/attendance/records/current-meeting'
+      )
         return json(403, null);
       if (path === '/api/outreach')
         return json(200, {

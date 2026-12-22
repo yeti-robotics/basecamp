@@ -46,13 +46,13 @@ it.each([
     role: 'student',
     membership: { role: 'student', state: 'active' },
     access: null,
-    links: [...baseLinks, 'Roster'],
+    links: [...baseLinks, 'Attendance', 'Roster'],
   },
   {
     role: 'student leader',
     membership: { role: 'student_leader', state: 'active' },
     access: null,
-    links: [...baseLinks, 'Roster'],
+    links: [...baseLinks, 'Attendance', 'Roster'],
   },
   {
     role: 'mentor',
@@ -94,6 +94,12 @@ it.each([
     role: 'first-admin bootstrap user',
     access: { canView: true, canManageAttendance: false, canManage: false, canBootstrap: true },
     links: [...baseLinks, 'Roster', 'Seasons'],
+  },
+  {
+    role: 'active student eligible for first-admin bootstrap',
+    membership: { role: 'student', state: 'active' },
+    access: { canView: true, canManageAttendance: false, canManage: false, canBootstrap: true },
+    links: [...baseLinks, 'Attendance', 'Roster', 'Seasons'],
   },
   {
     role: 'member with their own roster record during a season outage',
