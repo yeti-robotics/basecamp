@@ -260,6 +260,20 @@
       "when": 1797457278618,
       "tag": "0036_attendance_credit_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797967177117,
+      "tag": "0037_procurement_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797967191339,
+      "tag": "0038_procurement_integrity",
+      "breakpoints": true
     }
   ]
 }
