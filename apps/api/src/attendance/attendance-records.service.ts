@@ -7,6 +7,7 @@ import {
 import type {
   AttendanceRecordSnapshot,
   AttendanceSnapshot,
+  CurrentMeetingAttendance,
   MeetingHistory,
 } from '@repo/contracts/attendance';
 import { and, asc, desc, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
@@ -17,6 +18,7 @@ import {
   attendanceAudit,
   eventCategory,
   events,
+  season_memberships,
   user,
 } from '../database/schema/index.js';
 import { TeamTimeZone } from '../database/team-time-zone.js';
@@ -114,6 +116,55 @@ export class AttendanceRecordsService {
       })),
       hasMore: rows.length > pageSize,
     };
+  }
+
+  async currentMeeting(actorId: string): Promise<CurrentMeetingAttendance> {
+    if (!(await this.authorization.allows(actorId, 'attendance.view'))) {
+      throw new ForbiddenException('Active team membership is required');
+    }
+    const now = new Date();
+    const db = this.database.db;
+    const zone = await this.zones.get(db);
+    const season = await this.authorization.current(now, zone);
+    if (!season) return { activeMeeting: false, members: [] };
+    const [meeting] = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.season_id, season.id),
+          eq(events.hour_category, 'meeting'),
+          eq(events.status, 'scheduled'),
+          lte(events.starts_at, now),
+          gt(events.ends_at, now),
+        ),
+      )
+      .orderBy(desc(events.starts_at), desc(events.id))
+      .limit(1);
+    if (!meeting) return { activeMeeting: false, members: [] };
+    // Facility sign-ins have no event ID. Only open, non-stale meeting sessions
+    // represent members who are currently present.
+    const members = await db
+      .select({
+        name: sql<string>`coalesce(nullif(trim(${user.preferredName}), ''), ${user.name})`,
+        signedIn: sql<boolean>`exists (select 1 from ${attendance} where ${attendance.user_id} = ${user.id}
+          and ${attendance.category} = 'meeting' and ${attendance.status} <> 'excused'
+          and (${attendance.event_id} = ${meeting.id} or ${attendance.event_id} is null)
+          and ${attendance.checked_in_at} <= ${now.toISOString()}::timestamptz
+          and ${attendance.checked_out_at} is null
+          and ${sessionState(zone, sql`${now.toISOString()}::timestamptz`)} = 'active')`,
+      })
+      .from(season_memberships)
+      .innerJoin(user, eq(user.id, season_memberships.user_id))
+      .where(
+        and(
+          eq(season_memberships.season_id, season.id),
+          eq(season_memberships.state, 'active'),
+          sql`${user.banned} is not true`,
+        ),
+      )
+      .orderBy(asc(attendanceDisplayName), asc(user.id));
+    return { activeMeeting: true, members };
   }
 
   async present(actorId: string, timestamp?: string): Promise<AttendanceSnapshot<Date>> {

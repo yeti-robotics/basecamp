@@ -48,7 +48,7 @@ function updateQuery(rows: unknown[]) {
 
 const database = { select: vi.fn(), transaction: vi.fn() };
 const tx = { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-const authorization = { allows: vi.fn() };
+const authorization = { allows: vi.fn(), current: vi.fn() };
 
 const storedRow = {
   id: 7,
@@ -107,6 +107,50 @@ describe('AttendanceRecordsService', () => {
     database.transaction.mockImplementation(async (callback: (t: typeof tx) => unknown) =>
       callback(tx),
     );
+  });
+
+  describe('currentMeeting', () => {
+    it('rejects callers without attendance viewing permission before reading data', async () => {
+      authorization.allows.mockResolvedValue(false);
+      await expect(makeService().currentMeeting('removed')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(authorization.allows).toHaveBeenCalledWith('removed', 'attendance.view');
+      expect(database.select).not.toHaveBeenCalled();
+    });
+
+    it('returns no active meeting outside a season or scheduled meeting', async () => {
+      authorization.current.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 1 });
+      const noMeeting = { activeMeeting: false, members: [] };
+      await expect(makeService().currentMeeting('student')).resolves.toEqual(noMeeting);
+      database.select.mockReturnValueOnce(selectQuery([]));
+      await expect(makeService().currentMeeting('student')).resolves.toEqual(noMeeting);
+    });
+
+    it('returns only display names and sign-in status for the current meeting', async () => {
+      authorization.current.mockResolvedValue({ id: 1 });
+      const members = [
+        { name: 'Ada Lovelace', signedIn: false },
+        { name: 'Grace Hopper', signedIn: true },
+      ];
+      const roster = historyQuery(members);
+      const rosterQuery = { ...roster, innerJoin: vi.fn(() => roster) };
+      roster.from.mockReturnValue(rosterQuery as never);
+      database.select
+        .mockReturnValueOnce(selectQuery([{ id: 3 }]))
+        .mockReturnValueOnce(rosterQuery);
+      await expect(makeService().currentMeeting('student')).resolves.toEqual({
+        activeMeeting: true,
+        members,
+      });
+      expect(database.select.mock.calls[1][0]).toEqual({
+        name: expect.anything(),
+        signedIn: expect.anything(),
+      });
+      const signedIn = new PgDialect().sqlToQuery(database.select.mock.calls[1][0].signedIn).sql;
+      expect(signedIn).toContain('and "attendance"."checked_out_at" is null');
+      expect(signedIn).not.toContain('"attendance"."checked_out_at" >');
+    });
   });
 
   describe('present', () => {

@@ -121,3 +121,8 @@ export type AttendanceSnapshot<T = string> = {
   at: T;
   members: { id: string; name: string; checkedInAt: T }[];
 };
+
+export type CurrentMeetingAttendance = {
+  activeMeeting: boolean;
+  members: { name: string; signedIn: boolean }[];
+};
