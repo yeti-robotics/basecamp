@@ -2514,7 +2514,11 @@ test('students and leads can read only current meeting attendance', async ({
 }) => {
   const student = await browser.newPage({ baseURL });
   const lead = await browser.newPage({ baseURL });
-  const display = await browser.newPage({ baseURL });
+  // Keep this display's login budget separate from the password rotation and phone workflows.
+  const display = await browser.newPage({
+    baseURL,
+    extraHTTPHeaders: { 'x-forwarded-for': '192.0.2.208' },
+  });
   const records = '/api/attendance/records';
   const current = `${records}/current-meeting`;
   try {
@@ -2626,13 +2630,14 @@ test('students and leads can read only current meeting attendance', async ({
           })
         ).ok(),
       ).toBe(true);
-      await lead.reload();
       await expect(
         lead
           .getByText('Credit Student', { exact: true })
           .locator('..')
-          .getByText('Signed in', { exact: true }),
+          .getByText('Not signed in', { exact: true }),
       ).toBeVisible();
+      const afterCheckout = await (await lead.request.get(current)).json();
+      expect(afterCheckout.members).toContainEqual({ name: 'Credit Student', signedIn: false });
       const membership = await (await lead.request.get('/api/roster/me')).json();
       const membershipPath = `/api/roster/members/${membership.id}`;
       expect(
@@ -2685,6 +2690,7 @@ test('first Discord attendance creates the same account used on the portal', asy
     await display.getByLabel('Display password').fill('bot-test-password');
     await display.getByRole('button', { name: 'Unlock display' }).click();
     const displayedCode = display.locator('[aria-live="polite"]').filter({ hasText: /^\d{4}$/ });
+    await expect(displayedCode).toBeVisible();
     const checkIn = async (guild: string, invited = false) =>
       (
         await page.request.post('http://127.0.0.1:43171/e2e/bot-signin', {

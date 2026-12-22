@@ -128,7 +128,7 @@ export class AttendanceRecordsService {
     const season = await this.authorization.current(now, zone);
     if (!season) return { activeMeeting: false, members: [] };
     const [meeting] = await db
-      .select({ id: events.id, startsAt: events.starts_at })
+      .select({ id: events.id })
       .from(events)
       .where(
         and(
@@ -142,8 +142,8 @@ export class AttendanceRecordsService {
       .orderBy(desc(events.starts_at), desc(events.id))
       .limit(1);
     if (!meeting) return { activeMeeting: false, members: [] };
-    // Facility sign-ins have no event ID. Count records overlapping this meeting,
-    // including members who already signed out, while excluding stale open sessions.
+    // Facility sign-ins have no event ID. Only open, non-stale meeting sessions
+    // represent members who are currently present.
     const members = await db
       .select({
         name: sql<string>`coalesce(nullif(trim(${user.preferredName}), ''), ${user.name})`,
@@ -151,8 +151,8 @@ export class AttendanceRecordsService {
           and ${attendance.category} = 'meeting' and ${attendance.status} <> 'excused'
           and (${attendance.event_id} = ${meeting.id} or ${attendance.event_id} is null)
           and ${attendance.checked_in_at} <= ${now.toISOString()}::timestamptz
-          and (${attendance.checked_out_at} > ${meeting.startsAt.toISOString()}::timestamptz
-            or (${attendance.checked_out_at} is null and ${sessionState(zone, sql`${now.toISOString()}::timestamptz`)} = 'active')))`,
+          and ${attendance.checked_out_at} is null
+          and ${sessionState(zone, sql`${now.toISOString()}::timestamptz`)} = 'active')`,
       })
       .from(season_memberships)
       .innerJoin(user, eq(user.id, season_memberships.user_id))

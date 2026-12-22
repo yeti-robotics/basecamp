@@ -137,7 +137,7 @@ describe('AttendanceRecordsService', () => {
       const rosterQuery = { ...roster, innerJoin: vi.fn(() => roster) };
       roster.from.mockReturnValue(rosterQuery as never);
       database.select
-        .mockReturnValueOnce(selectQuery([{ id: 3, startsAt: new Date() }]))
+        .mockReturnValueOnce(selectQuery([{ id: 3 }]))
         .mockReturnValueOnce(rosterQuery);
       await expect(makeService().currentMeeting('student')).resolves.toEqual({
         activeMeeting: true,
@@ -147,6 +147,9 @@ describe('AttendanceRecordsService', () => {
         name: expect.anything(),
         signedIn: expect.anything(),
       });
+      const signedIn = new PgDialect().sqlToQuery(database.select.mock.calls[1][0].signedIn).sql;
+      expect(signedIn).toContain('and "attendance"."checked_out_at" is null');
+      expect(signedIn).not.toContain('"attendance"."checked_out_at" >');
     });
   });
 
