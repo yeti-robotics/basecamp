@@ -45,6 +45,12 @@ export class AttendanceRecordsController {
     return this.reads.exportRecords(session.user.id, filter);
   }
 
+  @Get('current-meeting')
+  @Header('Cache-Control', 'private, no-store')
+  async currentMeeting(@Session() session: UserSession) {
+    return this.records.currentMeeting(session.user.id);
+  }
+
   @Get('present')
   @Header('Cache-Control', 'private, no-store')
   async present(@Session() session: UserSession, @Query('at') at?: string) {
