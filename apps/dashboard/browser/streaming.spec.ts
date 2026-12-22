@@ -193,10 +193,14 @@ for (const [route, path, interval, control] of [
     5000,
     'button[aria-label^="Live now"]',
   ],
+  ['/attendance', '/api/attendance/records/current-meeting', 5000, '#current-meeting-heading'],
   ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
-    await setup(context, { 'discord-admin': String(route.startsWith('/settings/')) });
+    await setup(context, {
+      'discord-admin': String(route.startsWith('/settings/')),
+      'attendance-reader': String(route === '/attendance'),
+    });
     await page.clock.install();
     let reads = 0;
     page.on('request', (request) => {

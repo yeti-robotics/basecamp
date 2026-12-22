@@ -3,12 +3,14 @@ vi.mock('@/lib/team-time-zone-server', () => ({ getTeamTimeZone: async () => 'Am
 import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { renderDashboard } from '@/src/render-dashboard';
+import { getCurrentMeetingAttendance } from '../../lib/attendance';
 import { getAttendanceRecords } from '../../lib/attendance-records';
 import { getSession } from '../../lib/auth';
 import { getEvents } from '../../lib/events';
 import { getActiveRosterMembers, getMemberProfile } from '../../lib/roster';
 import AttendancePage from './page';
 
+vi.mock('../../lib/attendance', () => ({ getCurrentMeetingAttendance: vi.fn() }));
 vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
 vi.mock('../../lib/attendance-records', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/attendance-records')>()),
@@ -74,6 +76,7 @@ beforeEach(() => {
     name: 'Mia Mentor',
     preferredName: 'Mia Mentor',
   });
+  (getCurrentMeetingAttendance as Mock).mockResolvedValue('forbidden');
   (getAttendanceRecords as Mock).mockResolvedValue({ records: [record], truncated: false });
   (getEvents as Mock).mockResolvedValue([]);
   (getActiveRosterMembers as Mock).mockResolvedValue([
@@ -107,6 +110,7 @@ it('loads records for the search filters and offers active members to add', asyn
       q: 'ada',
       from: '2026-11-01',
       to: undefined,
+      session: undefined,
       status: undefined,
     },
     'America/Chicago',
@@ -160,4 +164,35 @@ it('explains when attendance could not be loaded', async () => {
 
   expect(screen.getByText('Attendance could not be loaded')).toBeInTheDocument();
   expect(screen.getByText('Reload the page to try again.')).toBeInTheDocument();
+});
+
+it('shows only current meeting status for read-only members', async () => {
+  (getAttendanceRecords as Mock).mockResolvedValue('forbidden');
+  (getCurrentMeetingAttendance as Mock).mockResolvedValue({
+    data: {
+      activeMeeting: true,
+      members: [
+        { name: 'Ada Lovelace', signedIn: true },
+        { name: 'Grace Hopper', signedIn: false },
+      ],
+    },
+    updatedAt: Date.now(),
+  });
+  await renderPage({ from: '2020-01-01' });
+  expect(screen.getByRole('heading', { name: 'Current meeting attendance' })).toBeVisible();
+  expect(screen.getByText('Ada Lovelace').closest('li')).toHaveTextContent('Signed in');
+  expect(screen.getByText('Grace Hopper').closest('li')).toHaveTextContent('Not signed in');
+  expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export attendance CSV' })).not.toBeInTheDocument();
+  expect(getActiveRosterMembers).not.toHaveBeenCalled();
+});
+
+it('distinguishes no active meeting from unavailable attendance', async () => {
+  (getAttendanceRecords as Mock).mockResolvedValue('forbidden');
+  (getCurrentMeetingAttendance as Mock).mockResolvedValue({
+    data: { activeMeeting: false, members: [] },
+    updatedAt: Date.now(),
+  });
+  await renderPage();
+  expect(screen.getByText('No active meeting.')).toBeVisible();
 });

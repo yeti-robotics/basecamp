@@ -1,11 +1,12 @@
 import type {
   AttendanceOverview,
   AttendanceSnapshot,
+  CurrentMeetingAttendance,
   MeetingHistory,
   Progress,
 } from '@repo/contracts/attendance';
 import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
-import { apiFetch, readOptional } from './api-server';
+import { apiFetch, apiReadJson, readOptional } from './api-server';
 import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
 
 export type { AttendanceOverview, Progress } from '@repo/contracts/attendance';
@@ -61,5 +62,14 @@ export async function getPresentMembers(at?: string) {
   } catch {
     // A failed read must never appear to be an empty facility.
   }
+  return 'unavailable';
+}
+
+export async function getCurrentMeetingAttendance() {
+  const result = await apiReadJson<CurrentMeetingAttendance>(
+    '/api/attendance/records/current-meeting',
+  );
+  if (result.kind === 'success') return { data: result.data, updatedAt: Date.now() };
+  if (result.kind === 'http' && result.status === 403) return 'forbidden';
   return 'unavailable';
 }
