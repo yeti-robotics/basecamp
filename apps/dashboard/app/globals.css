@@ -15,8 +15,17 @@ body {
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  font-synthesis: none;
   scroll-behavior: smooth;
+  @apply sm:[scrollbar-gutter:stable];
+}
+
+@layer components {
+  .dashboard-page {
+    @apply mx-auto w-full max-w-7xl px-5 py-6 sm:px-8 sm:py-8;
+  }
 }
 
 :where(a):focus-visible {
@@ -40,7 +49,8 @@ html {
 }
 
 @theme inline {
-  --color-yeti-blue: var(--yeti-blue);
+  --color-brand: var(--brand-accent);
+  --color-meeting: var(--yeti-blue);
   --font-heading: var(--font-sans);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -125,6 +135,7 @@ html {
 }
 
 .dark {
+  color-scheme: dark;
   --yeti-blue: var(--yeti-400);
   --background: oklch(0.115 0 0);
   --foreground: oklch(0.985 0 0);
@@ -149,26 +160,42 @@ html {
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
+  --sidebar: var(--card);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: #08151c;
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
 
-nav a[aria-current="page"] {
-  color: var(--yeti-blue);
-  border-bottom: 2px solid var(--yeti-blue);
+html:has([data-slot="dashboard-shell"]) {
+  scroll-padding-top: calc(--spacing(14) + env(safe-area-inset-top));
 }
 
-html:has([data-slot="dashboard-nav"]) {
-  @apply scroll-pt-36 sm:scroll-pt-28;
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 @layer base {
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
   * {
     @apply border-border outline-ring/50;
   }

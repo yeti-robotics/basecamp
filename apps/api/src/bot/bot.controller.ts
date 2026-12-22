@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Put, UseGuards, ValidationPipe } from '@nestjs/common';
-import { SessionGuard } from '../access/session.guard.js';
+import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { TeamAdminGuard } from '../access/team-admin.guard.js';
 import { SetBotEnabledDto, SetBotStatusMessageDto, SetBotTokenDto } from './bot.dto.js';
 import { BotRuntimeService } from './bot-runtime.service.js';
@@ -7,7 +7,7 @@ import { BotRuntimeService } from './bot-runtime.service.js';
 const writeBody = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true });
 
 @Controller('api/settings/bot')
-@UseGuards(SessionGuard, TeamAdminGuard)
+@UseGuards(ActiveAccountGuard, TeamAdminGuard)
 export class BotController {
   constructor(private readonly runtime: BotRuntimeService) {}
 

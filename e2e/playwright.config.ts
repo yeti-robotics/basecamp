@@ -12,6 +12,7 @@ export default defineConfig({
   use: {
     baseURL: dashboard,
     browserName: 'chromium',
+    launchOptions: { executablePath: process.env.BROWSER_EXECUTABLE },
     timezoneId: 'UTC',
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
@@ -19,14 +20,14 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node test/browser-server.mjs',
-      cwd: '../apps/api',
+      command: 'node dist/browser-api.js',
       url: 'http://127.0.0.1:43171/health',
       reuseExistingServer: false,
     },
     {
       command: 'pnpm exec next dev --hostname 127.0.0.1 --port 43170',
       cwd: '../apps/dashboard',
+      env: { BASECAMP_NEXT_DIST_DIR: '.next-e2e' },
       url: `${dashboard}/auth`,
       timeout: 120_000,
       reuseExistingServer: false,

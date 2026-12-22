@@ -5,7 +5,6 @@ import { AuthScreen } from './components/AuthScreen';
 
 export const metadata: Metadata = {
   title: 'Log in — Basecamp',
-  description: 'Sign in to the YETI Robotics Basecamp platform.',
 };
 
 export default async function AuthPage({

@@ -1,63 +1,41 @@
-import { Test, type TestingModule } from '@nestjs/testing';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseService } from '../database/database.service.js';
 import {
-  AttendanceCreate,
+  type AttendanceCreate,
   AttendanceRepository,
-  AttendanceUpdate,
+  type AttendanceTransaction,
+  type AttendanceUpdate,
   getRequirementStatus,
 } from './attendance.repository.js';
 
 describe('AttendanceRepository', () => {
-  let repository: AttendanceRepository;
-  let mockDb: any;
-  let mockTx: any;
-
-  beforeEach(async () => {
-    vi.clearAllMocks();
-
-    mockTx = {
+  function query() {
+    return {
       select: vi.fn().mockReturnThis(),
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockReturnThis(),
       limit: vi.fn(),
-      insert: vi.fn().mockReturnThis(),
-      values: vi.fn().mockReturnThis(),
-      update: vi.fn().mockReturnThis(),
-      set: vi.fn().mockReturnThis(),
-      returning: vi.fn(),
-      execute: vi.fn().mockResolvedValue(undefined),
     };
-
-    mockDb = {
-      select: vi.fn().mockReturnThis(),
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      innerJoin: vi.fn().mockReturnThis(),
-      leftJoin: vi.fn().mockReturnThis(),
-      orderBy: vi.fn().mockReturnThis(),
-      limit: vi.fn(),
-      transaction: vi.fn(async (callback: (tx: any) => Promise<unknown>) => callback(mockTx)),
-    };
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        AttendanceRepository,
-        {
-          provide: DatabaseService,
-          useValue: { db: mockDb },
-        },
-      ],
-    }).compile();
-
-    repository = module.get<AttendanceRepository>(AttendanceRepository);
-  });
-
-  it('should be defined', () => {
-    expect(repository).toBeDefined();
-  });
+  }
+  const mockTx = {
+    ...query(),
+    insert: vi.fn().mockReturnThis(),
+    values: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
+    returning: vi.fn(),
+    execute: vi.fn().mockResolvedValue(undefined),
+  };
+  const tx = mockTx as unknown as AttendanceTransaction;
+  const mockDb = {
+    ...query(),
+    transaction: vi.fn(async (callback: (tx: AttendanceTransaction) => Promise<unknown>) =>
+      callback(tx),
+    ),
+  };
+  const repository = new AttendanceRepository({ db: mockDb } as never);
+  beforeEach(() => vi.clearAllMocks());
 
   it('takes authorization and per-user locks in a single transaction', async () => {
     await expect(
@@ -79,264 +57,142 @@ describe('AttendanceRepository', () => {
     );
   });
 
+  const record: AttendanceCreate = {
+    userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    checkedInAt: new Date('2026-10-31T14:00:00Z'),
+    category: 'meeting',
+    eventId: null,
+  };
+  const inserted = {
+    user_id: record.userId,
+    checked_in_at: record.checkedInAt,
+    checked_out_at: null,
+    category: record.category,
+    event_id: null,
+  };
+
+  const checkedOutAt = new Date('2026-10-31T17:00:00Z');
+
   it('updates the exact open attendance row inspected by the caller', async () => {
-    const targetUserId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-    const checkedInAt = new Date('2026-10-31T14:00:00Z');
-    const checkedOutAt = new Date('2026-10-31T17:00:00Z');
-    mockTx.returning.mockResolvedValueOnce([
-      {
-        id: 42,
-        user_id: targetUserId,
-        checked_in_at: checkedInAt,
-        checked_out_at: checkedOutAt,
-        category: 'meeting',
-        event_id: null,
-      },
-    ]);
-
-    await repository.updateRecordInTransaction(mockTx, 42, targetUserId, { checkedOutAt }, true);
-
+    mockTx.returning.mockResolvedValueOnce([{ ...inserted, id: 42, checked_out_at: checkedOutAt }]);
+    await repository.updateRecordInTransaction(tx, 42, record.userId, { checkedOutAt }, true);
     const query = new PgDialect().sqlToQuery(mockTx.where.mock.calls[0][0]);
     expect(query.sql).toContain('"attendance"."id" = $1');
     expect(query.sql).toContain('"attendance"."user_id" = $2');
     expect(query.sql).toContain('"attendance"."checked_out_at" is null');
-    expect(query.params).toEqual([42, targetUserId]);
+    expect(query.params).toEqual([42, record.userId]);
   });
 
   describe('getLast', () => {
     it('returns the last attendance record for a user', async () => {
-      const mockAttendance = {
-        id: 1,
-        user_id: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checked_in_at: new Date('2026-10-31T14:00:00Z'),
-        checked_out_at: new Date('2026-10-31T17:00:00Z'),
-        category: 'meeting',
-        event_id: null,
-      };
-
-      mockDb.limit.mockResolvedValueOnce([mockAttendance]);
-
-      const result = await repository.getLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
-
-      expect(result.isOk()).toBe(true);
+      mockDb.limit.mockResolvedValueOnce([{ ...inserted, id: 1, checked_out_at: checkedOutAt }]);
+      const result = await repository.getLast(record.userId);
       expect(result._unsafeUnwrap()).toEqual({
+        ...record,
         id: 1,
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: '2026-10-31T14:00:00.000Z',
-        checkedOutAt: '2026-10-31T17:00:00.000Z',
-        category: 'meeting',
-        eventId: null,
+        checkedInAt: record.checkedInAt.toISOString(),
+        checkedOutAt: checkedOutAt.toISOString(),
       });
     });
 
     it('returns null when there are no rows for the user', async () => {
       mockDb.limit.mockResolvedValueOnce([]);
-
-      const result = await repository.getLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
-
-      expect(result.isOk()).toBe(true);
+      const result = await repository.getLast(record.userId);
       expect(result._unsafeUnwrap()).toEqual(null);
     });
 
-    it('returns an error when the row fails schema validation', async () => {
-      mockDb.limit.mockResolvedValueOnce([
-        {
-          id: 1,
-          user_id: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-          checked_in_at: new Date('2026-10-31T14:00:00Z'),
-          checked_out_at: null,
-          category: 'invalid-category',
-          event_id: null,
-        },
-      ]);
+    it.each([
+      ['a user id that is not 32 characters', 'local-roster-seed-01'],
+      ['a row with no user', null],
+    ])('accepts %s', async (_case, userId) => {
+      mockDb.limit.mockResolvedValueOnce([{ ...inserted, id: 2, user_id: userId }]);
+      const result = await repository.getLast('local-roster-seed-01');
+      expect(result._unsafeUnwrap()).toMatchObject({ id: 2, userId });
+    });
 
-      const result = await repository.getLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
-
+    it.each([
+      ['an empty user id', { user_id: '' }],
+      ['an unknown category', { category: 'invalid-category' }],
+    ])('rejects %s', async (_case, invalid) => {
+      mockDb.limit.mockResolvedValueOnce([{ ...inserted, id: 3, ...invalid }]);
+      const result = await repository.getLast(record.userId);
       expect(result.isErr()).toBe(true);
     });
   });
 
-  describe('createRecord', () => {
-    it('creates and returns a record when no open session exists', async () => {
-      const record: AttendanceCreate = {
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: new Date('2026-10-31T14:00:00Z'),
-        category: 'meeting',
-        eventId: null,
-      };
-
+  describe('createRecordInTransaction', () => {
+    it('inserts database columns and returns the parsed attendance record', async () => {
       mockTx.limit.mockResolvedValueOnce([]);
-      mockTx.returning.mockResolvedValueOnce([
-        {
-          id: 1,
-          user_id: record.userId,
-          checked_in_at: record.checkedInAt,
-          checked_out_at: null,
-          category: record.category,
-          event_id: null,
-        },
-      ]);
-
-      const result = await repository.createRecord(record);
-
-      expect(result.isOk()).toBe(true);
-      expect(result._unsafeUnwrap()).toEqual({
+      mockTx.returning.mockResolvedValueOnce([{ id: 1, ...inserted }]);
+      await expect(repository.createRecordInTransaction(tx, record)).resolves.toEqual({
+        ...record,
         id: 1,
-        userId: record.userId,
-        checkedInAt: '2026-10-31T14:00:00.000Z',
+        checkedInAt: record.checkedInAt.toISOString(),
         checkedOutAt: null,
-        category: 'meeting',
-        eventId: null,
       });
+      expect(mockTx.values).toHaveBeenCalledWith(inserted);
     });
 
     it('errors when an open session already exists', async () => {
-      const record: AttendanceCreate = {
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: new Date('2026-10-31T14:00:00Z'),
-        category: 'meeting',
-        eventId: null,
-      };
+      mockTx.limit.mockResolvedValueOnce([{ id: 1 }]);
+      await expect(repository.createRecordInTransaction(tx, record)).rejects.toThrow(
+        'already signed in',
+      );
+      expect(mockTx.insert).not.toHaveBeenCalled();
+    });
 
-      mockTx.limit.mockResolvedValueOnce([{ checked_out_at: null }]);
-
-      const result = await repository.createRecord(record);
-
-      expect(result.isErr()).toBe(true);
+    it('blocks direct credit for managed outreach', async () => {
+      mockTx.limit.mockResolvedValueOnce([{ capacity: 10 }]);
+      await expect(
+        repository.createRecordInTransaction(tx, { ...record, eventId: 3 }),
+      ).rejects.toThrow('from Outreach');
+      expect(mockTx.insert).not.toHaveBeenCalled();
     });
 
     it('errors when no row is returned from the insert', async () => {
-      const record: AttendanceCreate = {
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: new Date('2026-10-31T14:00:00Z'),
-        category: 'meeting',
-        eventId: null,
-      };
-
       mockTx.limit.mockResolvedValueOnce([]);
       mockTx.returning.mockResolvedValueOnce([]);
-
-      const result = await repository.createRecord(record);
-
-      expect(result.isErr()).toBe(true);
-      expect(result._unsafeUnwrapErr()).toBeInstanceOf(Error);
-    });
-
-    it('inserts using snake_case column names', async () => {
-      const record: AttendanceCreate = {
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: new Date('2026-10-31T14:00:00Z'),
-        category: 'meeting',
-        eventId: null,
-      };
-
-      mockTx.limit.mockResolvedValueOnce([]);
-      mockTx.returning.mockResolvedValueOnce([
-        {
-          id: 1,
-          user_id: record.userId,
-          checked_in_at: record.checkedInAt,
-          checked_out_at: null,
-          category: record.category,
-          event_id: null,
-        },
-      ]);
-
-      await repository.createRecord(record);
-
-      expect(mockTx.values).toHaveBeenCalledWith({
-        user_id: record.userId,
-        checked_in_at: record.checkedInAt,
-        checked_out_at: null,
-        category: 'meeting',
-        event_id: null,
-      });
+      await expect(repository.createRecordInTransaction(tx, record)).rejects.toThrow('not created');
     });
   });
 
-  describe('updateLast', () => {
-    it('updates the last attendance record for a user', async () => {
-      const updates: AttendanceUpdate = {
-        checkedOutAt: new Date('2026-10-31T17:00:00Z'),
-        category: 'outreach',
-        eventId: 123,
-      };
+  describe('updateRecordInTransaction', () => {
+    it('updates the attendance row inspected under lock', async () => {
+      const updates: AttendanceUpdate = { checkedOutAt, category: 'outreach', eventId: 123 };
+      const changes = { checked_out_at: checkedOutAt, category: 'outreach', event_id: 123 };
+      mockTx.returning.mockResolvedValueOnce([{ id: 1, ...inserted, ...changes }]);
 
-      mockTx.limit.mockResolvedValueOnce([{ id: 1 }]);
-      mockTx.returning.mockResolvedValueOnce([
-        {
-          id: 1,
-          user_id: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-          checked_in_at: new Date('2026-10-31T14:00:00Z'),
-          checked_out_at: new Date('2026-10-31T17:00:00Z'),
-          category: 'outreach',
-          event_id: 123,
-        },
-      ]);
-
-      const result = await repository.updateLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', updates);
-
-      expect(mockTx.set).toHaveBeenCalledWith({
-        checked_out_at: updates.checkedOutAt,
-        category: 'outreach',
-        event_id: 123,
-      });
-
-      expect(result.isOk()).toBe(true);
-      expect(result._unsafeUnwrap()).toEqual({
+      await expect(
+        repository.updateRecordInTransaction(tx, 1, record.userId, updates),
+      ).resolves.toEqual({
+        ...record,
+        ...updates,
         id: 1,
-        userId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        checkedInAt: '2026-10-31T14:00:00.000Z',
-        checkedOutAt: '2026-10-31T17:00:00.000Z',
-        category: 'outreach',
-        eventId: 123,
+        checkedInAt: record.checkedInAt.toISOString(),
+        checkedOutAt: checkedOutAt.toISOString(),
       });
+      expect(mockTx.set).toHaveBeenCalledWith(changes);
     });
 
     it('only sets fields included in the update', async () => {
-      const updates: AttendanceUpdate = {
-        checkedOutAt: new Date('2026-10-31T17:00:00Z'),
-      };
-
-      mockTx.limit.mockResolvedValueOnce([{ id: 1 }]);
       mockTx.returning.mockResolvedValueOnce([
-        {
-          id: 1,
-          user_id: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-          checked_in_at: new Date('2026-10-31T14:00:00Z'),
-          checked_out_at: new Date('2026-10-31T17:00:00Z'),
-          category: 'meeting',
-          event_id: null,
-        },
+        { id: 1, ...inserted, checked_out_at: checkedOutAt },
       ]);
-
-      const result = await repository.updateLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', updates);
-
-      expect(mockTx.set).toHaveBeenCalledWith({
-        checked_out_at: updates.checkedOutAt,
-      });
-      expect(result.isOk()).toBe(true);
+      await repository.updateRecordInTransaction(tx, 1, record.userId, { checkedOutAt });
+      expect(mockTx.set).toHaveBeenCalledWith({ checked_out_at: checkedOutAt });
     });
 
-    it('errors when no row ID is found', async () => {
+    it('returns null if there is no row to update', async () => {
       mockTx.limit.mockResolvedValueOnce([]);
-
-      const result = await repository.updateLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', {
-        checkedOutAt: new Date('2026-10-31T17:00:00Z'),
-      });
-
-      expect(result.isErr()).toBe(true);
+      await expect(repository.readLast(tx, record.userId)).resolves.toBeNull();
+      expect(mockTx.update).not.toHaveBeenCalled();
     });
 
     it('errors when no row is returned from the update', async () => {
-      mockTx.limit.mockResolvedValueOnce([{ id: 1 }]);
       mockTx.returning.mockResolvedValueOnce([]);
-
-      const result = await repository.updateLast('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', {
-        checkedOutAt: new Date('2026-10-31T17:00:00Z'),
-      });
-
-      expect(result.isErr()).toBe(true);
+      await expect(
+        repository.updateRecordInTransaction(tx, 1, record.userId, { checkedOutAt }),
+      ).rejects.toThrow('not updated');
     });
   });
 

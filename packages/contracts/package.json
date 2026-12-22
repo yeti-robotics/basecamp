@@ -1,0 +1,31 @@
+{
+  "name": "@repo/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./bot": {
+      "types": "./bot.ts",
+      "default": "./dist/bot.js"
+    },
+    "./forms": {
+      "types": "./forms.ts",
+      "default": "./dist/forms.js"
+    },
+    "./*": {
+      "types": "./*.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "check-types": "tsc --noEmit",
+    "lint": "biome check ."
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "typescript": "^5.9.2"
+  }
+}

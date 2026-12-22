@@ -1,46 +1,96 @@
-import { headers } from 'next/headers';
+import { Suspense } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { getAttendanceOverview } from '@/lib/attendance';
 import type { OutreachView } from '@/lib/outreach';
+import { getOutreach, getPrograms } from '@/lib/outreach-server';
 import { requireMember } from '@/lib/require-member';
 import { OutreachDashboard } from './OutreachDashboard';
+import { Programs } from './Programs';
+import { SeasonProgress } from './SeasonProgress';
 
-async function getOutreach(): Promise<OutreachView | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
-  try {
-    const response = await fetch(
-      `${process.env.API_INTERNAL_URL ?? 'http://localhost:8000'}/api/outreach`,
-      { headers: { cookie }, cache: 'no-store' },
-    );
-    return response.ok ? ((await response.json()) as OutreachView) : null;
-  } catch {
-    return null;
-  }
+export const metadata = { title: 'Outreach | Basecamp' };
+
+type Params = Record<string, string | string[] | undefined>;
+
+async function ProgramSection({
+  view,
+  now,
+  params,
+}: {
+  view: OutreachView;
+  now: string;
+  params: Params;
+}) {
+  const result = await getPrograms();
+  const id =
+    typeof params.programId === 'string' && /^[1-9][0-9]*$/.test(params.programId)
+      ? Number(params.programId)
+      : null;
+  const attendance = view.canManage && params.detail === 'attendance';
+  return (
+    <Programs
+      view={view}
+      now={now}
+      result={result}
+      programId={Number.isSafeInteger(id) ? id : null}
+      initialTab={attendance ? 'Attendance' : 'Schedule'}
+    />
+  );
 }
 
-export default async function OutreachPage() {
+async function ProgressSection({
+  overview,
+}: {
+  overview: ReturnType<typeof getAttendanceOverview>;
+}) {
+  return <SeasonProgress overview={await overview} />;
+}
+
+export default async function OutreachPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireMember();
-  const [outreach, overview] = await Promise.all([getOutreach(), getAttendanceOverview()]);
+  const overview = getAttendanceOverview();
+  const [result, params] = await Promise.all([getOutreach(), searchParams]);
+  const now = new Date().toISOString();
+  const view = 'data' in result ? result.data : null;
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-    >
-      <header>
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-          YETI Robotics
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">Outreach</h1>
-      </header>
-      {outreach ? (
-        <OutreachDashboard view={outreach} overview={overview} now={new Date().toISOString()} />
+    <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
+      {view ? (
+        <OutreachDashboard
+          view={view}
+          now={now}
+          progress={
+            view.canRegister && (
+              <Suspense key="progress" fallback={<p role="status">Loading outreach progress…</p>}>
+                <ProgressSection overview={overview} />
+              </Suspense>
+            )
+          }
+          programs={
+            params.tab === 'programs' &&
+            (view.canManage || view.canRegister) && (
+              <Suspense
+                key={String(params.programId)}
+                fallback={<p role="status">Loading programs…</p>}
+              >
+                <ProgramSection view={view} now={now} params={params} />
+              </Suspense>
+            )
+          }
+        />
       ) : (
-        <Alert className="mt-8" variant="destructive">
-          <AlertTitle>Outreach could not be loaded</AlertTitle>
-          <AlertDescription>Reload the page to try again.</AlertDescription>
-        </Alert>
+        <>
+          <header>
+            <h1 className="text-3xl font-semibold tracking-tight">Outreach</h1>
+          </header>
+          <Alert className="mt-6" variant="destructive">
+            <AlertTitle>Outreach could not be loaded</AlertTitle>
+            <AlertDescription>
+              {'error' in result && result.error === 'forbidden'
+                ? 'You do not have access to outreach.'
+                : 'Reload the page to try again.'}
+            </AlertDescription>
+          </Alert>
+        </>
       )}
     </main>
   );

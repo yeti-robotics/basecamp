@@ -1,19 +1,20 @@
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { getSession } from '../../lib/auth';
 import { getMemberProfile, getRosterView } from '../../lib/roster';
 import RosterPage from './page';
+import { RosterTable } from './RosterTable';
 
-jest.mock('../../lib/auth', () => ({ getSession: jest.fn() }));
-jest.mock('../../lib/roster', () => ({
-  getMemberProfile: jest.fn(),
-  getRosterView: jest.fn(),
+vi.mock('../../lib/auth', () => ({ getSession: vi.fn() }));
+vi.mock('../../lib/roster', () => ({
+  getMemberProfile: vi.fn(),
+  getRosterView: vi.fn(),
 }));
-jest.mock('./RosterTable', () => ({
-  RosterTable: () => <h1>Roster</h1>,
+vi.mock('./RosterTable', () => ({
+  RosterTable: vi.fn(() => <h1>Roster</h1>),
 }));
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn((path: string) => {
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
 }));
@@ -26,13 +27,13 @@ const session = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue(session);
-  (getMemberProfile as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue(session);
+  (getMemberProfile as Mock).mockResolvedValue({
     name: 'Ada Lovelace',
     preferredName: 'Sam Rivers',
   });
-  (getRosterView as jest.Mock).mockResolvedValue({
+  (getRosterView as Mock).mockResolvedValue({
     season: { id: 1, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' },
     members: [],
     canManage: false,
@@ -50,18 +51,54 @@ beforeEach(() => {
 });
 
 it('sends members without a preferred name to onboarding before loading the roster', async () => {
-  (getMemberProfile as jest.Mock).mockResolvedValue({ name: 'Ada Lovelace', preferredName: null });
+  (getMemberProfile as Mock).mockResolvedValue({ name: 'Ada Lovelace', preferredName: null });
 
   await expect(RosterPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
-    'NEXT_REDIRECT:/profile',
+    'NEXT_REDIRECT:/onboarding',
   );
-  expect(redirect).toHaveBeenCalledWith('/profile');
+  expect(redirect).toHaveBeenCalledWith('/onboarding');
   expect(getRosterView).not.toHaveBeenCalled();
 });
 
-it('uses the roster response and does not request the profile again', async () => {
-  render(await RosterPage({ searchParams: Promise.resolve({}) }));
+it('loads the selected season and supplies the signed-in viewer to the roster', async () => {
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
 
   expect(screen.getByRole('heading', { name: 'Roster' })).toBeInTheDocument();
+  expect(getRosterView).toHaveBeenCalledExactlyOnceWith(3);
+  expect(vi.mocked(RosterTable).mock.calls[0]?.[0]).toMatchObject({
+    viewerId: session.user.id,
+    impersonatorId: undefined,
+    canManage: false,
+    ownMember: { userId: session.user.id, name: session.user.name },
+  });
   expect(getMemberProfile).toHaveBeenCalledTimes(1);
+});
+
+it('does not offer current roster edits when the requested past season failed to load', async () => {
+  (getRosterView as Mock).mockResolvedValue({
+    canManage: true,
+    season: { id: 4, name: 'Current season' },
+    members: [],
+    ownMember: null,
+  });
+
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
+
+  expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
+  const form = screen.getByRole('button', { name: 'Reload roster' }).closest('form')!;
+  expect(form).toHaveAttribute('action', '/roster');
+  expect(new FormData(form).get('seasonId')).toBe('3');
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+});
+
+it('explains a failed past season without offering current roster edits', async () => {
+  (getRosterView as Mock).mockResolvedValue(null);
+
+  render(await RosterPage({ searchParams: Promise.resolve({ seasonId: '3' }) }));
+
+  expect(RosterTable).not.toHaveBeenCalled();
+  expect(screen.getByText("That season's roster could not be loaded")).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Current season' })).toHaveAttribute('href', '/roster');
+  expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
 });

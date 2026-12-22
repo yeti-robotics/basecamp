@@ -1,10 +1,6 @@
+import { describe, expect, it } from 'vitest';
 import type { RosterMember, RosterSeason } from '@/lib/roster';
-import {
-  createRosterCsv,
-  defaultRosterFilters,
-  filterRosterMembers,
-  getRosterStatistics,
-} from './roster-utils';
+import { createRosterCsv, defaultRosterFilters, filterRosterMembers } from './roster-utils';
 
 // Sample members covering different roles, experience levels, and statuses.
 const rookie: RosterMember = {
@@ -66,8 +62,13 @@ const season: RosterSeason = {
 
 // Verify that roster filters work independently and together.
 describe('filterRosterMembers', () => {
-  it('returns all members when filters are empty', () => {
-    expect(filterRosterMembers(members, defaultRosterFilters)).toEqual(members);
+  it('defaults to active memberships even when account access is suspended', () => {
+    expect(filterRosterMembers(members, defaultRosterFilters)).toEqual([
+      rookie,
+      veteran,
+      mentor,
+      suspended,
+    ]);
   });
 
   it('searches names regardless of capitalization and whitespace', () => {
@@ -93,6 +94,7 @@ describe('filterRosterMembers', () => {
       filterRosterMembers(members, {
         ...defaultRosterFilters,
         search: '   ',
+        status: 'all',
       }),
     ).toEqual(members);
   });
@@ -111,6 +113,7 @@ describe('filterRosterMembers', () => {
       filterRosterMembers(members, {
         ...defaultRosterFilters,
         experience: 'veteran',
+        status: 'all',
       }),
     ).toEqual([veteran, removed]);
   });
@@ -133,13 +136,14 @@ describe('filterRosterMembers', () => {
     ).toEqual([mentor]);
   });
 
-  it('filters active memberships', () => {
+  it('can find removed memberships independently of account access', () => {
     expect(
       filterRosterMembers(members, {
         ...defaultRosterFilters,
-        status: 'active',
+        status: 'all',
+        account: 'enabled',
       }),
-    ).toEqual([rookie, veteran, mentor, suspended]);
+    ).toEqual([rookie, veteran, mentor, removed]);
   });
 
   it('filters removed memberships', () => {
@@ -155,7 +159,7 @@ describe('filterRosterMembers', () => {
     expect(
       filterRosterMembers(members, {
         ...defaultRosterFilters,
-        status: 'suspended',
+        account: 'suspended',
       }),
     ).toEqual([suspended]);
   });
@@ -163,6 +167,7 @@ describe('filterRosterMembers', () => {
   it('combines search, role, experience and status filters', () => {
     expect(
       filterRosterMembers(members, {
+        ...defaultRosterFilters,
         search: 'Sam',
         role: 'student_leader',
         experience: 'veteran',
@@ -186,52 +191,16 @@ describe('filterRosterMembers', () => {
   });
 });
 
-// Verify statistics for the entire season.
-describe('getRosterStatistics', () => {
-  it('calculates season-wide membership statistics', () => {
-    expect(getRosterStatistics(members)).toEqual({
-      total: 5,
-      active: 4,
-      rookies: 2,
-      veterans: 1,
-      mentors: 1,
-      removed: 1,
-    });
-  });
-
-  it('returns zero counts for an empty roster', () => {
-    expect(getRosterStatistics([])).toEqual({
-      total: 0,
-      active: 0,
-      rookies: 0,
-      veterans: 0,
-      mentors: 0,
-      removed: 0,
-    });
-  });
-
-  it('does not count removed members as active students', () => {
-    expect(getRosterStatistics([removed])).toEqual({
-      total: 1,
-      active: 0,
-      rookies: 0,
-      veterans: 0,
-      mentors: 0,
-      removed: 1,
-    });
-  });
-});
-
 // Verify that CSV exports contain the correct data.
 describe('createRosterCsv', () => {
   const expectedHeaders =
-    '"Preferred Name","Discord Name","Role","Experience","Membership Status","Account Suspended","Season"';
+    '"Preferred Name","Account Name","Role","Experience","Membership Status","Account Suspended","Season"';
 
   it('includes all expected column headers', () => {
     expect(createRosterCsv([], season)).toBe(expectedHeaders);
   });
 
-  it('includes preferred and Discord names', () => {
+  it('includes preferred and account names', () => {
     const csv = createRosterCsv([rookie], season);
 
     expect(csv).toContain('"Alex Rivers","Alex Morgan","student","rookie","active","No","2026-27"');
@@ -259,7 +228,7 @@ describe('createRosterCsv', () => {
     expect(csv).not.toContain('Alex Morgan');
   });
 
-  it('falls back to the Discord name when preferred name is missing', () => {
+  it('falls back to the account name when preferred name is missing', () => {
     const csv = createRosterCsv([veteran], season);
 
     expect(csv).toContain('"Sam Wilson","Sam Wilson"');
@@ -293,9 +262,12 @@ describe('createRosterCsv', () => {
     expect(csv).not.toContain('"2026-27"');
   });
 
-  it('does not expose internal member identifiers', () => {
-    const csv = createRosterCsv(members, season);
-
+  it('does not expose linked providers or internal member identifiers', () => {
+    const csv = createRosterCsv(
+      members.map((member) => ({ ...member, linkedProviders: ['discord', 'github'] })),
+      season,
+    );
+    expect(csv).not.toMatch(/discord|github/i);
     for (const member of members) {
       expect(csv).not.toContain(member.userId);
     }
@@ -312,7 +284,7 @@ describe('createRosterCsv', () => {
     expect(csv).toContain(`"'=1+1"`);
   });
 
-  it('neutralizes spreadsheet formulas in Discord names', () => {
+  it('neutralizes spreadsheet formulas in account names', () => {
     const unsafeMember: RosterMember = {
       ...rookie,
       name: '@SUM(A1:A2)',

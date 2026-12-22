@@ -10,14 +10,7 @@ import {
 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Empty,
   EmptyDescription,
@@ -27,16 +20,21 @@ import {
 } from '@/components/ui/empty';
 import { Progress } from '@/components/ui/progress';
 import type { AttendanceOverview } from '@/lib/attendance';
-import type { SessionUser } from '@/lib/auth';
+import { formatBehind } from '@/lib/attendance-format';
+import { dateFormatterByZone, TEAM_TIME_ZONE } from '@/lib/team-time-zone';
 import { AttendanceError } from './AttendanceError';
-import { EditPreferredName } from './profile/profile-setup';
-import { WebAttendance } from './WebAttendance';
+import { CompetitionEligibility } from './CompetitionEligibility';
 
-type DashboardOverviewProps = { user: SessionUser; attendance: AttendanceOverview | null };
-const activityDate = new Intl.DateTimeFormat('en-US', {
+type DashboardOverviewProps = {
+  teamZone?: string;
+  firstName: string;
+  checkIn?: React.ReactNode;
+  justOnboarded?: boolean;
+  attendance: AttendanceOverview | null;
+};
+const activityDate = dateFormatterByZone('en-US', {
   month: 'short',
   day: 'numeric',
-  timeZone: 'America/New_York',
 });
 
 function ProgressRow({
@@ -101,6 +99,23 @@ function ProgressRow({
 
 type MeetingProgress = NonNullable<AttendanceOverview['progress']>;
 
+function PaceBadge({
+  difference,
+  remainingSeconds,
+}: {
+  difference: number;
+  remainingSeconds?: number;
+}) {
+  const behind =
+    remainingSeconds === undefined ? Math.max(0, -difference) : remainingSeconds / 3600;
+  if (behind > 0) return <Badge variant="outline">{formatBehind(behind, 'hrs')}</Badge>;
+  return (
+    <Badge variant="secondary">
+      {difference > 0 ? `${difference.toFixed(2)} hrs ahead` : 'On track'}
+    </Badge>
+  );
+}
+
 function MeetingPace({
   progress,
   hours,
@@ -112,7 +127,6 @@ function MeetingPace({
   expected: number | null;
   leadership: boolean;
 }) {
-  const difference = expected === null ? null : hours - expected;
   const counts = [
     { label: 'Attended', value: progress.attendedMeetings },
     { label: 'Excused', value: progress.excusedMeetings },
@@ -132,13 +146,9 @@ function MeetingPace({
               : `${progress.completedMeetings} finished · ${progress.completedMeetingHours.toFixed(1)} hrs`}
           </p>
         </div>
-        {difference !== null && progress.completedMeetings > 0 ? (
-          <Badge variant={difference >= 0 ? 'secondary' : 'outline'}>
-            {difference >= 0
-              ? `${difference.toFixed(1)} hrs ahead`
-              : `${Math.abs(difference).toFixed(1)} hrs behind`}
-          </Badge>
-        ) : null}
+        {expected !== null && progress.completedMeetings > 0 && (
+          <PaceBadge difference={hours - expected} remainingSeconds={progress.remainingSeconds} />
+        )}
       </div>
       <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
         {counts.map(({ label, value }) => (
@@ -150,83 +160,226 @@ function MeetingPace({
       </dl>
       {expected !== null ? (
         <p className="mt-2.5 text-xs text-muted-foreground">
-          Expected by now: {expected.toFixed(1)} hrs
-          {leadership ? ' for the leadership target' : ''}. You have {hours.toFixed(1)}.
+          Expected by now: {expected.toFixed(2)} hrs
+          {leadership ? ' for the leadership target' : ''}. You have {hours.toFixed(2)}.
         </p>
       ) : null}
     </div>
   );
 }
 
-export function DashboardOverview({ user, attendance }: DashboardOverviewProps) {
+function RecentActivity({
+  teamZone,
+  activities,
+}: {
+  teamZone: string;
+  activities?: AttendanceOverview['recentActivity'];
+}) {
+  return (
+    <Card
+      id="activity"
+      aria-labelledby="activity-heading"
+      className="scroll-mt-6 gap-0 overflow-hidden py-0 xl:col-span-2"
+    >
+      <CardHeader className="flex flex-row items-center justify-between gap-4 border-b py-5">
+        <div>
+          <CardTitle id="activity-heading" className="text-sm">
+            <h2>Recent activity</h2>
+          </CardTitle>
+        </div>
+      </CardHeader>
+      <CardContent className="px-0">
+        {activities?.length ? (
+          <ul className="divide-y">
+            {activities.map((activity) => {
+              const open = !activity.checkedOutAt;
+              return (
+                <li
+                  key={activity.id}
+                  className="flex items-center gap-3 px-5 py-5 sm:gap-4 sm:px-6"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground">
+                    {activity.category === 'meeting' ? (
+                      <ArrowDownLeft aria-hidden="true" className="size-4" />
+                    ) : (
+                      <ArrowUpRight aria-hidden="true" className="size-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-medium">{activity.name}</p>
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      <time dateTime={activity.checkedInAt}>
+                        {activityDate(teamZone).format(new Date(activity.checkedInAt))}
+                      </time>
+                      <span aria-hidden="true"> · </span>
+                      {activity.category === 'meeting' ? 'Meeting' : 'Outreach'}
+                      {activity.status === 'excused' ? (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          Excused
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                  {open ? (
+                    <Badge variant="secondary" className="shrink-0">
+                      {activity.session === 'missing' ? (
+                        'Missing sign-out'
+                      ) : (
+                        <>
+                          <Radio aria-hidden="true" />
+                          In progress
+                        </>
+                      )}
+                    </Badge>
+                  ) : (
+                    <span className="shrink-0 text-xs tabular-nums">
+                      {activity.hours.toFixed(1)} hrs
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Empty className="min-h-64 rounded-none">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Clock3 aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">
+                {activities ? 'No attendance recorded this season' : 'Activity unavailable'}
+              </EmptyTitle>
+              <EmptyDescription className="max-w-xs text-xs leading-6">
+                {activities
+                  ? 'Your latest meetings and outreach events will show up here after you attend.'
+                  : 'Try reloading to see your latest meetings and outreach events.'}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SeasonProgress({ attendance }: { attendance: AttendanceOverview | null }) {
+  return (
+    <Card
+      id="progress"
+      aria-labelledby="progress-heading"
+      className="scroll-mt-6 gap-0 overflow-hidden py-0"
+    >
+      <CardHeader className="gap-1.5 border-b py-5">
+        <CardTitle id="progress-heading" className="text-sm">
+          <h2>Season progress</h2>
+        </CardTitle>
+        {attendance && !attendance.requirements && (
+          <CardDescription className="text-xs leading-5">
+            Requirements appear once your season membership is configured.
+          </CardDescription>
+        )}
+      </CardHeader>
+      <CardContent className="divide-y py-6">
+        {attendance ? (
+          <>
+            {attendance.progress ? (
+              <MeetingPace
+                progress={attendance.progress}
+                hours={attendance.hours.meeting}
+                expected={
+                  attendance.requirements
+                    ? attendance.progress.expectedHours[attendance.requirements.track ?? 'member']
+                    : null
+                }
+                leadership={attendance.requirements?.track === 'leadership'}
+              />
+            ) : null}
+            {(!attendance.eligibility || attendance.requirements?.meeting != null) && (
+              <ProgressRow
+                label="Season meeting target"
+                hours={attendance.hours.meeting}
+                required={attendance.requirements?.meeting ?? null}
+              />
+            )}
+            {!attendance.eligibility && (
+              <ProgressRow
+                label="Outreach participation"
+                hours={attendance.hours.outreach}
+                required={attendance.requirements?.outreach ?? null}
+                outreach
+              />
+            )}
+          </>
+        ) : (
+          <p className="py-6 text-sm leading-6 text-muted-foreground">
+            Try reloading to see your progress.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function DashboardOverview({
+  teamZone = TEAM_TIME_ZONE,
+  firstName,
+  justOnboarded,
+  checkIn,
+  attendance,
+}: DashboardOverviewProps) {
   const metrics = [
     {
       label: 'Meeting hours',
       value: attendance?.hours.meeting,
       icon: Clock3,
-      detail: 'Time spent building together',
     },
     {
       label: 'Outreach hours',
       value: attendance?.hours.outreach,
       icon: HandHeart,
-      detail: 'Making an impact beyond the shop',
     },
     {
       label: 'Total hours',
       value: attendance?.hours.total,
       icon: Layers3,
-      detail: 'Your contribution this season',
     },
   ];
-  const firstName = user.name.trim().split(/\s+/)[0] || 'there';
   return (
     <div className="min-h-svh bg-background">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-      >
+      <main id="main-content" tabIndex={-1} className="dashboard-page">
         <section
           aria-labelledby="dashboard-heading"
           className="mb-8 flex flex-wrap items-end justify-between gap-5"
         >
           <div>
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-              Member dashboard
-            </p>
             <h1
               id="dashboard-heading"
               className="text-3xl font-semibold tracking-tight sm:text-4xl"
             >
-              Welcome back, {firstName}
+              {justOnboarded ? 'Welcome' : 'Welcome back'}, {firstName}
               <span className="text-muted-foreground">.</span>
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-              Every hour moves the team forward. Here’s your season at a glance.
-            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <EditPreferredName initialName={user.name} />
-            <Badge
-              variant="outline"
-              className="h-auto rounded-md px-3 py-2 font-normal text-muted-foreground"
-            >
-              {attendance?.season?.name ?? (attendance ? 'No active season' : 'Season unavailable')}
-            </Badge>
-          </div>
+          {attendance?.season && (
+            <p className="text-sm text-muted-foreground">{attendance.season.name}</p>
+          )}
         </section>
-        {!attendance ? (
-          <AttendanceError />
-        ) : !attendance.season ? (
+        {attendance && !attendance.season ? (
           <Alert className="mb-6">
             <AlertDescription>No active season is configured yet.</AlertDescription>
           </Alert>
-        ) : null}
-        {attendance?.season ? <WebAttendance /> : null}
+        ) : (
+          checkIn
+        )}
         <section className="grid gap-4 md:grid-cols-3" aria-label="Hours overview">
-          {metrics.map(({ label, value, icon: Icon, detail }) => (
-            <Card key={label} className="min-w-0 gap-0 transition-colors hover:ring-foreground/20">
+          {!attendance ? (
+            <div className="md:col-span-3">
+              <AttendanceError />
+            </div>
+          ) : null}
+          {metrics.map(({ label, value, icon: Icon }) => (
+            <Card key={label} className="min-w-0 gap-0">
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="text-sm font-normal text-muted-foreground">
                   <h2>{label}</h2>
@@ -234,172 +387,25 @@ export function DashboardOverview({ user, attendance }: DashboardOverviewProps) 
                 <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <p className="mt-6 text-4xl font-medium tracking-tight tabular-nums">
+                <p className="mt-2 text-3xl font-medium tracking-tight tabular-nums">
                   {value?.toFixed(1) ?? '—'}
                   <span className="ml-2 text-sm font-normal tracking-normal text-muted-foreground">
                     hrs
                   </span>
                 </p>
-                <p className="mt-4 text-xs text-muted-foreground">{detail}</p>
               </CardContent>
             </Card>
           ))}
         </section>
-        <div className="mt-6 grid items-start gap-6 lg:grid-cols-3">
-          <Card
-            id="progress"
-            aria-labelledby="progress-heading"
-            className="scroll-mt-6 gap-0 overflow-hidden py-0"
-          >
-            <CardHeader className="gap-1.5 border-b py-5">
-              <CardTitle id="progress-heading" className="text-sm">
-                <h2>Season progress</h2>
-              </CardTitle>
-              <CardDescription className="text-xs leading-5">
-                {attendance
-                  ? attendance.requirements
-                    ? 'Small steps. A stronger season.'
-                    : 'Requirements appear once your season membership is configured.'
-                  : 'Season progress is currently unavailable.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="divide-y py-6">
-              {attendance ? (
-                <>
-                  {attendance.progress ? (
-                    <MeetingPace
-                      progress={attendance.progress}
-                      hours={attendance.hours.meeting}
-                      expected={
-                        attendance.requirements
-                          ? attendance.progress.expectedHours[
-                              attendance.requirements.track ?? 'member'
-                            ]
-                          : null
-                      }
-                      leadership={attendance.requirements?.track === 'leadership'}
-                    />
-                  ) : null}
-                  <ProgressRow
-                    label="Meeting attendance"
-                    hours={attendance.hours.meeting}
-                    required={attendance.requirements?.meeting ?? null}
-                  />
-                  <ProgressRow
-                    label="Outreach participation"
-                    hours={attendance.hours.outreach}
-                    required={attendance.requirements?.outreach ?? null}
-                    outreach
-                  />
-                </>
-              ) : (
-                <p className="py-6 text-sm leading-6 text-muted-foreground">
-                  Try reloading to see your progress.
-                </p>
-              )}
-            </CardContent>
-            <CardFooter className="gap-2 border-t bg-muted/20 py-3.5 text-[11px] text-muted-foreground">
-              <Layers3 aria-hidden="true" className="size-3.5 shrink-0" />
-              Hours count toward your current season.
-            </CardFooter>
-          </Card>
-          <Card
-            id="activity"
-            aria-labelledby="activity-heading"
-            className="scroll-mt-6 gap-0 overflow-hidden py-0 lg:col-span-2"
-          >
-            <CardHeader className="flex flex-row items-center justify-between gap-4 border-b py-5">
-              <div>
-                <CardTitle id="activity-heading" className="text-sm">
-                  <h2>Recent activity</h2>
-                </CardTitle>
-                <CardDescription className="mt-1.5 text-xs leading-5">
-                  Your latest meetings and outreach events.
-                </CardDescription>
-              </div>
-              <Badge
-                variant="outline"
-                className="shrink-0 font-mono text-[10px] font-normal text-muted-foreground"
-              >
-                {attendance ? `${attendance.recentActivity.length} records` : 'Unavailable'}
-              </Badge>
-            </CardHeader>
-            <CardContent className="px-0">
-              {attendance && attendance.recentActivity.length > 0 ? (
-                <ul className="divide-y">
-                  {attendance.recentActivity.map((activity) => {
-                    const open = !activity.checkedOutAt;
-                    return (
-                      <li
-                        key={activity.id}
-                        className="flex items-center gap-3 px-5 py-5 sm:gap-4 sm:px-6"
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground">
-                          {activity.category === 'meeting' ? (
-                            <ArrowDownLeft aria-hidden="true" className="size-4" />
-                          ) : (
-                            <ArrowUpRight aria-hidden="true" className="size-4" />
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="break-words text-sm font-medium">{activity.name}</p>
-                          <p className="mt-1.5 text-xs text-muted-foreground">
-                            <time dateTime={activity.checkedInAt}>
-                              {activityDate.format(new Date(activity.checkedInAt))}
-                            </time>
-                            <span aria-hidden="true"> · </span>
-                            {activity.category === 'meeting' ? 'Meeting' : 'Outreach'}
-                            {activity.status === 'excused' ? (
-                              <>
-                                <span aria-hidden="true"> · </span>
-                                Excused
-                              </>
-                            ) : null}
-                          </p>
-                        </div>
-                        {open ? (
-                          <Badge variant="secondary" className="shrink-0">
-                            <Radio aria-hidden="true" />
-                            In progress
-                          </Badge>
-                        ) : (
-                          <span className="shrink-0 text-xs tabular-nums">
-                            {activity.hours.toFixed(1)} hrs
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <Empty className="min-h-64 rounded-none">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Clock3 aria-hidden="true" />
-                    </EmptyMedia>
-                    <EmptyTitle className="text-sm">
-                      {attendance ? 'No attendance recorded this season' : 'Activity unavailable'}
-                    </EmptyTitle>
-                    <EmptyDescription className="max-w-xs text-xs leading-6">
-                      {attendance
-                        ? 'Your latest meetings and outreach events will show up here after you attend.'
-                        : 'Try reloading to see your latest meetings and outreach events.'}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </CardContent>
-            <CardFooter className="border-t bg-muted/20 py-3.5 text-[11px] text-muted-foreground">
-              Your attendance, all in one place
-            </CardFooter>
-          </Card>
+        {attendance?.eligibility && (
+          <div className="mt-6">
+            <CompetitionEligibility overview={attendance} />
+          </div>
+        )}
+        <div className="mt-6 grid items-start gap-6 xl:grid-cols-3">
+          <RecentActivity teamZone={teamZone} activities={attendance?.recentActivity} />
+          <SeasonProgress attendance={attendance} />
         </div>
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t pt-5 text-[11px] text-muted-foreground">
-          <p>
-            Basecamp <span className="mx-1 text-border">/</span> YETI Robotics 3506
-          </p>
-          <p>Built for the team. Powered by your effort.</p>
-        </footer>
       </main>
     </div>
   );

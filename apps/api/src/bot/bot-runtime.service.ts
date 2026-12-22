@@ -6,20 +6,37 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ActivityType, Client } from 'discord.js';
+import { type BotConnectionState, type BotStatus, botStartupMessages } from '@repo/contracts/bot';
+import { ActivityType, Client, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
 import { BotTokenCipher } from './bot-token-cipher.js';
 
-export type BotConnectionState = 'off' | 'connecting' | 'connected' | 'failed';
+function discordFailureMessage(error: unknown, developmentGuildId?: string): string {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
 
-export interface BotStatus {
-  desiredEnabled: boolean;
-  tokenConfigured: boolean;
-  connection: BotConnectionState;
-  statusMessage: string;
-  message?: string;
+  if (code === 50001 || code === 50013 || code === 10004) {
+    return developmentGuildId
+      ? botStartupMessages.developmentGuild
+      : botStartupMessages.registration;
+  }
+  if (code === 'TokenInvalid' || code === 'TOKEN_INVALID' || status === 401) {
+    return botStartupMessages.token;
+  }
+  if (status === 429) {
+    return botStartupMessages.rateLimit;
+  }
+  if (
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNRESET' ||
+    code === 'ENOTFOUND' ||
+    code === 'EAI_AGAIN'
+  ) {
+    return botStartupMessages.network;
+  }
+  return botStartupMessages.unknown;
 }
 
 @Injectable()
@@ -77,10 +94,22 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     return {
       desiredEnabled: this.desiredEnabled,
       tokenConfigured: Boolean(this.tokenCiphertext),
-      connection: this.connection,
+      connection: this.observedConnection(),
       statusMessage: this.statusMessage,
       ...(this.message ? { message: this.message } : {}),
     };
+  }
+
+  private observedConnection(): BotConnectionState {
+    if (this.connection !== 'connected' || !this.context) return this.connection;
+
+    const client = this.context.get(Client, { strict: false });
+    // The manager can stay ready while an individual gateway shard reconnects.
+    if (client.ws.shards.some((shard) => shard.status === Status.Disconnected)) return 'failed';
+    if (!client.isReady() || client.ws.shards.some((shard) => shard.status !== Status.Ready)) {
+      return 'connecting';
+    }
+    return 'connected';
   }
 
   async setStatusMessage(statusMessage: string): Promise<BotStatus> {
@@ -146,7 +175,7 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
       return;
     }
 
-    if (forceRestart) {
+    if (forceRestart || (this.context && this.observedConnection() === 'failed')) {
       try {
         await this.closeContext();
       } catch {
@@ -164,13 +193,20 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     this.connection = 'connecting';
     this.message = undefined;
     const ciphertext = this.tokenCiphertext;
+    const developmentGuildId =
+      this.config.get<string>('DISCORD_DEVELOPMENT_GUILD_ID')?.trim() || undefined;
     const startup = new AbortController();
     this.startup = startup;
     let startedContext: INestApplicationContext | null = null;
     let failedBeforeContextWasReturned = false;
-    const reportClientError = () => {
+    const reportClientError = (error: unknown) => {
+      if (startedContext) {
+        if (this.context !== startedContext && this.startup !== startup) return;
+      } else if (this.startup !== startup) {
+        return;
+      }
       this.connection = 'failed';
-      this.message = 'Discord bot encountered an error and was stopped';
+      this.message = discordFailureMessage(error, developmentGuildId);
       if (!startedContext) {
         failedBeforeContextWasReturned = true;
         return;
@@ -189,29 +225,25 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
     let token: string;
     try {
       token = this.cipher.decrypt(ciphertext);
-    } catch (error) {
+    } catch {
       this.startup = null;
       this.connection = 'failed';
-      this.message =
-        error instanceof Error && error.message.includes('BOT_SETTINGS_ENCRYPTION_KEY')
-          ? 'Configure BOT_SETTINGS_ENCRYPTION_KEY to use the Discord bot'
-          : 'The saved Discord bot token could not be decrypted';
+      this.message = 'The saved Discord bot token could not be decrypted';
       return;
     }
 
     try {
       const context = await this.contextFactory.start(
         token,
-        this.config.get<string>('DISCORD_DEVELOPMENT_GUILD_ID')?.trim() || undefined,
+        developmentGuildId,
         startup.signal,
         reportClientError,
       );
-      if (this.startup === startup) this.startup = null;
       startedContext = context;
+      if (this.startup === startup) this.startup = null;
       if (failedBeforeContextWasReturned) {
         await context.close();
         this.connection = 'failed';
-        this.message = 'Discord bot encountered an error and was stopped';
         return;
       }
       if (!this.desiredEnabled || this.tokenCiphertext !== ciphertext) {
@@ -220,11 +252,11 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
       }
       this.context = context;
       this.connection = 'connected';
-    } catch {
+    } catch (error) {
       if (this.startup === startup) this.startup = null;
       if (!this.desiredEnabled || this.tokenCiphertext !== ciphertext) return;
       this.connection = 'failed';
-      this.message = 'Discord bot connection failed. Check the token and try again.';
+      this.message = discordFailureMessage(error, developmentGuildId);
     }
   }
 

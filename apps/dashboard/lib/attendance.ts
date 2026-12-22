@@ -1,49 +1,65 @@
-import { headers } from 'next/headers';
+import type {
+  AttendanceOverview,
+  AttendanceSnapshot,
+  MeetingHistory,
+  Progress,
+} from '@repo/contracts/attendance';
+import type { OwnAbsenceRequests, PendingAbsenceRequest } from './absence-requests';
+import { apiFetch, readOptional } from './api-server';
+import { readSession, type SessionSnapshot, unavailableSession } from './attendance-session';
 
-export type AttendanceOverview = {
-  season: { id: number; name: string } | null;
-  hours: { meeting: number; outreach: number; total: number };
-  /** `meeting` is the target that applies to this member; `track` says which one it is. */
-  requirements: {
-    meeting: number | null;
-    outreach: number | null;
-    track?: 'member' | 'leadership';
-  } | null;
-  /** Finished meetings this season compared with the member's attendance. */
-  progress?: {
-    completedMeetings: number;
-    attendedMeetings: number;
-    excusedMeetings: number;
-    missedMeetings: number;
-    completedMeetingHours: number;
-    scheduledMeetingHours: number;
-    expectedHours: { member: number | null; leadership: number | null };
-  } | null;
-  recentActivity: {
-    id: number;
-    category: 'meeting' | 'outreach';
-    status?: 'normal' | 'manual' | 'excused';
-    name: string;
-    checkedInAt: string;
-    checkedOutAt: string | null;
-    hours: number;
-  }[];
-};
+export type { AttendanceOverview, Progress } from '@repo/contracts/attendance';
 
-export async function getAttendanceOverview(): Promise<AttendanceOverview | null> {
-  const cookie = (await headers()).get('cookie');
-  if (!cookie) return null;
+export function getAttendanceOverview() {
+  return readOptional<AttendanceOverview>('/api/attendance/overview');
+}
+
+export function getMeetingHistory(page: number) {
+  return readOptional<MeetingHistory>(`/api/attendance/records/mine?category=meeting&page=${page}`);
+}
+
+export function getOwnAbsenceRequests() {
+  return readOptional<OwnAbsenceRequests>('/api/attendance/absence-requests');
+}
+
+export function getPendingAbsenceRequests() {
+  return readOptional<PendingAbsenceRequest[]>('/api/attendance/absence-requests/pending');
+}
+
+export async function getMemberProgress(): Promise<
+  { status: 'ok'; members: Progress[] } | { status: 'forbidden' | 'unavailable' }
+> {
   try {
-    const response = await fetch(
-      `${process.env.API_INTERNAL_URL ?? 'http://localhost:8000'}/api/attendance/overview`,
-      {
-        headers: { cookie },
-        cache: 'no-store',
-      },
-    );
-    if (!response.ok) return null;
-    return (await response.json()) as AttendanceOverview;
+    const response = await apiFetch('/api/attendance/member-progress');
+    if (response.status === 403) return { status: 'forbidden' };
+    if (response.ok) {
+      const members = await response.json();
+      if (Array.isArray(members)) return { status: 'ok', members };
+    }
   } catch {
-    return null;
+    // Keep protected details behind a successful report response.
   }
+  return { status: 'unavailable' };
+}
+
+export async function getAttendanceSession(): Promise<SessionSnapshot> {
+  try {
+    const data = await readSession(await apiFetch('/api/attendance/session'));
+    return { data, updatedAt: Date.now() };
+  } catch {
+    return { data: unavailableSession, updatedAt: Date.now() };
+  }
+}
+
+export async function getPresentMembers(at?: string) {
+  try {
+    const response = await apiFetch(
+      `/api/attendance/records/present${at ? `?at=${encodeURIComponent(at)}` : ''}`,
+    );
+    if (response.status === 403) return 'forbidden';
+    if (response.ok) return (await response.json()) as AttendanceSnapshot;
+  } catch {
+    // A failed read must never appear to be an empty facility.
+  }
+  return 'unavailable';
 }
