@@ -22,7 +22,7 @@ vi.mock('./SignOutButton', () => ({
 const user = { id: 'member', name: 'Team Member', email: 'member@example.com' };
 const originalFetch = globalThis.fetch;
 const fetchApi = vi.fn();
-const baseLinks = ['Overview', 'My attendance', 'Calendar', 'Outreach'];
+const baseLinks = ['Overview', 'My attendance', 'Calendar', 'Outreach', 'Procurement'];
 const mentorLinks = [...baseLinks, 'Attendance', 'Roster', 'Seasons', 'Member progress'];
 
 beforeEach(() => {

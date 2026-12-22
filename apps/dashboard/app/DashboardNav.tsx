@@ -2,6 +2,7 @@
 
 import { Command } from 'cmdk';
 import {
+  Boxes,
   CalendarDays,
   CalendarRange,
   ChevronRight,
@@ -80,6 +81,7 @@ const sections: readonly NavSection[] = [
         children: [
           { href: '/events', label: 'Calendar', keywords: ['events'], icon: CalendarDays },
           { href: '/outreach', label: 'Outreach', icon: HandHeart },
+          { href: '/procurement', label: 'Procurement', icon: Boxes },
         ],
       },
     ],
