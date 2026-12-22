@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./bot": {
+      "types": "./bot.ts",
+      "default": "./dist/bot.js"
+    },
     "./forms": {
       "types": "./forms.ts",
       "default": "./dist/forms.js"

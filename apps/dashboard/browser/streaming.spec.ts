@@ -193,10 +193,14 @@ for (const [route, path, interval, control] of [
     5000,
     'button[aria-label^="Live now"]',
   ],
+  ['/attendance', '/api/attendance/records/current-meeting', 5000, '#current-meeting-heading'],
   ['/settings/discord', '/api/settings/bot', 1000, '#bot-enabled'],
 ] as const) {
   test(`${route} seeds one visible poll and pauses while hidden`, async ({ page, context }) => {
-    await setup(context, { 'discord-admin': String(route.startsWith('/settings/')) });
+    await setup(context, {
+      'discord-admin': String(route.startsWith('/settings/')),
+      'attendance-reader': String(route === '/attendance'),
+    });
     await page.clock.install();
     let reads = 0;
     page.on('request', (request) => {
@@ -229,3 +233,91 @@ for (const [route, path, interval, control] of [
     expect((await timings(context)).filter((item) => item.path === path)).toHaveLength(3);
   });
 }
+
+test('keeps dashboard check-in usable when the overview response is malformed', async ({
+  page,
+  context,
+}) => {
+  await setup(context, { 'malformed-overview': 'true' });
+  await page.goto('/');
+  await expect(page.locator('#facility-code')).toBeEditable();
+  await page.locator('#facility-code').fill('1234');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+});
+
+test('retries the requested historical roster after a server failure', async ({
+  page,
+  context,
+}) => {
+  await setup(context);
+
+  await page.goto('/roster?seasonId=1');
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
+
+  const retry = page.waitForRequest(
+    (request) => request.isNavigationRequest() && new URL(request.url()).search === '?seasonId=1',
+  );
+  await page.getByRole('button', { name: 'Reload roster' }).click();
+  await retry;
+  await expect(page).toHaveURL('/roster?seasonId=1');
+  await expect(page.getByText("That season's roster could not be loaded")).toHaveCount(0);
+  await expect(
+    page.getByText('Past season · admins can correct historical assignments'),
+  ).toBeVisible();
+  expect((await timings(context)).filter(({ path }) => path === '/api/roster/view')).toHaveLength(
+    2,
+  );
+});
+
+test('shows an error instead of the current roster for a missing season', async ({
+  page,
+  context,
+}) => {
+  await setup(context);
+
+  await page.goto('/roster?seasonId=99');
+  await expect(page).toHaveURL('/roster?seasonId=99');
+  await expect(page.getByText("That season's roster could not be loaded")).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Season roster' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reload roster' })).toBeEnabled();
+});
+
+test('enables outreach and impersonation controls after hydration', async ({ page, context }) => {
+  await setup(context, { impersonating: 'true' });
+
+  let releaseScripts = () => {};
+  const scriptsReady = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+  await page.route('**/_next/static/**/*.js*', async (route) => {
+    await scriptsReady;
+    await route.continue();
+  });
+
+  let stopRequests = 0;
+  await page.route('**/api/auth/admin/stop-impersonating', async (route) => {
+    stopRequests += 1;
+    await route.fulfill({ status: 500, json: { message: 'Could not switch accounts.' } });
+  });
+
+  await page.goto('/outreach', { waitUntil: 'commit' });
+  const create = page.getByRole('button', { name: 'Create opportunity' });
+  const stop = page.getByRole('button', { name: 'Stop impersonating' });
+  try {
+    await expect(create).toBeDisabled();
+    await expect(stop).toBeDisabled();
+  } finally {
+    releaseScripts();
+  }
+
+  await create.click();
+  await expect(
+    page.locator('[data-slot="card-title"]').getByText('Create opportunity', { exact: true }),
+  ).toHaveCount(1);
+
+  await stop.click();
+  await expect(page.getByText('Could not switch accounts.')).toBeVisible();
+  await expect(stop).toBeEnabled();
+  expect(stopRequests).toBe(1);
+});

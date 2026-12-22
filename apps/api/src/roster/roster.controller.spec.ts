@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../access/access.service.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { MemberContextService } from './member-context.service.js';
+import { MemberProfileService } from './member-profile.service.js';
 import { RosterController } from './roster.controller.js';
 import { RosterService } from './roster.service.js';
 
@@ -16,13 +17,12 @@ const roster = {
   listSeasons: vi.fn(),
   seasonRoster: vi.fn(),
   getOwnCurrent: vi.fn(),
-  profile: vi.fn(),
-  setPreferredName: vi.fn(),
   updateCurrentMember: vi.fn(),
   updateSeasonMember: vi.fn(),
   removeCurrentMember: vi.fn(),
   restoreCurrentMember: vi.fn(),
 };
+const memberProfile = { profile: vi.fn(), setPreferredName: vi.fn() };
 const session = { user: { id: 'member-1' }, session: {} } as UserSession;
 const current = {
   season: { id: 3, name: '2026–27', startsOn: '2026-05-15', endsOn: '2027-05-14' },
@@ -38,7 +38,12 @@ const current = {
 };
 
 function makeController() {
-  return new RosterController(memberContext as never, authorization as never, roster as never);
+  return new RosterController(
+    memberContext as never,
+    authorization as never,
+    roster as never,
+    memberProfile as never,
+  );
 }
 
 describe('RosterController', () => {
@@ -190,8 +195,8 @@ describe('RosterController', () => {
 
   it('reads and updates only the authenticated member profile', async () => {
     const profile = { name: 'Alex Member', preferredName: 'Sam Rivers' };
-    roster.profile.mockResolvedValue(profile);
-    roster.setPreferredName.mockResolvedValue(profile);
+    memberProfile.profile.mockResolvedValue(profile);
+    memberProfile.setPreferredName.mockResolvedValue(profile);
     const cookie = vi.fn();
 
     await expect(makeController().profile(session)).resolves.toEqual(profile);
@@ -213,13 +218,13 @@ describe('RosterController', () => {
       { cookie } as never,
     );
     expect(cookie).toHaveBeenCalledOnce();
-    expect(roster.profile).toHaveBeenCalledWith('member-1');
-    expect(roster.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
+    expect(memberProfile.profile).toHaveBeenCalledWith('member-1');
+    expect(memberProfile.setPreferredName).toHaveBeenCalledWith('member-1', 'Sam', 'Rivers');
     expect(authorization.accessFor).not.toHaveBeenCalled();
   });
 
   it('reports a profile update that does not match a member', async () => {
-    roster.setPreferredName.mockResolvedValue(null);
+    memberProfile.setPreferredName.mockResolvedValue(null);
     const cookie = vi.fn();
 
     await expect(
@@ -312,6 +317,7 @@ describe('RosterController', () => {
         { provide: AccessService, useValue: { isSuspended: async () => false } },
         { provide: SeasonAuthorizationService, useValue: authorization },
         { provide: RosterService, useValue: { ...roster, ensureCurrentMembership } },
+        { provide: MemberProfileService, useValue: memberProfile },
       ],
     }).compile();
     const app = await fixture.createNestApplication().init();

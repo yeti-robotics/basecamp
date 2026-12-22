@@ -148,10 +148,14 @@ it('shows a safe failure state and retries with the saved setting', async () => 
         tokenConfigured: true,
         connection: 'failed',
         statusMessage: 'YETI ARE YOU READY?',
+        message: 'Discord rejected the saved bot token. Replace it in Settings and retry.',
       }}
     />,
   );
   expect(screen.getByText('Discord could not connect')).toBeInTheDocument();
+  expect(
+    screen.getByText('Discord rejected the saved bot token. Replace it in Settings and retry.'),
+  ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
   await waitFor(() => expect(screen.getByText('Connected')).toBeInTheDocument());
   expect(global.fetch).toHaveBeenCalledWith(

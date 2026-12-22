@@ -108,8 +108,20 @@ createServer(async (request, response) => {
         currentSeasonId: null,
       });
     }
+    if (cookies.includes('attendance-reader=true')) {
+      if (path === '/api/attendance/records') return json(403, null);
+      if (path === '/api/attendance/records/current-meeting')
+        return json(200, {
+          activeMeeting: true,
+          members: [{ name: 'Test Member', signedIn: true }],
+        });
+    }
     if (cookies.includes('denied=true')) {
-      if (path === '/api/attendance/member-progress' || path === '/api/attendance/records')
+      if (
+        path === '/api/attendance/member-progress' ||
+        path === '/api/attendance/records' ||
+        path === '/api/attendance/records/current-meeting'
+      )
         return json(403, null);
       if (path === '/api/outreach')
         return json(200, {
@@ -120,6 +132,31 @@ createServer(async (request, response) => {
           canRegister: false,
           seasonId: null,
         });
+    }
+    if (path === '/api/attendance/overview' && cookies.includes('malformed-overview=true')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      return response.end('{');
+    }
+    const seasonId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('seasonId');
+    if (path === '/api/roster/view' && seasonId === '99') return json(404, null);
+    if (path === '/api/roster/view' && seasonId === '1') {
+      if (log.filter((entry) => entry.path === path).length === 1) return json(503, null);
+      return json(200, {
+        season: {
+          id: 1,
+          name: '2024–25',
+          startsOn: '2024-05-15',
+          endsOn: '2025-05-14',
+          readOnly: true,
+        },
+        members: [],
+        canManage: true,
+        seasons: [],
+        selectedSeasonId: 1,
+      });
+    }
+    if (path === '/api/auth/get-session' && cookies.includes('impersonating=true')) {
+      return json(200, { user, session: { id: 'stream-test', impersonatedBy: 'staff' } });
     }
     if (path in streamingData) return json(200, streamingData[path]);
     return json(403, null);

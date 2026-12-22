@@ -21,6 +21,7 @@ import type { Response } from 'express';
 import { ActiveAccountGuard } from '../access/active-account.guard.js';
 import { SeasonAuthorizationService } from '../seasons/season-authorization.service.js';
 import { MemberContextService } from './member-context.service.js';
+import { MemberProfileService } from './member-profile.service.js';
 import { RosterService } from './roster.service.js';
 
 @Controller('api/roster')
@@ -30,6 +31,7 @@ export class RosterController {
     private readonly memberContext: MemberContextService,
     private readonly authorization: SeasonAuthorizationService,
     private readonly roster: RosterService,
+    private readonly memberProfile: MemberProfileService,
   ) {}
 
   @Get('current')
@@ -125,7 +127,7 @@ export class RosterController {
   @Header('Cache-Control', 'private, no-store')
   async profile(@Session() session: UserSession) {
     const userId = await this.memberContext.ensureMembership(session);
-    return this.roster.profile(userId);
+    return this.memberProfile.profile(userId);
   }
 
   @Patch('profile')
@@ -137,7 +139,11 @@ export class RosterController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const userId = await this.memberContext.ensureMembership(session);
-    const updated = await this.roster.setPreferredName(userId, input?.firstName, input?.lastName);
+    const updated = await this.memberProfile.setPreferredName(
+      userId,
+      input?.firstName,
+      input?.lastName,
+    );
     if (!updated) throw new NotFoundException('Member profile could not be updated');
     if (onboarding === '1') {
       response.cookie('basecamp-welcome', '1', {

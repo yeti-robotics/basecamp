@@ -38,7 +38,13 @@ describe('SeasonAuthorizationService', () => {
       .mockReturnValueOnce(query([]))
       .mockReturnValueOnce(query([{ role: 'team_admin', state: 'active' }]));
     await expect(makeService().accessFor('user-1')).resolves.toEqual(
-      new Set(['attendance.manage', 'roster.view', 'season.view', 'team.manage']),
+      new Set([
+        'attendance.view',
+        'attendance.manage',
+        'roster.view',
+        'season.view',
+        'team.manage',
+      ]),
     );
   });
 
@@ -55,15 +61,30 @@ describe('SeasonAuthorizationService', () => {
       .mockReturnValueOnce(query([previous]))
       .mockReturnValueOnce(query([{ role: 'mentor', state: 'active' }]));
     await expect(makeService().accessFor('user-1')).resolves.toEqual(
-      new Set(['attendance.manage', 'roster.view', 'season.view']),
+      new Set(['attendance.view', 'attendance.manage', 'roster.view', 'season.view']),
     );
   });
 
-  it.each(['student', 'student_leader'])('gives %s no staff permissions', async (role) => {
+  it.each(['student', 'student_leader'])(
+    'gives %s read-only attendance permission',
+    async (role) => {
+      select
+        .mockReturnValueOnce(query([previous]))
+        .mockReturnValueOnce(query([{ role, state: 'active' }]));
+      await expect(makeService().accessFor('user-1')).resolves.toEqual(
+        new Set(['attendance.view']),
+      );
+    },
+  );
+
+  it('preserves bootstrap eligibility for active students', async () => {
+    bootstrap.bootstrapDiscordIdForUser.mockResolvedValue('123456789012345678');
     select
-      .mockReturnValueOnce(query([previous]))
-      .mockReturnValueOnce(query([{ role, state: 'active' }]));
-    await expect(makeService().accessFor('user-1')).resolves.toEqual(new Set());
+      .mockReturnValueOnce(query([current]))
+      .mockReturnValueOnce(query([{ role: 'student', state: 'active' }]));
+    await expect(makeService().accessFor('user-1')).resolves.toEqual(
+      new Set(['attendance.view', 'roster.view', 'season.bootstrap', 'season.view']),
+    );
   });
 
   it('does not give bootstrap-only users permission to manage attendance', async () => {

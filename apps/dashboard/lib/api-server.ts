@@ -17,12 +17,30 @@ export function fetchWithCookie(path: string, cookie: string, init: RequestInit)
   return fetch(origin + path, { ...init, headers: requestHeaders, cache: 'no-store' });
 }
 
+type ApiJsonResult<T> =
+  | { kind: 'success'; status: number; data: T }
+  | { kind: 'http'; status: number }
+  | { kind: 'network'; error: unknown }
+  | { kind: 'decode'; status: number; error: unknown };
+
+export async function apiReadJson<T>(path: string): Promise<ApiJsonResult<T>> {
+  let response: Response;
+  try {
+    response = await apiFetch(path);
+  } catch (error) {
+    return { kind: 'network', error };
+  }
+  if (!response.ok) return { kind: 'http', status: response.status };
+
+  try {
+    return { kind: 'success', status: response.status, data: (await response.json()) as T };
+  } catch (error) {
+    return { kind: 'decode', status: response.status, error };
+  }
+}
+
 /** For optional sections where denial and an outage both render as unavailable. */
 export async function readOptional<T>(path: string): Promise<T | null> {
-  try {
-    const response = await apiFetch(path);
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null;
-  }
+  const result = await apiReadJson<T>(path);
+  return result.kind === 'success' ? result.data : null;
 }

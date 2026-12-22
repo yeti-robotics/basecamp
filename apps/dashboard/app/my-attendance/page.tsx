@@ -300,7 +300,9 @@ function History({ data, page }: { data: ReturnType<typeof getMeetingHistory>; p
                       ? 'Excused'
                       : end
                         ? null
-                        : 'Signed in';
+                        : record.session === 'missing'
+                          ? 'Missing sign-out'
+                          : 'Signed in';
                   return (
                     <li
                       key={record.id}

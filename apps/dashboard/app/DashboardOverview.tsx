@@ -223,8 +223,14 @@ function RecentActivity({
                   </div>
                   {open ? (
                     <Badge variant="secondary" className="shrink-0">
-                      <Radio aria-hidden="true" />
-                      In progress
+                      {activity.session === 'missing' ? (
+                        'Missing sign-out'
+                      ) : (
+                        <>
+                          <Radio aria-hidden="true" />
+                          In progress
+                        </>
+                      )}
                     </Badge>
                   ) : (
                     <span className="shrink-0 text-xs tabular-nums">

@@ -37,8 +37,8 @@ it('loads a selected past season in a single request', async () => {
   expect(request.mock.calls).toEqual([['/api/roster/view?seasonId=1']]);
 });
 
-it('never labels current data as historical on failure', async () => {
-  request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+it.each([404, 503])('never labels current data as historical on failure (%i)', async (status) => {
+  request.mockResolvedValueOnce(new Response(null, { status }));
   expect(await getRosterView(1)).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });

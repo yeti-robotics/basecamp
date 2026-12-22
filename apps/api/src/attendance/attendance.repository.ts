@@ -26,6 +26,7 @@ export type AttendanceCreate = {
 };
 
 export type AttendanceUpdate = {
+  automaticCredit?: boolean;
   checkedInAt?: Date;
   checkedOutAt?: Date | null;
   category?: 'meeting' | 'outreach';
@@ -136,6 +137,7 @@ export class AttendanceRepository {
     requireOpen = false,
   ): Promise<Attendance> {
     const setObject: Partial<typeof attendance.$inferInsert> = {};
+    if (updates.automaticCredit !== undefined) setObject.automatic_credit = updates.automaticCredit;
     if (updates.checkedInAt !== undefined) setObject.checked_in_at = updates.checkedInAt;
     if (updates.checkedOutAt !== undefined) setObject.checked_out_at = updates.checkedOutAt;
     if (updates.category !== undefined) setObject.category = updates.category;
