@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AttendanceQueryProvider } from '../../AttendanceQueryProvider';
 import { CodeDisplay } from './CodeDisplay';
 
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -22,7 +23,9 @@ describe('facility code display', () => {
     [114_810_000, '0013', 'Triskadekamanics', null],
   ])('shows the team for code at %i', async (time, code, team, location) => {
     vi.setSystemTime(time);
-    render(<CodeDisplay secret={seed} expiresAt={time + 60_000} onExpired={vi.fn()} />);
+    render(<CodeDisplay secret={seed} expiresAt={time + 60_000} onExpired={vi.fn()} />, {
+      wrapper: AttendanceQueryProvider,
+    });
 
     expect(await screen.findByText(code)).toBeInTheDocument();
     const name = await screen.findByText(team);
@@ -38,7 +41,9 @@ describe('facility code display', () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as typeof fetch;
 
-    render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />);
+    render(<CodeDisplay secret={seed} expiresAt={expiresAt} onExpired={onExpired} />, {
+      wrapper: AttendanceQueryProvider,
+    });
     expect(await screen.findByText('0489')).toBeInTheDocument();
     expect(screen.getByRole('timer')).toHaveTextContent('New code in 30s');
     await act(async () => {
@@ -63,7 +68,28 @@ describe('facility code display', () => {
     await act(async () => {
       vi.advanceTimersByTime(250);
     });
-    expect(screen.queryByText('3154')).not.toBeInTheDocument();
+    expect(screen.queryByText('0489')).not.toBeInTheDocument();
     expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the facility code when the team directory fails to load', async () => {
+    const loadDirectory = vi.fn(() => {
+      throw new Error('Directory unavailable');
+    });
+    vi.doMock('./teams.json', loadDirectory);
+
+    try {
+      vi.setSystemTime(1_736_011_320_000);
+      render(<CodeDisplay secret={seed} expiresAt={Date.now() + 60_000} onExpired={vi.fn()} />, {
+        wrapper: AttendanceQueryProvider,
+      });
+
+      await vi.waitFor(() => expect(loadDirectory).toHaveBeenCalledOnce());
+      expect(await screen.findByText('1794')).toBeInTheDocument();
+      expect(screen.getByRole('timer')).toBeVisible();
+      expect(screen.queryByText('N.I.R.D.')).not.toBeInTheDocument();
+    } finally {
+      vi.doUnmock('./teams.json');
+    }
   });
 });

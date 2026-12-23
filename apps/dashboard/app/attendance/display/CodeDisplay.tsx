@@ -1,6 +1,7 @@
 'use client';
 
 import { generateAttendanceCode } from '@repo/attendance-code';
+import { useQuery } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -17,23 +18,13 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
   const [code, setCode] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(30);
-  const [teams, setTeams] = useState<TeamDirectory>();
-
-  useEffect(() => {
-    let active = true;
-    async function loadTeams() {
-      try {
-        const { default: directory } = await import('./teams.json');
-        if (active) setTeams(directory);
-      } catch {
-        // Keep showing attendance codes if the optional directory cannot load.
-      }
-    }
-    void loadTeams();
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data: teams } = useQuery<TeamDirectory>({
+    queryKey: ['attendance-display', 'teams'],
+    queryFn: async () => (await import('./teams.json')).default,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   useEffect(() => {
     let active = true;
@@ -76,7 +67,7 @@ export function CodeDisplay({ secret, expiresAt, onExpired }: CodeDisplayProps) 
     };
   }, [secret, expiresAt, onExpired]);
 
-  const team = code ? (teams?.[code] ?? teams?.[String(Number(code))]) : undefined;
+  const team = code ? teams?.[String(Number(code))] : undefined;
   const location = team ? formatTeamLocation(team.location) : null;
 
   return (
