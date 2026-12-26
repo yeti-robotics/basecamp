@@ -4,14 +4,17 @@ import {
   Injectable,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type BotConnectionState, type BotStatus, botStartupMessages } from '@repo/contracts/bot';
+import type { TaskAlertChannel } from '@repo/contracts/task-alerts';
 import { ActivityType, Client, Status } from 'discord.js';
 import { DEFAULT_BOT_STATUS_MESSAGE } from '../database/schema/bot-settings.js';
 import { BotContextFactory } from './bot-context.factory.js';
 import { BotSettingsStore } from './bot-settings.store.js';
 import { BotTokenCipher } from './bot-token-cipher.js';
+import { listTaskAlertChannels, sendTaskAlert, type TaskAlert } from './task-alert-delivery.js';
 
 function discordFailureMessage(error: unknown, developmentGuildId?: string): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -110,6 +113,26 @@ export class BotRuntimeService implements OnApplicationBootstrap, OnApplicationS
       return 'connecting';
     }
     return 'connected';
+  }
+
+  async listTaskAlertChannels(guildId: string): Promise<TaskAlertChannel[]> {
+    return listTaskAlertChannels(this.connectedClient(), guildId);
+  }
+
+  async sendTaskAlert(guildId: string, alert: TaskAlert): Promise<void> {
+    await sendTaskAlert(this.connectedClient(), guildId, alert);
+  }
+
+  private connectedClient(): Client {
+    const connection = this.observedConnection();
+    if (!this.context || connection !== 'connected') {
+      throw new ServiceUnavailableException(
+        connection === 'connecting'
+          ? 'The Discord bot is still connecting. Try again in a minute.'
+          : 'The Discord bot is off or disconnected. Ask a Team Admin to check it in Basecamp.',
+      );
+    }
+    return this.context.get(Client, { strict: false });
   }
 
   async setStatusMessage(statusMessage: string): Promise<BotStatus> {
