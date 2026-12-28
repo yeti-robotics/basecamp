@@ -4,6 +4,7 @@ import type { AttendanceOverview } from '@/lib/attendance';
 import type { OutreachOpportunity, OutreachView } from '@/lib/outreach';
 import { renderDashboard } from '@/src/render-dashboard';
 import { OutreachDashboard } from './OutreachDashboard';
+import { Participants } from './Participants';
 import { Programs } from './Programs';
 import { SeasonProgress } from './SeasonProgress';
 
@@ -65,6 +66,56 @@ beforeEach(() => {
   refresh.mockReset();
   fetchMock.mockReset();
   global.fetch = fetchMock;
+});
+
+it('keeps participant results scoped to the selected opportunity', async () => {
+  let resolveFirst!: (value: ReturnType<typeof response>) => void;
+  const first = new Promise<ReturnType<typeof response>>((resolve) => {
+    resolveFirst = resolve;
+  });
+  fetchMock
+    .mockReturnValueOnce(first)
+    .mockResolvedValueOnce(response([{ userId: 'b', name: 'Blair' }]));
+  const panel = renderDashboard(
+    <Participants
+      opportunity={upcoming}
+      canChange={false}
+      canCredit={false}
+      onChanged={() => {}}
+    />,
+  );
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  panel.rerender(
+    <Participants
+      opportunity={completed}
+      canChange={false}
+      canCredit={false}
+      onChanged={() => {}}
+    />,
+  );
+  expect(await screen.findByText('Blair')).toBeVisible();
+  expect(fetchMock.mock.calls[0]?.[1].signal.aborted).toBe(true);
+  await act(async () => resolveFirst(response([{ userId: 'a', name: 'Avery' }])));
+  expect(screen.queryByText('Avery')).toBeNull();
+  expect(screen.getByText('Blair')).toBeVisible();
+  expect(fetchMock.mock.calls.every(([url]) => !url.includes('eligible-participants'))).toBe(true);
+});
+
+it('retries a failed participant load', async () => {
+  fetchMock
+    .mockResolvedValueOnce(response({ message: 'Unavailable' }, false))
+    .mockResolvedValueOnce(response([{ userId: 'a', name: 'Avery' }]));
+  renderDashboard(
+    <Participants
+      opportunity={upcoming}
+      canChange={false}
+      canCredit={false}
+      onChanged={() => {}}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry participants' }));
+  expect(await screen.findByText('Avery')).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it('shows goal progress and personal history, and submits registration separately', async () => {
