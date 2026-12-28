@@ -404,6 +404,16 @@ test('an approved maintainer can view the dashboard as a student and switch back
   await expect(viewAs).toBeVisible();
 });
 
+test('a signed-in member opens the procurement preview', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await openDashboardPage(page, 'Procurement');
+  await expect(page).toHaveURL('/procurement');
+  await expect(page.getByRole('heading', { name: 'Procurement', exact: true })).toBeVisible();
+  for (const name of ['Orders', 'Parts', 'Inventory movements']) {
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+  }
+});
+
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
   page,
 }) => {
