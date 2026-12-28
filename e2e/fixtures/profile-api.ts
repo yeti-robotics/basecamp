@@ -69,6 +69,21 @@ const streamingData: Record<string, unknown> = {
   },
 };
 const recoveredSessions = new Set<string>();
+const zoneEvent = {
+  id: 91,
+  seasonId: 1,
+  seasonName: 'Test season',
+  name: 'Timezone outreach',
+  description: null,
+  location: 'Library',
+  startsAt: '2030-12-06T06:30:00Z',
+  endsAt: '2030-12-06T07:00:00Z',
+  timeZone: null,
+  eventType: 'outreach',
+  hourCategory: 'outreach',
+  status: 'scheduled',
+  managedOutreach: true,
+};
 
 createServer(async (request, response) => {
   function json(status: number, body: unknown) {
@@ -80,7 +95,10 @@ createServer(async (request, response) => {
   const cookies = request.headers.cookie?.split(/;\s*/) ?? [];
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
   if (path === '/api/access/branding') return json(200, { branding: null });
-  if (path === '/api/access/time-zone') return json(200, { timeZone: 'America/New_York' });
+  if (path === '/api/access/time-zone')
+    return json(200, {
+      timeZone: cookies.includes('zone-test=true') ? 'America/Los_Angeles' : 'America/New_York',
+    });
   const run = cookies.find((cookie) => cookie.startsWith('stream-run='));
   if (run && cookies.includes('better-auth.session_token=stream')) {
     const log = timings.get(run) ?? [];
@@ -89,6 +107,30 @@ createServer(async (request, response) => {
       return json(200, log);
     }
     timings.set(run, log);
+    if (cookies.includes('zone-test=true')) {
+      if (path === '/api/events') return json(200, [zoneEvent]);
+      if (path === '/api/outreach')
+        return json(200, {
+          seasonId: 1,
+          canManage: true,
+          canRegister: false,
+          swaps: [],
+          supervisors: [],
+          opportunities: [
+            {
+              ...zoneEvent,
+              capacity: 3,
+              registeredCount: 0,
+              registeredAt: null,
+              withdrawnAt: null,
+              creditedHours: 0,
+              supervisor: null,
+              supervisorUserId: null,
+              registrationClosesAt: '2030-12-06T05:30:00Z',
+            },
+          ],
+        });
+    }
     const start = performance.now();
     if (cookies.includes(`slow=${encodeURIComponent(path)}`)) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
