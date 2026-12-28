@@ -86,6 +86,18 @@ describe('OutreachService', () => {
     });
   });
 
+  it('retains personal history without an active season', async () => {
+    const history = { ...event, withdrawnAt: future, registeredCount: 2, creditedHours: 1.5 };
+    const { service } = setup([], [history]);
+    await expect(service.list('student')).resolves.toMatchObject({
+      seasonId: null,
+      canManage: false,
+      canRegister: false,
+      opportunities: [history],
+      supervisors: [],
+    });
+  });
+
   it('creates a calendar event and assigns the supervisor', async () => {
     const { service, tx } = setup([season], [staff], [staff]);
     await expect(service.save('mentor', input)).resolves.toEqual({ id: 4 });
