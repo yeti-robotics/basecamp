@@ -413,6 +413,26 @@ test('a signed-in member opens the procurement preview', async ({ page }) => {
   }
 });
 
+test('a manufactured part moves from request to inventory', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await openDashboardPage(page, 'Procurement');
+  await page.getByRole('button', { name: 'Add part' }).click();
+  await page.getByLabel('Part name').fill('Browser test bracket');
+  await page.getByLabel('Part number').fill('BROWSER-BRACKET');
+  await page.getByLabel('Source').selectOption('manufactured');
+  await page.getByRole('button', { name: 'Create part' }).click();
+  await page.getByRole('link', { name: 'Browser test bracket' }).click();
+  await page.getByLabel('Manufacturing status').selectOption('ready');
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await page.getByLabel('Manufacturing status').selectOption('in_progress');
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await page.getByLabel('Manufacturing status').selectOption('complete');
+  await page.getByLabel('Completed quantity').fill('2');
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(page.getByText('2 on hand')).toBeVisible();
+  await expect(page.getByText('Manufacturing completion')).toBeVisible();
+});
+
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
   page,
 }) => {
