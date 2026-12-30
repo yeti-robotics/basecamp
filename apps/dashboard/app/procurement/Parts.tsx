@@ -4,7 +4,11 @@ import type { ManufacturingDetail, ManufacturingList } from '@repo/contracts/pro
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { dateFormatterByZone } from '@/lib/team-time-zone';
 import { useServerMutation } from '@/lib/use-server-mutation';
+import { useTeamTimeZone } from '@/lib/use-team-time-zone';
+
+const historyDate = dateFormatterByZone('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 async function write(path: string, method: 'POST' | 'PATCH', data: object) {
   const response = await fetch(`/api/procurement/parts${path}`, {
@@ -124,6 +128,7 @@ export function Parts({ view }: { view: ManufacturingList }) {
 
 export function PartStatus({ detail }: { detail: ManufacturingDetail }) {
   const router = useRouter();
+  const { teamZone, zoneLabel } = useTeamTimeZone();
   const [status, setStatus] = useState(detail.part.status ?? 'designing');
   const [quantity, setQuantity] = useState('');
   const mutation = useServerMutation({
@@ -140,6 +145,30 @@ export function PartStatus({ detail }: { detail: ManufacturingDetail }) {
   return (
     <>
       <p>{detail.part.quantityOnHand} on hand</p>
+      <p>Revision: {detail.part.revision ?? 'Not set'}</p>
+      {detail.part.category && <p>Category: {detail.part.category}</p>}
+      {detail.part.description && <p>{detail.part.description}</p>}
+      {detail.canManage && <EditDetails part={detail.part} />}
+      <section className="mt-6">
+        <h2 className="text-xl font-semibold">Revision history</h2>
+        {detail.revisions.length ? (
+          <ul>
+            {detail.revisions.map((entry) => (
+              <li key={entry.id}>
+                {entry.name} — Revision {entry.revision ?? 'not set'}
+                {entry.category && <> — {entry.category}</>}
+                {entry.description && <> — {entry.description}</>}
+                {entry.upc && <> — UPC {entry.upc}</>} — {entry.actor ?? 'Existing record'} —{' '}
+                <time dateTime={entry.changedAt}>
+                  {historyDate(teamZone).format(new Date(entry.changedAt))} {zoneLabel}
+                </time>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No revision history yet.</p>
+        )}
+      </section>
       {detail.part.status && <p>Current status: {detail.part.status}</p>}
       {detail.canManage &&
         detail.part.source === 'manufactured' &&
@@ -359,6 +388,100 @@ function Adjustment({ partId }: { partId: number }) {
       {mutation.error && <p role="alert">{mutation.error.message}</p>}
       <button type="submit" disabled={mutation.isPending}>
         Record adjustment
+      </button>
+    </form>
+  );
+}
+
+function EditDetails({ part }: { part: ManufacturingDetail['part'] }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(part.name);
+  const [description, setDescription] = useState(part.description ?? '');
+  const [revision, setRevision] = useState(part.revision ?? '');
+  const [category, setCategory] = useState(part.category ?? '');
+  const [upc, setUpc] = useState(part.upc ?? '');
+  const [version, setVersion] = useState(part.version);
+  const router = useRouter();
+  const mutation = useServerMutation({
+    mutationFn: () =>
+      write(`/${part.id}`, 'PATCH', { name, description, revision, category, upc, version }),
+    onSuccess: () => {
+      setEditing(false);
+      router.refresh();
+    },
+  });
+  if (!editing)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setName(part.name);
+          setDescription(part.description ?? '');
+          setRevision(part.revision ?? '');
+          setCategory(part.category ?? '');
+          setUpc(part.upc ?? '');
+          setVersion(part.version);
+          setEditing(true);
+        }}
+      >
+        Edit details
+      </button>
+    );
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!mutation.isPending) mutation.mutate();
+      }}
+    >
+      <label className="block">
+        Part name
+        <input
+          className="block border p-2"
+          required
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <label className="block">
+        Description
+        <textarea
+          className="block border p-2"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+      </label>
+      <label className="block">
+        Revision
+        <input
+          className="block border p-2"
+          value={revision}
+          onChange={(event) => setRevision(event.target.value)}
+        />
+      </label>
+      <label className="block">
+        Category
+        <input
+          className="block border p-2"
+          value={category}
+          onChange={(event) => setCategory(event.target.value)}
+        />
+      </label>
+      {part.source === 'purchased' && (
+        <label className="block">
+          UPC
+          <input
+            className="block border p-2"
+            required
+            value={upc}
+            onChange={(event) => setUpc(event.target.value)}
+          />
+        </label>
+      )}
+      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+      <button type="submit" disabled={mutation.isPending}>
+        Save details
       </button>
     </form>
   );

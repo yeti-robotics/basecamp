@@ -429,6 +429,12 @@ test('a manufactured part moves from request to inventory', async ({ page }) => 
   await page.getByLabel('Source').selectOption('manufactured');
   await page.getByRole('button', { name: 'Create part' }).click();
   await page.getByRole('link', { name: 'Browser test bracket' }).click();
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await page.getByLabel('Revision').fill('A');
+  await page.getByLabel('Category').fill('Fabrication');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByText('Revision: A')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Revision history' })).toBeVisible();
   await page.getByLabel('Manufacturing status').selectOption('ready');
   await page.getByRole('button', { name: 'Save status' }).click();
   await expect(page.getByText('Current status: ready')).toBeVisible();
@@ -493,6 +499,45 @@ test('manufacturing completion is authorized and recorded once under concurrent 
     expect(detail.movements).toHaveLength(1);
     const listing = await (await page.request.get('/api/procurement/parts')).json();
     expect(listing.items.find((part: { id: number }) => part.id === id).quantityOnHand).toBe(2);
+  } finally {
+    await student.close();
+  }
+});
+
+test('catalog edits record history and reject stale versions', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'mentor');
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(student, 'mobile-student', { returnTo: '/api/events' });
+    const created = await page.request.post('/api/procurement/parts', {
+      ...writeOrigin,
+      data: { name: 'Revision test', partNumber: 'REVISION-TEST', source: 'manufactured' },
+    });
+    expect(created.status()).toBe(201);
+    const { id } = await created.json();
+    const path = `/api/procurement/parts/${id}`;
+    const input = {
+      version: 0,
+      name: 'Revision test',
+      revision: 'A',
+      category: 'Mechanical',
+      description: '',
+      upc: '',
+    };
+    expect((await student.request.patch(path, { ...writeOrigin, data: input })).status()).toBe(403);
+    const changes = await Promise.all(
+      [input, { ...input, revision: 'B' }].map((data) =>
+        page.request.patch(path, { ...writeOrigin, data }),
+      ),
+    );
+    expect(changes.map((response) => response.status()).sort()).toEqual([200, 409]);
+    const detail = await (await page.request.get(path)).json();
+    expect(detail.part.version).toBe(1);
+    expect(detail.revisions).toHaveLength(2);
   } finally {
     await student.close();
   }

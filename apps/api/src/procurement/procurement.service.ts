@@ -12,6 +12,7 @@ import { DatabaseService } from '../database/database.service.js';
 import {
   inventory_movements,
   orders,
+  part_revisions,
   parts,
   season_memberships,
   seasons,
@@ -29,6 +30,14 @@ const createPart = z
     upc: z.string().trim().min(1).max(100).optional(),
   })
   .refine((part) => part.source !== 'purchased' || !!part.upc);
+const editPart = z.object({
+  version: z.number().int().nonnegative().max(2147483647),
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(1000),
+  revision: z.string().trim().max(100),
+  category: z.string().trim().max(100),
+  upc: z.string().trim().max(100),
+});
 const adjustmentInput = z.object({
   delta: z
     .number()
@@ -63,6 +72,11 @@ export class ProcurementService {
         id: parts.id,
         name: parts.name,
         partNumber: parts.part_number,
+        description: parts.description,
+        revision: parts.revision,
+        category: parts.category,
+        upc: parts.upc_code,
+        version: parts.version,
         source: parts.source,
         status: parts.manufacturing_status,
         quantityOnHand: sql<number>`coalesce((select sum(m.quantity_delta) from inventory_movements m where m.part_id = "parts"."id"), 0)::float8`,
@@ -78,6 +92,11 @@ export class ProcurementService {
         id: parts.id,
         name: parts.name,
         partNumber: parts.part_number,
+        description: parts.description,
+        revision: parts.revision,
+        category: parts.category,
+        upc: parts.upc_code,
+        version: parts.version,
         source: parts.source,
         status: parts.manufacturing_status,
         quantityOnHand: sql<number>`coalesce((select sum(m.quantity_delta) from inventory_movements m where m.part_id = "parts"."id"), 0)::float8`,
@@ -104,7 +123,22 @@ export class ProcurementService {
       .from(orders)
       .where(eq(orders.part_id, id))
       .orderBy(orders.id);
-    return { part, movements, orders: partOrders, ...(await this.permissions(actorId)) };
+    const revisions = await this.database.db
+      .select({
+        id: part_revisions.id,
+        revision: part_revisions.revision,
+        name: part_revisions.name,
+        description: part_revisions.description,
+        category: part_revisions.category,
+        upc: part_revisions.upc_code,
+        actor: sql<string | null>`coalesce(${user.preferredName}, ${user.name})`,
+        changedAt: part_revisions.changed_at,
+      })
+      .from(part_revisions)
+      .leftJoin(user, eq(part_revisions.user_id, user.id))
+      .where(eq(part_revisions.part_id, id))
+      .orderBy(part_revisions.id);
+    return { part, movements, orders: partOrders, revisions, ...(await this.permissions(actorId)) };
   }
 
   async create(actorId: string, input: unknown) {
@@ -123,6 +157,12 @@ export class ProcurementService {
             upc_code: parsed.data.source === 'purchased' ? parsed.data.upc! : null,
           })
           .returning({ id: parts.id });
+        await tx.insert(part_revisions).values({
+          part_id: part.id,
+          name: parsed.data.name,
+          upc_code: parsed.data.source === 'purchased' ? parsed.data.upc! : null,
+          user_id: actorId,
+        });
         return part;
       });
     } catch (error) {
@@ -130,6 +170,43 @@ export class ProcurementService {
         throw new ConflictException('Part number already exists');
       throw error;
     }
+  }
+
+  async edit(actorId: string, id: number, input: unknown) {
+    const parsed = editPart.safeParse(input);
+    if (!parsed.success) throw new BadRequestException('Enter valid part details');
+    return this.database.db.transaction(async (tx) => {
+      await this.requireStaff(tx, actorId);
+      const [part] = await tx.select().from(parts).where(eq(parts.id, id)).for('update');
+      if (!part) throw new NotFoundException('Part not found');
+      if (part.version !== parsed.data.version)
+        throw new ConflictException('Part changed since you opened it. Reload and try again');
+      if (part.source === 'purchased' && !parsed.data.upc)
+        throw new BadRequestException('UPC is required for purchased parts');
+      const next = {
+        name: parsed.data.name,
+        description: parsed.data.description || null,
+        revision: parsed.data.revision || null,
+        category: parsed.data.category || null,
+        upc_code: part.source === 'purchased' ? parsed.data.upc : null,
+      };
+      if (
+        part.name === next.name &&
+        part.description === next.description &&
+        part.revision === next.revision &&
+        part.category === next.category &&
+        part.upc_code === next.upc_code
+      )
+        return { id };
+      if (part.version === 2147483647)
+        throw new ConflictException('Part has reached its revision limit');
+      await tx
+        .update(parts)
+        .set({ ...next, version: part.version + 1 })
+        .where(eq(parts.id, id));
+      await tx.insert(part_revisions).values({ part_id: id, ...next, user_id: actorId });
+      return { id };
+    });
   }
 
   async adjust(actorId: string, id: number, input: unknown) {

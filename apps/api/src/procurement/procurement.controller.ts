@@ -31,6 +31,14 @@ export class ProcurementController {
   create(@Session() session: UserSession, @Body() body: unknown) {
     return this.procurement.create(session.user.id, body);
   }
+  @Patch(':id')
+  edit(
+    @Session() session: UserSession,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    return this.procurement.edit(session.user.id, id, body);
+  }
   @Post(':id/movements')
   adjust(
     @Session() session: UserSession,

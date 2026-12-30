@@ -129,4 +129,35 @@ describe('procurement writes', () => {
     );
     expect(writes).toEqual([]);
   });
+  it('records a catalog change and rejects stale edits without overwriting it', async () => {
+    const mentor = { role: 'mentor' };
+    const part = {
+      id: 4,
+      source: 'purchased',
+      name: 'Bearing',
+      description: null,
+      revision: null,
+      category: null,
+      upc_code: '123',
+      version: 0,
+    };
+    const { service, writes } = fixture([[mentor], [part], [mentor], [{ ...part, version: 1 }]]);
+    const input = {
+      name: 'Bearing',
+      description: 'Steel',
+      revision: 'A',
+      category: 'Drive',
+      upc: '123',
+      version: 0,
+    };
+    await expect(service.edit('mentor', 4, input)).resolves.toEqual({ id: 4 });
+    expect(writes).toContainEqual(
+      expect.objectContaining({ revision: 'A', category: 'Drive', version: 1 }),
+    );
+    expect(writes).toContainEqual(
+      expect.objectContaining({ part_id: 4, revision: 'A', user_id: 'mentor' }),
+    );
+    await expect(service.edit('mentor', 4, input)).rejects.toBeInstanceOf(ConflictException);
+    expect(writes).toHaveLength(2);
+  });
 });

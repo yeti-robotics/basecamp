@@ -44,6 +44,7 @@ export const parts = pgTable(
     part_number: text('part_number'),
     revision: text('revision'),
     category: text('category'),
+    version: integer('version').notNull().default(0),
     source: text('source').notNull().default('purchased'),
     manufacturing_status: text('manufacturing_status'),
   },
@@ -82,4 +83,22 @@ export const inventory_movements = pgTable(
       sql`${table.part_id} is not null and ${table.quantity_delta} <> 0 and ((${table.kind} = 'receipt' and ${table.order_id} is not null and ${table.quantity_delta} > 0) or (${table.order_id} is null and ((${table.kind} = 'incoming' and ${table.quantity_delta} > 0) or (${table.kind} = 'outgoing' and ${table.quantity_delta} < 0) or ${table.kind} = 'adjustment')))`,
     ),
   ],
+);
+
+export const part_revisions = pgTable(
+  'part_revisions',
+  {
+    id: serial('id').primaryKey(),
+    part_id: integer('part_id')
+      .notNull()
+      .references(() => parts.id),
+    name: text('name').notNull(),
+    description: text('description'),
+    revision: text('revision'),
+    category: text('category'),
+    upc_code: text('upc_code'),
+    changed_at: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+    user_id: text('user_id').references(() => user.id),
+  },
+  (table) => [index('part_revisions_part_idx').on(table.part_id, table.changed_at)],
 );
