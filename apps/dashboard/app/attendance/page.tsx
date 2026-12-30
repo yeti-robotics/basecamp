@@ -1,4 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { getCurrentMeetingAttendance } from '@/lib/attendance';
 import { getAttendanceEditorOptions } from '@/lib/attendance-editor';
 import {
   type AttendanceRecordSearch,
@@ -8,6 +9,7 @@ import {
 import { requireMember } from '@/lib/require-member';
 import { getTeamTimeZone } from '@/lib/team-time-zone-server';
 import { AttendanceManager } from './AttendanceManager';
+import { CurrentMeetingRoster } from './CurrentMeetingRoster';
 
 export const metadata = { title: 'Attendance | Basecamp' };
 
@@ -33,6 +35,8 @@ export default async function AttendancePage({
   const zone = await getTeamTimeZone();
   const result = await getAttendanceRecords(search, zone);
 
+  const current = result === 'forbidden' ? await getCurrentMeetingAttendance() : undefined;
+
   // Use the same normalized filters for the attendance export.
   const exportQuery = recordQuery(search, zone).toString();
 
@@ -46,14 +50,7 @@ export default async function AttendancePage({
         )}
 
         {result === 'forbidden' ? (
-          <Alert className="mt-8">
-            <AlertTitle>Attendance management is for mentors</AlertTitle>
-
-            <AlertDescription>
-              Only active mentors and Team Admins can view, correct, and export team attendance.
-              Your own hours are on the dashboard.
-            </AlertDescription>
-          </Alert>
+          <ReadOnlyAttendance result={current} />
         ) : result ? (
           <AttendanceManager
             key={JSON.stringify(search)}
@@ -73,4 +70,30 @@ export default async function AttendancePage({
       </main>
     </div>
   );
+}
+
+function ReadOnlyAttendance({
+  result,
+}: {
+  result: Awaited<ReturnType<typeof getCurrentMeetingAttendance>> | undefined;
+}) {
+  if (result === 'forbidden') {
+    return (
+      <Alert className="mt-8">
+        <AlertTitle>Attendance management is for mentors</AlertTitle>
+        <AlertDescription>
+          Active team membership is required to view current attendance.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (!result || result === 'unavailable') {
+    return (
+      <Alert className="mt-8">
+        <AlertTitle>Attendance could not be loaded</AlertTitle>
+        <AlertDescription>Reload the page to try again.</AlertDescription>
+      </Alert>
+    );
+  }
+  return <CurrentMeetingRoster initial={result.data} updatedAt={result.updatedAt} />;
 }

@@ -5,16 +5,27 @@ import { getSeasons } from './seasons';
 export async function getDashboardAccess(impersonatedBy?: string | null) {
   const seasonResult = await getSeasons();
   const seasonAccess = seasonResult.status === 'ok' ? seasonResult.view : null;
-  const ownMembership = !seasonAccess?.canView
-    ? await getOwnRosterMembership().catch(() => null)
-    : null;
+  const ownMembership =
+    !seasonAccess?.canView || seasonAccess.canBootstrap
+      ? await getOwnRosterMembership().catch(() => null)
+      : null;
 
-  const navigation = seasonAccess && {
-    canView: seasonAccess.canView,
-    canManage: seasonAccess.canManage,
-    canManageTeamSettings: seasonAccess.canManage && !impersonatedBy,
-    canManageAttendance: seasonAccess.canManageAttendance,
-  };
+  const canViewAttendance = Boolean(
+    seasonAccess?.canManageAttendance ||
+      (ownMembership?.state === 'active' &&
+        !ownMembership.suspended &&
+        (ownMembership.role === 'student' || ownMembership.role === 'student_leader')),
+  );
+  const navigation =
+    seasonAccess || canViewAttendance
+      ? {
+          canView: Boolean(seasonAccess?.canView),
+          canManage: Boolean(seasonAccess?.canManage),
+          canManageTeamSettings: Boolean(seasonAccess?.canManage && !impersonatedBy),
+          canManageAttendance: Boolean(seasonAccess?.canManageAttendance),
+          canViewAttendance,
+        }
+      : null;
   return {
     navigation,
     hasMembership: Boolean(ownMembership),

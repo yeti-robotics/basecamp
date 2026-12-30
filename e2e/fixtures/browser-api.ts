@@ -139,6 +139,8 @@ globalThis.fetch = async (input, init) => {
 const { AppModule } = await import('../../apps/api/dist/src/app.module.js');
 const { dashboardSecurity } = await import('../../apps/api/dist/src/configure-http.js');
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+// This fixture listens only on loopback. Simulate separate display clients behind the dashboard proxy.
+app.set('trust proxy', 'loopback');
 app.use(dashboardSecurity(process.env.BETTER_AUTH_URL!));
 const { AttendanceService } = await import(
   '../../apps/api/dist/src/attendance/attendance.service.js'
