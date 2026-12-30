@@ -194,7 +194,9 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
   await google.click();
   await expect(page).toHaveURL('/settings/google');
   await expect(page.getByRole('heading', { name: 'Google Sheets', exact: true })).toBeVisible();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   const originalSheets = await sheets();
   await page.getByLabel('Spreadsheet URL').fill(spreadsheetUrl);
   await page.getByLabel('Service account JSON').setInputFiles({
@@ -207,7 +209,7 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
   expect(await sheets()).toEqual(originalSheets);
 
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.locator('#main-content').getByText('Connected', { exact: true })).toBeVisible();
   await expect(page.getByText(/\d+ records/)).toBeVisible();
   await expect.poll(sheets).toEqual(
     expect.arrayContaining([
@@ -242,7 +244,7 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
   )!;
 
   await page.reload();
-  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.locator('#main-content').getByText(email, { exact: true })).toBeVisible();
   await expect(page.getByLabel('Service account JSON')).toHaveValue('');
   const response = await page.request.get('/api/integrations/google');
   expect(response.ok()).toBe(true);
@@ -266,9 +268,13 @@ test('a Team Admin connects Google Sheets, backfills seasons, resyncs, and disco
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#main-content').getByText('Not connected', { exact: true }),
+  ).toBeVisible();
   expect(await sheets()).toEqual(afterHistorical);
 });
 
