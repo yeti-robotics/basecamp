@@ -15,6 +15,7 @@ const access = {
   canView: true,
   canManage: true,
   canManageAttendance: true,
+  canViewAttendance: true,
   canManageTeamSettings: true,
 };
 
