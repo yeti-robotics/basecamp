@@ -498,6 +498,124 @@ test('manufacturing completion is authorized and recorded once under concurrent 
   }
 });
 
+test('a mentor receives a purchased part into inventory', async ({ page }) => {
+  await signIn(page, 'mentor');
+  await openDashboardPage(page, 'Procurement');
+  await page.getByRole('button', { name: 'Add part' }).click();
+  await page.getByLabel('Part name').fill('Purchased bearing');
+  await page.getByLabel('Part number').fill('BROWSER-BEARING');
+  await page.getByLabel('Source').selectOption('purchased');
+  await page.getByLabel('UPC').fill('008888888888');
+  await page.getByRole('button', { name: 'Create part' }).click();
+  await page.getByRole('link', { name: 'Purchased bearing' }).click();
+  await page.getByLabel('Seller').fill('Example supplier');
+  await page.getByLabel('Order quantity').fill('4');
+  await page.getByRole('button', { name: 'Request order' }).click();
+  await expect(page.getByText('requested', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Approve order' }).click();
+  await expect(page.getByText('approved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Mark ordered' }).click();
+  await expect(page.getByText('ordered', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Receive order' }).click();
+  await expect(page.getByText('4 on hand')).toBeVisible();
+  await expect(page.getByText('Order receipt')).toBeVisible();
+  await page.getByLabel('Quantity change').fill('-1');
+  await page.getByLabel('Reason').fill('Used for assembly');
+  await page.getByRole('button', { name: 'Record adjustment' }).click();
+  await expect(page.getByText('3 on hand')).toBeVisible();
+  await expect(page.getByText('Used for assembly')).toBeVisible();
+});
+
+test('order receipt is authorized and recorded once under concurrent requests', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'mentor');
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(student, 'mobile-student', { returnTo: '/api/events' });
+    const created = await page.request.post('/api/procurement/parts', {
+      ...writeOrigin,
+      data: {
+        name: 'Concurrent gear',
+        partNumber: 'CONCURRENT-GEAR',
+        source: 'purchased',
+        upc: '008888888889',
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id: partId } = await created.json();
+    const input = { partId, seller: 'Supplier', quantity: 3 };
+    const order = await student.request.post('/api/procurement/orders', {
+      ...writeOrigin,
+      data: input,
+    });
+    expect(order.status(), await order.text()).toBe(201);
+    const { id } = await order.json();
+    const path = `/api/procurement/orders/${id}/status`;
+    expect(
+      (
+        await student.request.patch(path, { ...writeOrigin, data: { status: 'approved' } })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (await page.request.patch(path, { ...writeOrigin, data: { status: 'received' } })).status(),
+    ).toBe(409);
+    for (const status of ['approved', 'ordered'])
+      expect((await page.request.patch(path, { ...writeOrigin, data: { status } })).status()).toBe(
+        200,
+      );
+    const attempts = await Promise.all(
+      [1, 2].map(() => page.request.patch(path, { ...writeOrigin, data: { status: 'received' } })),
+    );
+    expect(attempts.map((attempt) => attempt.status()).sort()).toEqual([200, 409]);
+    const detail = await (await page.request.get(`/api/procurement/parts/${partId}`)).json();
+    expect(detail.part.quantityOnHand).toBe(3);
+    expect(detail.movements).toHaveLength(1);
+    const movementPath = `/api/procurement/parts/${partId}/movements`;
+    expect(
+      (
+        await student.request.post(movementPath, {
+          ...writeOrigin,
+          data: { delta: -1, reason: 'Use' },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await page.request.post(movementPath, { ...writeOrigin, data: { delta: 0, reason: 'Use' } })
+      ).status(),
+    ).toBe(400);
+    const adjustments = await Promise.all(
+      [1, 2].map(() =>
+        page.request.post(movementPath, { ...writeOrigin, data: { delta: -2, reason: 'Use' } }),
+      ),
+    );
+    expect(adjustments.map((attempt) => attempt.status()).sort()).toEqual([201, 409]);
+    const remaining = await (await page.request.get(`/api/procurement/parts/${partId}`)).json();
+    expect(remaining.part.quantityOnHand).toBe(1);
+    const another = await page.request.post('/api/procurement/orders', {
+      ...writeOrigin,
+      data: input,
+    });
+    const cancelledId = (await another.json()).id;
+    const cancelledPath = `/api/procurement/orders/${cancelledId}/status`;
+    expect(
+      (
+        await page.request.patch(cancelledPath, { ...writeOrigin, data: { status: 'cancelled' } })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await page.request.patch(cancelledPath, { ...writeOrigin, data: { status: 'approved' } })
+      ).status(),
+    ).toBe(409);
+  } finally {
+    await student.close();
+  }
+});
+
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
   page,
 }) => {

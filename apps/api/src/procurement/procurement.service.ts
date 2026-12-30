@@ -11,6 +11,7 @@ import { authorizationLock } from '../access/authorization-lock.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
   inventory_movements,
+  orders,
   parts,
   season_memberships,
   seasons,
@@ -20,11 +21,29 @@ import { TeamTimeZone } from '../database/team-time-zone.js';
 import { localDateInTimeZone } from '../seasons/season-timezone.js';
 import { type ManufacturingStatus, validateManufacturingTransition } from './manufacturing.js';
 
-const createPart = z.object({
-  name: z.string().trim().min(1).max(200),
-  partNumber: z.string().trim().min(1).max(100),
-  source: z.literal('manufactured'),
+const createPart = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    partNumber: z.string().trim().min(1).max(100),
+    source: z.enum(['manufactured', 'purchased']),
+    upc: z.string().trim().min(1).max(100).optional(),
+  })
+  .refine((part) => part.source !== 'purchased' || !!part.upc);
+const adjustmentInput = z.object({
+  delta: z
+    .number()
+    .int()
+    .min(-2147483647)
+    .max(2147483647)
+    .refine((value) => value !== 0),
+  reason: z.string().trim().min(1).max(500),
 });
+const orderInput = z.object({
+  partId: z.number().int().positive(),
+  seller: z.string().trim().min(1).max(200),
+  quantity: z.number().int().positive().max(2147483647),
+});
+const orderStatus = z.enum(['approved', 'ordered', 'received', 'cancelled']);
 const changeStatus = z.object({
   status: z.enum(['designing', 'ready', 'in_progress', 'complete']),
   completedQuantity: z.number().int().positive().max(2147483647).optional(),
@@ -38,7 +57,7 @@ export class ProcurementService {
   ) {}
 
   async list(actorId: string) {
-    const canManage = await this.canManage(actorId);
+    const { canManage } = await this.permissions(actorId);
     const items = await this.database.db
       .select({
         id: parts.id,
@@ -75,7 +94,17 @@ export class ProcurementService {
       .from(inventory_movements)
       .where(eq(inventory_movements.part_id, id))
       .orderBy(inventory_movements.id);
-    return { part, movements, canManage: await this.canManage(actorId) };
+    const partOrders = await this.database.db
+      .select({
+        id: orders.id,
+        seller: orders.seller,
+        quantity: orders.quantity,
+        state: orders.order_state,
+      })
+      .from(orders)
+      .where(eq(orders.part_id, id))
+      .orderBy(orders.id);
+    return { part, movements, orders: partOrders, ...(await this.permissions(actorId)) };
   }
 
   async create(actorId: string, input: unknown) {
@@ -89,9 +118,9 @@ export class ProcurementService {
           .values({
             name: parsed.data.name,
             part_number: parsed.data.partNumber,
-            source: 'manufactured',
-            manufacturing_status: 'designing',
-            upc_code: null,
+            source: parsed.data.source,
+            manufacturing_status: parsed.data.source === 'manufactured' ? 'designing' : null,
+            upc_code: parsed.data.source === 'purchased' ? parsed.data.upc! : null,
           })
           .returning({ id: parts.id });
         return part;
@@ -101,6 +130,102 @@ export class ProcurementService {
         throw new ConflictException('Part number already exists');
       throw error;
     }
+  }
+
+  async adjust(actorId: string, id: number, input: unknown) {
+    const parsed = adjustmentInput.safeParse(input);
+    if (!parsed.success) throw new BadRequestException('Enter a nonzero quantity and a reason');
+    return this.database.db.transaction(async (tx) => {
+      await this.requireStaff(tx, actorId);
+      const [part] = await tx.select().from(parts).where(eq(parts.id, id)).for('update');
+      if (!part) throw new NotFoundException('Part not found');
+      const [total] = await tx
+        .select({
+          quantity: sql<number>`coalesce(sum(${inventory_movements.quantity_delta}), 0)::float8`,
+        })
+        .from(inventory_movements)
+        .where(eq(inventory_movements.part_id, id));
+      if ((total?.quantity ?? 0) + parsed.data.delta < 0)
+        throw new ConflictException('Adjustment would make inventory negative');
+      const [movement] = await tx
+        .insert(inventory_movements)
+        .values({
+          part_id: id,
+          quantity_delta: parsed.data.delta,
+          reason: parsed.data.reason,
+          kind: 'adjustment',
+          user_id: actorId,
+        })
+        .returning({ id: inventory_movements.id });
+      return movement;
+    });
+  }
+
+  async createOrder(actorId: string, input: unknown) {
+    const parsed = orderInput.safeParse(input);
+    if (!parsed.success) throw new BadRequestException('Enter a seller and a positive quantity');
+    return this.database.db.transaction(async (tx) => {
+      await this.requireActiveMember(tx, actorId);
+      const [part] = await tx
+        .select()
+        .from(parts)
+        .where(eq(parts.id, parsed.data.partId))
+        .for('update');
+      if (!part) throw new NotFoundException('Part not found');
+      if (part.source !== 'purchased')
+        throw new BadRequestException('Only purchased parts can be ordered');
+      const date = localDateInTimeZone(new Date(), await this.zones.get(tx));
+      const [order] = await tx
+        .insert(orders)
+        .values({
+          part_id: part.id,
+          seller: parsed.data.seller,
+          quantity: parsed.data.quantity,
+          requester_id: actorId,
+          date,
+          order_state: 'requested',
+        })
+        .returning({ id: orders.id });
+      return order;
+    });
+  }
+
+  async updateOrder(actorId: string, id: number, input: unknown) {
+    const parsed = z.object({ status: orderStatus }).safeParse(input);
+    if (!parsed.success) throw new BadRequestException('Invalid order status');
+    return this.database.db.transaction(async (tx) => {
+      await this.requireStaff(tx, actorId);
+      const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
+      if (!order) throw new NotFoundException('Order not found');
+      const next: Record<string, string> = {
+        requested: 'approved',
+        approved: 'ordered',
+        ordered: 'received',
+      };
+      const canCancel =
+        parsed.data.status === 'cancelled' &&
+        ['requested', 'approved', 'ordered'].includes(order.order_state);
+      if (!canCancel && next[order.order_state] !== parsed.data.status)
+        throw new ConflictException('Invalid order status transition');
+      await tx.update(orders).set({ order_state: parsed.data.status }).where(eq(orders.id, id));
+      if (parsed.data.status === 'received') {
+        if (!order.part_id) throw new ConflictException('Order has no part');
+        await tx
+          .select({ id: parts.id })
+          .from(parts)
+          .where(eq(parts.id, order.part_id))
+          .for('update');
+        await tx.insert(inventory_movements).values({
+          part_id: order.part_id,
+          order_id: id,
+          quantity_delta: order.quantity,
+          reason: 'Order receipt',
+          kind: 'receipt',
+          user_id: actorId,
+        });
+      }
+      return { id, status: parsed.data.status };
+    });
   }
 
   async transition(actorId: string, id: number, input: unknown) {
@@ -134,17 +259,28 @@ export class ProcurementService {
     });
   }
 
-  private async canManage(actorId: string) {
+  private async permissions(actorId: string) {
     try {
-      await this.database.db.transaction((tx) => this.requireStaff(tx, actorId));
-      return true;
+      const role = await this.database.db.transaction((tx) =>
+        this.requireActiveMember(tx, actorId),
+      );
+      return { canRequest: true, canManage: role === 'mentor' || role === 'team_admin' };
     } catch (error) {
-      if (error instanceof ForbiddenException) return false;
+      if (error instanceof ForbiddenException) return { canRequest: false, canManage: false };
       throw error;
     }
   }
 
   private async requireStaff(
+    tx: Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0],
+    actorId: string,
+  ) {
+    const role = await this.requireActiveMember(tx, actorId);
+    if (role !== 'mentor' && role !== 'team_admin')
+      throw new ForbiddenException('Only active mentors and Team Admins can manage parts');
+  }
+
+  private async requireActiveMember(
     tx: Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0],
     actorId: string,
   ) {
@@ -170,7 +306,7 @@ export class ProcurementService {
         ),
       )
       .limit(1);
-    if (membership?.role !== 'mentor' && membership?.role !== 'team_admin')
-      throw new ForbiddenException('Only active mentors and Team Admins can manage parts');
+    if (!membership) throw new ForbiddenException('An active season membership is required');
+    return membership.role;
   }
 }

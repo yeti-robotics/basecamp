@@ -66,5 +66,7 @@ export type ManufacturingList = { items: ManufacturingPart[]; canManage: boolean
 export type ManufacturingDetail = {
   part: ManufacturingPart;
   movements: { id: number; reason: string; quantity: number }[];
+  orders: { id: number; seller: string; quantity: number; state: string }[];
+  canRequest: boolean;
   canManage: boolean;
 };

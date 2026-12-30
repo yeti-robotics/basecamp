@@ -42,14 +42,18 @@ it('hides part controls without permission and preserves completion quantity whe
     quantityOnHand: 0,
   };
   const { rerender } = renderDashboard(
-    <PartStatus detail={{ part, movements: [], canManage: false }} />,
+    <PartStatus
+      detail={{ part, movements: [], orders: [], canRequest: false, canManage: false }}
+    />,
   );
   expect(screen.queryByRole('button', { name: 'Save status' })).toBeNull();
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue({ ok: false, json: async () => ({ message: 'Try again' }) }),
   );
-  rerender(<PartStatus detail={{ part, movements: [], canManage: true }} />);
+  rerender(
+    <PartStatus detail={{ part, movements: [], orders: [], canRequest: false, canManage: true }} />,
+  );
   fireEvent.change(screen.getByLabelText('Manufacturing status'), {
     target: { value: 'complete' },
   });
@@ -58,4 +62,36 @@ it('hides part controls without permission and preserves completion quantity whe
   expect(await screen.findByRole('alert')).toHaveTextContent('Try again');
   expect(screen.getByLabelText('Completed quantity')).toHaveValue(2);
   expect(refresh).not.toHaveBeenCalled();
+});
+
+it('lets a member request an order and keeps the draft on failure', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ message: 'Unavailable' }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 2 }) });
+  vi.stubGlobal('fetch', request);
+  const part = {
+    id: 1,
+    name: 'Bearing',
+    partNumber: 'BR-2',
+    source: 'purchased',
+    status: null,
+    quantityOnHand: 0,
+  };
+  renderDashboard(
+    <PartStatus detail={{ part, movements: [], orders: [], canRequest: true, canManage: false }} />,
+  );
+  fireEvent.change(screen.getByLabelText('Seller'), { target: { value: 'Supplier' } });
+  fireEvent.change(screen.getByLabelText('Order quantity'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Request order' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+  expect(screen.getByLabelText('Seller')).toHaveValue('Supplier');
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Request order' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(request.mock.calls[1]![1].body)).toEqual({
+    partId: 1,
+    seller: 'Supplier',
+    quantity: 3,
+  });
 });

@@ -15,7 +15,7 @@ export default async function ProcurementPage() {
       )}
       <section className="mt-8">
         <h2 className="text-xl font-semibold">Orders</h2>
-        <p>Purchase tracking is coming soon.</p>
+        <p>Open a purchased part to request and track an order.</p>
       </section>
       <section className="mt-8">
         <h2 className="text-xl font-semibold">Inventory movements</h2>
