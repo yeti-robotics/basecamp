@@ -1,40 +1,26 @@
-import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
-import { requireMember } from '../../lib/require-member';
-
-const sections = [
-  {
-    title: 'Orders',
-    description: 'Track purchase requests, quantities, sellers, and order status.',
-  },
-  { title: 'Parts', description: 'Find parts by name or UPC.' },
-  { title: 'Inventory movements', description: 'Review quantity changes and why they happened.' },
-];
+import { getProcurementParts } from '@/lib/procurement-server';
+import { requireMember } from '@/lib/require-member';
+import { Parts } from './Parts';
 
 export default async function ProcurementPage() {
   await requireMember();
-
+  const view = await getProcurementParts();
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-svh max-w-7xl px-5 py-9 sm:px-8 sm:py-12"
-    >
+    <main id="main-content" tabIndex={-1} className="dashboard-page min-h-svh">
       <h1 className="text-3xl font-semibold tracking-tight">Procurement</h1>
-      <p className="mt-2 text-muted-foreground">
-        Preview of purchase tracking and inventory. Live records will appear in a future update.
-      </p>
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        {sections.map(({ title, description }) => (
-          <Card key={title}>
-            <CardHeader>
-              <CardTitle>
-                <h2>{title}</h2>
-              </CardTitle>
-              <CardDescription>{description}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </div>
+      {view ? (
+        <Parts view={view} />
+      ) : (
+        <p role="alert">Parts could not be loaded. Reload to try again.</p>
+      )}
+      <section className="mt-8">
+        <h2 className="text-xl font-semibold">Orders</h2>
+        <p>Purchase tracking is coming soon.</p>
+      </section>
+      <section className="mt-8">
+        <h2 className="text-xl font-semibold">Inventory movements</h2>
+        <p>Open a part to see its movements.</p>
+      </section>
     </main>
   );
 }

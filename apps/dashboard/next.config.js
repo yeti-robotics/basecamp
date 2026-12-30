@@ -45,6 +45,7 @@ const nextConfig = {
       '/api/attendance/check-in',
       '/api/attendance/check-out',
       '/api/outreach/:path*',
+      '/api/procurement/:path*',
       '/api/events/:path*',
       '/api/eligibility/:path*',
       '/api/seasons/:path*',

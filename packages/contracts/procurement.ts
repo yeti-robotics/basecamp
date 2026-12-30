@@ -53,3 +53,18 @@ export type PartDetail<T = string> = {
   moreMovements: boolean;
   moreOrders: boolean;
 };
+
+export type ManufacturingPart = {
+  id: number;
+  name: string;
+  partNumber: string | null;
+  source: string;
+  status: string | null;
+  quantityOnHand: number;
+};
+export type ManufacturingList = { items: ManufacturingPart[]; canManage: boolean };
+export type ManufacturingDetail = {
+  part: ManufacturingPart;
+  movements: { id: number; reason: string; quantity: number }[];
+  canManage: boolean;
+};

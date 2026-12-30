@@ -38,7 +38,7 @@ export const parts = pgTable(
   'parts',
   {
     id: serial('id').primaryKey(),
-    upc_code: text('upc_code').notNull(),
+    upc_code: text('upc_code'),
     name: text('name').notNull(),
     description: text('description'),
     part_number: text('part_number'),
@@ -51,6 +51,10 @@ export const parts = pgTable(
     index('parts_normalized_upc_idx').on(sql`lower(trim(${table.upc_code}))`),
     uniqueIndex('parts_part_number_uidx').on(sql`lower(trim(${table.part_number}))`),
     check('parts_source_check', sql`${table.source} in ('purchased', 'manufactured')`),
+    check(
+      'parts_purchased_upc_check',
+      sql`${table.source} <> 'purchased' or ${table.upc_code} is not null`,
+    ),
     check(
       'parts_manufacturing_status_check',
       sql`(${table.source} = 'purchased' and ${table.manufacturing_status} is null) or (${table.source} = 'manufactured' and ${table.manufacturing_status} is not null and ${table.manufacturing_status} in ('designing', 'ready', 'in_progress', 'complete'))`,

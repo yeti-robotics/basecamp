@@ -281,6 +281,13 @@
       "when": 1798485322092,
       "tag": "0039_procurement_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798671499297,
+      "tag": "0040_manufactured_parts_optional_upc",
+      "breakpoints": true
     }
   ]
 }

@@ -424,13 +424,71 @@ test('a manufactured part moves from request to inventory', async ({ page }) => 
   await page.getByRole('link', { name: 'Browser test bracket' }).click();
   await page.getByLabel('Manufacturing status').selectOption('ready');
   await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(page.getByText('Current status: ready')).toBeVisible();
   await page.getByLabel('Manufacturing status').selectOption('in_progress');
   await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(page.getByText('Current status: in_progress')).toBeVisible();
   await page.getByLabel('Manufacturing status').selectOption('complete');
   await page.getByLabel('Completed quantity').fill('2');
   await page.getByRole('button', { name: 'Save status' }).click();
   await expect(page.getByText('2 on hand')).toBeVisible();
   await expect(page.getByText('Manufacturing completion')).toBeVisible();
+});
+
+test('manufacturing completion is authorized and recorded once under concurrent requests', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signIn(page, 'mentor');
+  const student = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await signIn(student, 'mobile-student', { returnTo: '/api/events' });
+    const input = {
+      name: 'Concurrency bracket',
+      partNumber: 'CONCURRENCY-BRACKET',
+      source: 'manufactured',
+    };
+    expect(
+      (
+        await student.request.post('/api/procurement/parts', { ...writeOrigin, data: input })
+      ).status(),
+    ).toBe(403);
+    const created = await page.request.post('/api/procurement/parts', {
+      ...writeOrigin,
+      data: input,
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = await created.json();
+    expect(
+      (await page.request.post('/api/procurement/parts', { ...writeOrigin, data: input })).status(),
+    ).toBe(409);
+    const path = `/api/procurement/parts/${id}/status`;
+    expect(
+      (await student.request.patch(path, { ...writeOrigin, data: { status: 'ready' } })).status(),
+    ).toBe(403);
+    for (const status of ['ready', 'in_progress']) {
+      expect((await page.request.patch(path, { ...writeOrigin, data: { status } })).status()).toBe(
+        200,
+      );
+    }
+    const attempts = await Promise.all(
+      [1, 2].map(() =>
+        page.request.patch(path, {
+          ...writeOrigin,
+          data: { status: 'complete', completedQuantity: 2 },
+        }),
+      ),
+    );
+    expect(attempts.map((result) => result.status()).sort()).toEqual([200, 409]);
+    const detail = await (await page.request.get(`/api/procurement/parts/${id}`)).json();
+    expect(detail.part.quantityOnHand).toBe(2);
+    expect(detail.movements).toHaveLength(1);
+    const listing = await (await page.request.get('/api/procurement/parts')).json();
+    expect(listing.items.find((part: { id: number }) => part.id === id).quantityOnHand).toBe(2);
+  } finally {
+    await student.close();
+  }
 });
 
 test('a mentor downloads every matching attendance row, including the one beyond the table', async ({
