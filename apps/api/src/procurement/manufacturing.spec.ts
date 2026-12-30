@@ -17,7 +17,7 @@ describe('manufacturing transitions', () => {
   });
 
   it('rejects invalid completion quantities and quantities on other transitions', () => {
-    for (const quantity of [0, -1, 1.5, Number.NaN]) {
+    for (const quantity of [0, -1, 1.5, Number.NaN, 2147483648]) {
       expect(() => validateManufacturingTransition('in_progress', 'complete', quantity)).toThrow(
         BadRequestException,
       );

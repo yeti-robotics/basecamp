@@ -19,8 +19,12 @@ export function validateManufacturingTransition(
     throw new ConflictException('Invalid manufacturing status transition');
   }
   if (next === 'complete') {
-    if (!Number.isSafeInteger(completedQuantity) || completedQuantity! <= 0) {
-      throw new BadRequestException('Completed quantity must be a positive integer');
+    if (
+      !Number.isSafeInteger(completedQuantity) ||
+      completedQuantity! <= 0 ||
+      completedQuantity! > 2147483647
+    ) {
+      throw new BadRequestException('Completed quantity must be a positive 32-bit integer');
     }
   } else if (completedQuantity !== undefined) {
     throw new BadRequestException('Completed quantity is only valid when completing a part');
