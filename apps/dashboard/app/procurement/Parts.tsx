@@ -127,21 +127,6 @@ export function Parts({ view }: { view: ManufacturingList }) {
 }
 
 export function PartStatus({ detail }: { detail: ManufacturingDetail }) {
-  const router = useRouter();
-  const { teamZone, zoneLabel } = useTeamTimeZone();
-  const [status, setStatus] = useState(detail.part.status ?? 'designing');
-  const [quantity, setQuantity] = useState('');
-  const mutation = useServerMutation({
-    mutationFn: () =>
-      write(`/${detail.part.id}/status`, 'PATCH', {
-        status,
-        ...(status === 'complete' ? { completedQuantity: Number(quantity) } : {}),
-      }),
-    onSuccess: () => {
-      setQuantity('');
-      router.refresh();
-    },
-  });
   return (
     <>
       <p>{detail.part.quantityOnHand} on hand</p>
@@ -149,70 +134,11 @@ export function PartStatus({ detail }: { detail: ManufacturingDetail }) {
       {detail.part.category && <p>Category: {detail.part.category}</p>}
       {detail.part.description && <p>{detail.part.description}</p>}
       {detail.canManage && <EditDetails part={detail.part} />}
-      <section className="mt-6">
-        <h2 className="text-xl font-semibold">Revision history</h2>
-        {detail.revisions.length ? (
-          <ul>
-            {detail.revisions.map((entry) => (
-              <li key={entry.id}>
-                {entry.name} — Revision {entry.revision ?? 'not set'}
-                {entry.category && <> — {entry.category}</>}
-                {entry.description && <> — {entry.description}</>}
-                {entry.upc && <> — UPC {entry.upc}</>} — {entry.actor ?? 'Existing record'} —{' '}
-                <time dateTime={entry.changedAt}>
-                  {historyDate(teamZone).format(new Date(entry.changedAt))} {zoneLabel}
-                </time>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>No revision history yet.</p>
-        )}
-      </section>
+      <RevisionHistory revisions={detail.revisions} />
       {detail.part.status && <p>Current status: {detail.part.status}</p>}
       {detail.canManage &&
         detail.part.source === 'manufactured' &&
-        detail.part.status !== 'complete' && (
-          <form
-            className="space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!mutation.isPending) mutation.mutate();
-            }}
-          >
-            <label className="block">
-              Manufacturing status
-              <select
-                className="block border p-2"
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
-              >
-                <option value="designing">Designing</option>
-                <option value="ready">Ready</option>
-                <option value="in_progress">In progress</option>
-                <option value="complete">Complete</option>
-              </select>
-            </label>
-            {status === 'complete' && (
-              <label className="block">
-                Completed quantity
-                <input
-                  className="block border p-2"
-                  type="number"
-                  min="1"
-                  max="2147483647"
-                  required
-                  value={quantity}
-                  onChange={(event) => setQuantity(event.target.value)}
-                />
-              </label>
-            )}
-            {mutation.error && <p role="alert">{mutation.error.message}</p>}
-            <button type="submit" disabled={mutation.isPending}>
-              Save status
-            </button>
-          </form>
-        )}
+        detail.part.status !== 'complete' && <ManufacturingForm part={detail.part} />}
       {detail.part.source === 'purchased' && <PartOrders detail={detail} />}
       <h2 className="mt-6 text-xl font-semibold">Inventory movements</h2>
       {detail.canManage && <Adjustment partId={detail.part.id} />}
@@ -228,6 +154,90 @@ export function PartStatus({ detail }: { detail: ManufacturingDetail }) {
         <p>No movements yet.</p>
       )}
     </>
+  );
+}
+
+function RevisionHistory({ revisions }: { revisions: ManufacturingDetail['revisions'] }) {
+  const { teamZone, zoneLabel } = useTeamTimeZone();
+  return (
+    <section className="mt-6">
+      <h2 className="text-xl font-semibold">Revision history</h2>
+      {revisions.length ? (
+        <ul>
+          {revisions.map((entry) => (
+            <li key={entry.id}>
+              {entry.name} — Revision {entry.revision ?? 'not set'}
+              {entry.category && <> — {entry.category}</>}
+              {entry.description && <> — {entry.description}</>}
+              {entry.upc && <> — UPC {entry.upc}</>} — {entry.actor ?? 'Existing record'} —{' '}
+              <time dateTime={entry.changedAt}>
+                {historyDate(teamZone).format(new Date(entry.changedAt))} {zoneLabel}
+              </time>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No revision history yet.</p>
+      )}
+    </section>
+  );
+}
+
+function ManufacturingForm({ part }: { part: ManufacturingDetail['part'] }) {
+  const router = useRouter();
+  const [status, setStatus] = useState(part.status ?? 'designing');
+  const [quantity, setQuantity] = useState('');
+  const mutation = useServerMutation({
+    mutationFn: () =>
+      write(`/${part.id}/status`, 'PATCH', {
+        status,
+        ...(status === 'complete' ? { completedQuantity: Number(quantity) } : {}),
+      }),
+    onSuccess: () => {
+      setQuantity('');
+      router.refresh();
+    },
+  });
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!mutation.isPending) mutation.mutate();
+      }}
+    >
+      <label className="block">
+        Manufacturing status
+        <select
+          className="block border p-2"
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+        >
+          <option value="designing">Designing</option>
+          <option value="ready">Ready</option>
+          <option value="in_progress">In progress</option>
+          <option value="complete">Complete</option>
+        </select>
+      </label>
+      {status === 'complete' && (
+        <label className="block">
+          Completed quantity
+          <input
+            className="block border p-2"
+            type="number"
+            min="1"
+            max="2147483647"
+            required
+            value={quantity}
+            onChange={(event) => setQuantity(event.target.value)}
+          />
+        </label>
+      )}
+      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+      <button type="submit" disabled={mutation.isPending}>
+        Save status
+      </button>
+    </form>
   );
 }
 
