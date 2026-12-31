@@ -1,0 +1,2 @@
+ALTER TABLE "parts" ALTER COLUMN "upc_code" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "parts" ADD CONSTRAINT "parts_purchased_upc_check" CHECK ("parts"."source" <> 'purchased' or "parts"."upc_code" is not null);

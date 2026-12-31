@@ -53,3 +53,35 @@ export type PartDetail<T = string> = {
   moreMovements: boolean;
   moreOrders: boolean;
 };
+
+export type ManufacturingPart = {
+  id: number;
+  name: string;
+  partNumber: string | null;
+  description: string | null;
+  revision: string | null;
+  category: string | null;
+  upc: string | null;
+  version: number;
+  source: string;
+  status: string | null;
+  quantityOnHand: number;
+};
+export type ManufacturingList = { items: ManufacturingPart[]; canManage: boolean };
+export type ManufacturingDetail = {
+  part: ManufacturingPart;
+  movements: { id: number; reason: string; quantity: number }[];
+  orders: { id: number; seller: string; quantity: number; state: string }[];
+  revisions: {
+    id: number;
+    revision: string | null;
+    name: string;
+    description: string | null;
+    category: string | null;
+    upc: string | null;
+    actor: string | null;
+    changedAt: string;
+  }[];
+  canRequest: boolean;
+  canManage: boolean;
+};

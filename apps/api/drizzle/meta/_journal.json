@@ -274,6 +274,27 @@
       "when": 1797967191339,
       "tag": "0038_procurement_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798485322092,
+      "tag": "0039_procurement_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798671499297,
+      "tag": "0040_manufactured_parts_optional_upc",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798672950811,
+      "tag": "0041_part_revision_history",
+      "breakpoints": true
     }
   ]
 }
